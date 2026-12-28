@@ -111,6 +111,14 @@ const docs = () => [
 // --- connect ---
 const WAYS = { tray: 'Windows, tray app', node: 'Windows, no tray', linux: 'Linux' }
 const ABOUT = { tray: 'Installs or updates Live Status Tray and pairs it. Run it in PowerShell on that computer.', node: 'Runs unseen: no icon, no window. Run it in PowerShell on that computer.', linux: 'Runs as a service of your user. Run it in a terminal on that computer.' }
+const TRAY = 'https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray'
+const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'The tray app for Windows'),
+  h('p', {}, 'Live Status Tray shows by the clock, or on a small floating island, which of your AI tools is at work, which one needs you and which is done. It works by itself, and it is what sends a Windows computer’s status here.'),
+  h('ul', { className: 'plain' },
+    h('li', {}, h('strong', {}, 'Not installed yet: '), 'choose “Windows, tray app” above. The line installs it and connects it in one go.'),
+    h('li', {}, h('strong', {}, 'Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code from above. It needs version 0.7.0 or later: “Check for updates now” in its menu gets it.'),
+    h('li', {}, h('strong', {}, 'If this hub’s address changes: '), 'the app finds it again by itself, on the same network.')),
+  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer' }, 'More about the tray app')))
 const connect = () => [h('h1', {}, 'Connect computers and AI tools'), h('div', { className: 'cols' },
   h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'), h('p', { className: 'soft' }, 'Its AI tools then show on the Live page.'),
     h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w))), h('p', {}, ABOUT[local.way]),
@@ -120,7 +128,8 @@ const connect = () => [h('h1', {}, 'Connect computers and AI tools'), h('div', {
   h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'), h('p', { className: 'soft' }, 'It can then search your docs and see what your other tools are doing.'),
     h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
     h('p', {}, TOOLS[local.tool].about), copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
-    local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key'))))]
+    local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key'))),
+  aboutTray())]
 
 // --- activity ---
 const activity = () => [h('h1', {}, 'What your AI tools looked up'), state.log.length === 0 ? h('div', { className: 'empty' }, h('p', {}, 'Nothing since the hub started. Searches and pages your tools ask for show here.'), h('a', { href: '#connect' }, 'Connect an AI tool'))

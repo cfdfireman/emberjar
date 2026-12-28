@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -19,6 +20,18 @@ test('a computer is paired, reports and shows; taken away, it is out', async t =
   await pair(h); s = (await h.ask('GET', '/api/state')).json; assert.equal(s.computers.length, 1, 'paired anew it is not there twice'); assert.equal(s.computers[0].online, false)
   s = (await h.ask('DELETE', `/api/keys/${s.computers[0].id}`)).json; assert.equal(s.computers.length, 0)
   assert.equal((await h.ask('POST', '/api/report', report(), { token: pc })).status, 401)
+})
+test('a hub that moved proves itself to its computers, for the address it was reached at', async t => {
+  const h = await hub(t), token = await pair(h), [, id, secret] = /^ej_(\w{12})_(.+)$/.exec(token), nonce = 'ab'.repeat(16)
+  const ask = (body, headers) => h.ask('POST', '/api/prove', body, { token: null, headers })
+  const want = at => createHmac('sha256', createHash('sha256').update(secret).digest('hex')).update(`emberjar-hub\n${nonce}\n${at}`).digest('hex')
+  const said = await ask({ id, nonce })
+  assert.deepEqual([said.status, said.json], [200, { proof: want(new URL(h.url).host) }])
+  assert.ok(!said.text.includes(secret))
+  const admin = /^ej_(\w{12})_/.exec(h.admin)[1]
+  for (const bad of [{}, { id }, { id, nonce: 'x' }, { id: '../../x', nonce }, { id: 'f'.repeat(12), nonce }, { id: admin, nonce }, { id: [id], nonce: 7 }]) assert.equal((await ask(bad)).status, 404, JSON.stringify(bad))
+  // What the tray app and the program without it work out (Finder.Proof), so that both keep to the same.
+  assert.equal(createHmac('sha256', createHash('sha256').update('se_cret').digest('hex')).update('emberjar-hub\n' + 'ab'.repeat(16) + '\n192.168.1.95:8420').digest('hex'), '732b219261a4ea6432066afdf360be1b5bb9585922bd0dd051d649d4af01c65b')
 })
 test('each key opens only its own door', async t => {
   const h = await hub(t), pc = await pair(h), tools = (await h.ask('POST', '/api/keys', { role: 'tools', name: 'x' })).json.token

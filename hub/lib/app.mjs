@@ -116,6 +116,12 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       status.tell()
       return send(r, 200, { token: made.token, name: made.name })
     }
+    if (is('POST', '/api/prove')) {
+      const { id, nonce } = await json(q, 10_000)
+      const proof = keys.prove(id, nonce, `${q.socket.localAddress.replace(/^::ffff:/, '')}:${q.socket.localPort}`)
+      if (!proof) throw new Refused(404, 'This hub does not know that computer.')
+      return send(r, 200, { proof })
+    }
     if (is('POST', '/api/report')) {
       const key = who(q, 'computer')
       if (!status.report(key, await json(q))) throw new Refused(400, 'That is not a report.')

@@ -2,7 +2,7 @@
 // and the running hub can both change them.
 //   admin     signs in to the page and may do everything       tools     AI tools: the MCP endpoint only
 //   computer  a PC that reports, and may do nothing else
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import { listJson, readJson, remove, writeJson } from './files.mjs'
 
@@ -29,6 +29,15 @@ export class Keys {
     if (!key || !timingSafeEqual(Buffer.from(hash(m[2])), Buffer.from(key.hash))) return null
     this.seen.set(key.id, this.now())
     return key
+  }
+
+  /**
+   * Shows a computer that this is the hub it is paired with, before it sends its key to a new address. The address is the one this hub was
+   * really reached at, so that the answer is of no use to a device that passes the question on.
+   */
+  prove(id, nonce, address) {
+    const key = /^[0-9a-f]{12}$/.test(id ?? '') && /^[0-9a-f]{32}$/.test(nonce ?? '') ? readJson(join(this.keys, id + '.json')) : null
+    return key?.role === 'computer' ? createHmac('sha256', key.hash).update(`emberjar-hub\n${nonce}\n${address}`).digest('hex') : null
   }
 
   list() { return listJson(this.keys).map(({ hash: _, ...k }) => ({ ...k, seen: this.seen.get(k.id) ?? null })).sort((a, b) => a.made - b.made) }

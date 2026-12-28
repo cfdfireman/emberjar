@@ -8,8 +8,13 @@ public sealed class Settings
     /// <summary>LIVE_STATUS_SETTINGS names another file, to try something without touching one's own.</summary>
     public static readonly string Path = Environment.GetEnvironmentVariable("LIVE_STATUS_SETTINGS") is { Length: > 0 } own ? own : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveStatusTray", "settings.json");
 
+    /// <summary>Not so for a trial with other settings, which may run beside the installed one.</summary>
+    public static bool IsOwn => string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LIVE_STATUS_SETTINGS"));
+
     public bool Notify { get; set; }
     public bool Figures { get; set; } = true;
+    /// <summary>light, dark, or system: as Windows is.</summary>
+    public string Theme { get; set => field = value is "light" or "dark" ? value : "system"; } = "system";
     /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
     public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
     public bool AutoUpdate { get; set; } = true;
@@ -50,9 +55,12 @@ public sealed class Settings
         catch (JsonException) { return new(); }
     }
 
+    static readonly Lock Turn = new();
+
     public void Save()
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        File.WriteAllText(Path, JsonSerializer.Serialize(this));
+        // The hub's new address is kept while the person may be changing something else.
+        lock (Turn) File.WriteAllText(Path, JsonSerializer.Serialize(this));
     }
 }

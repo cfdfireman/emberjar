@@ -12,17 +12,23 @@ namespace LiveStatus;
 /// Hands what the watcher found to an Emberjar hub, where the person paired this computer with one. Sent is what the list shows:
 /// each tool's state and model, and the names of its sessions, projects and steps. Nothing is sent before that.
 /// </summary>
-public sealed class Hub(Settings settings, string app, HttpMessageHandler? via = null)
+public sealed class Hub(Settings settings, string app, HttpMessageHandler? via = null, Finder? finder = null)
 {
-    public const string Argument = "--pair";
+    public const string Argument = "--pair", About = "https://github.com/cfdfireman/emberjar";
+    /// <summary>What to open in the browser: one's own hub, or what a hub is.</summary>
+    public static string Page(Settings settings) => Address(settings.HubUrl) ?? About;
     /// <summary>Sent again after this long without a change, so that the hub knows this computer is still there.</summary>
     public static readonly TimeSpan Beat = TimeSpan.FromSeconds(15);
     static readonly TimeSpan First = TimeSpan.FromSeconds(5), Longest = TimeSpan.FromMinutes(1);
     static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    /// <summary>A hub that is gone from its address is looked for after the third try in vain, and then this often.</summary>
+    public static readonly TimeSpan LookAgain = TimeSpan.FromMinutes(10);
     readonly HttpClient _web = Client(via);
+    readonly Finder _finder = finder ?? new(via);
+    int _inVain;
     volatile Card[]? _cards;
     string _sent = "", _to = "";
-    DateTimeOffset _sentAt, _notBefore;
+    DateTimeOffset _sentAt, _notBefore, _notLookedBefore;
     TimeSpan _pause = First;
 
     /// <summary>How it stands, for the settings.</summary>
@@ -32,6 +38,12 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         new(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }, via is null) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 100_000 };
 
     public void Tell(Card[] cards) => _cards = cards;
+
+    /// <summary>Pairs this computer, for the settings. See Pair.</summary>
+    public Task<string?> Join(string typed, string code) => Pair(settings, typed, code, via);
+
+    /// <summary>The hubs on this computer's own network.</summary>
+    public Task<string[]> Find(CancellationToken stop) => _finder.All(stop);
 
     public async Task Run(CancellationToken stop)
     {
@@ -45,7 +57,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (url == "" || token == "") { Word = ""; _to = ""; return false; }
         // Paired anew: what went wrong with the last one does not count.
-        if (_to != url + token) (_to, _sent, _notBefore, _pause) = (url + token, "", default, First);
+        if (_to != url + token) (_to, _sent, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", default, First, 0, default);
         if (_cards is not { } cards || now < _notBefore) return false;
         var body = Body(cards, app);
         if (body == _sent && now - _sentAt < Beat) return false;
@@ -56,15 +68,29 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
             if (answer.IsSuccessStatusCode)
             {
-                (_sent, _sentAt, _pause, Word) = (body, now, First, "Connected");
+                (_sent, _sentAt, _pause, _inVain, Word) = (body, now, First, 0, "Connected");
                 return true;
             }
+            // Another device may have got the hub's address and answer in its own way.
+            _inVain++;
             Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : $"The hub answered with an error ({(int)answer.StatusCode}).";
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { Word = "The hub can't be reached. It is tried again."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "The hub can't be reached. It is tried again."; }
         _notBefore = now + _pause;
         _pause = _pause * 2 < Longest ? _pause * 2 : Longest;
+        if (_inVain >= 3 && now >= _notLookedBefore) await Follow(url, token, now, stop).ConfigureAwait(false);
         return false;
+    }
+
+    // The hub got another address, as routers do it: the key stays the same.
+    async Task Follow(string url, string token, DateTimeOffset now, CancellationToken stop)
+    {
+        _notLookedBefore = now + LookAgain;
+        // Meanwhile the person may have disconnected it.
+        if (await _finder.Again(url, token, stop).ConfigureAwait(false) is not { } found || found == url || settings.HubToken != token) return;
+        settings.HubUrl = found;
+        try { settings.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static string Body(IReadOnlyList<Card> cards, string app) => JsonSerializer.Serialize(new
