@@ -115,7 +115,11 @@ test('files: only kinds that can be read, whole or not at all', async t => {
   await assert.rejects(docs.upload('x.exe', Readable.from([])), /can not be read/)
   const big = Buffer.alloc(41 * 1024 * 1024)
   await assert.rejects(docs.upload('big.zip', Readable.from([big, big, big, big])), /larger than/)
-  await assert.rejects(docs.upload('torn.zip', Readable.from((async function* () { yield Buffer.from('a'); throw new Error('gone') })())), /gone/)
+  // Torn at once, the file may not even be there yet when it is to be taken away: many times, as that is a matter of luck.
+  for (let i = 0; i < 40; i++) {
+    await assert.rejects(docs.upload('torn.zip', Readable.from((async function* () { if (i % 2) yield Buffer.from('a'); throw new Error('gone') })())), /gone/)
+    await new Promise(r => setTimeout(r, i % 4)); assert.deepEqual(readdirSync(up), ['My-notes-.md'])
+  }
   assert.deepEqual(readdirSync(up), ['My-notes-.md'])
   const d = await docs.add({ source: 'upload:My-notes-.md' }); await done(); assert.match(calls[0][1].url, /uploads\/My-notes-\.md$/)
   await docs.remove(d.id); assert.deepEqual(readdirSync(up), [])

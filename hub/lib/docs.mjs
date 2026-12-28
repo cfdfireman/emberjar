@@ -1,9 +1,10 @@
 // The docs library: where each set of docs comes from, when it is read again, and how a search is kept short.
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
+import { open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { listFiles, listJson, readJson, remove, writeJson } from './files.mjs'
 
@@ -159,9 +160,11 @@ export class Docs {
   /** Writes a stream to a file, whole or not at all. */
   async keep(at, stream) {
     let size = 0
+    // Opened first: else one that is torn at once would be made only after it was taken away.
+    const part = await open(at + '.part', 'w', 0o600)
     try {
-      await pipeline(stream, async function* (from) { for await (const piece of from) { if ((size += piece.length) > LARGEST) throw new Error('That file is larger than 160 MB.'); yield piece } }, createWriteStream(at + '.part', { mode: 0o600 }))
-    } catch (e) { remove(at + '.part'); throw e }
+      await pipeline(stream, async function* (from) { for await (const piece of from) { if ((size += piece.length) > LARGEST) throw new Error('That file is larger than 160 MB.'); yield piece } }, part.createWriteStream())
+    } catch (e) { await part.close().catch(() => {}); remove(at + '.part'); throw e }
     remove(at)
     renameSync(at + '.part', at)
   }

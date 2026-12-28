@@ -36,8 +36,10 @@ jobs:
       # The real installer on a real systemd, then the real Linux program paired with it.
       - name: Install the hub and pair this machine
         run: |
-          sudo bash install/container.sh out/emberjar-hub.tar.gz > install.log || { cat install.log; sudo journalctl -u emberjar --no-pager | tail -50; exit 1; }
+          # With as short a PATH as Proxmox may give it.
+          sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin bash install/container.sh out/emberjar-hub.tar.gz > install.log || { cat install.log; sudo journalctl -u emberjar --no-pager | tail -50; exit 1; }
           sed 's/ej_[A-Za-z0-9_-]*/KEY/' install.log
+          grep -qE 'sign-in key: +ej_[0-9a-f]{12}_' install.log
           systemctl is-active emberjar
           code="$(sudo emberjar code | grep -oE '[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}' | head -1)"
           chmod +x out/emberjar-node-linux-x64

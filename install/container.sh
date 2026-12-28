@@ -3,6 +3,8 @@
 #   bash container.sh [emberjar-hub.tar.gz]
 # Without a file it fetches the newest release. Run again, it updates the hub and keeps all its data.
 set -euo pipefail
+# Proxmox's pct exec brings a short one.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 REPO=cfdfireman/emberjar
 APP=/opt/emberjar; DATA=/var/lib/emberjar; PORT="${EMBERJAR_PORT:-8420}"
 
@@ -94,7 +96,8 @@ CLI
   echo
   echo "Emberjar $version runs at  http://$(hostname -I | awk '{print $1}'):$PORT"
   if ! emberjar list | grep -q ' admin '; then
-    echo "Your sign-in key:          $(emberjar key admin)"
+    local key; key="$(emberjar key admin)"
+    echo "Your sign-in key:          $key"
     echo "Keep it safe. It is not shown again; 'emberjar key admin' makes another."
   fi
 }
