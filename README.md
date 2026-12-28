@@ -59,7 +59,7 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `fetch_page` | one web page as Markdown, without keeping it |
 | `agent_status` | what the other AI tools are doing, on all computers |
 
-Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. In the settings you can also name the only web sites that may be read.
+Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. Docs you already have are then read again for it.
 
 Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 2025-03-26.
 
@@ -73,7 +73,7 @@ The hub itself asks the net for the docs you add, for DevDocs' list, and GitHub 
 
 - **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of the files into `/etc/emberjar.env`. The computers refuse http to an address outside your network.
 - Each computer and each AI tool has its own key. The hub keeps only a hash of it, and you can take each away.
-- An AI tool with a key can have the hub read web sites, those in your own network included. Name the ones allowed in the settings if you do not want that.
+- An AI tool with a key can have the hub read public web sites. Addresses in your own network are off limits unless you name them in the settings, where you can also allow only certain sites.
 - Docs are other people's text. Your AI tool reads them as it would any web page.
 
 ## Updates

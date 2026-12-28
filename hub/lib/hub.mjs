@@ -19,7 +19,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const settings = { value: { ...DEFAULTS, ...readJson(kept, {}) }, set(v) { this.value = v; writeJson(kept, v) } }
   const keys = new Keys(data), status = new Status()
   const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, ...(enginePause && { pause: enginePause }) })
-  const docs = new Docs({ folder: data, engine, fetch: f, log })
+  const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel })
   const releases = new Releases({ fetch: f })
   const programs = new Programs({ folder: join(data, 'programs'), bundled: join(folder, 'dist'), releases })
   const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })

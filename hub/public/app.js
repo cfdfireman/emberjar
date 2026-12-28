@@ -136,7 +136,7 @@ function settings() {
     h('section', { className: 'stack' }, h('h2', {}, 'Updates'), h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
       h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('div', {}, h('button', { disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ publicUrl: $('#publicUrl').value.trim() })) }, h('h2', {}, 'Address'), field('Address of this hub, for install lines and AI tools', 'publicUrl', { value: c.publicUrl, placeholder: location.origin }), h('div', {}, h('button', {}, 'Save'))),
-    h('form', { className: 'stack', onsubmit: save(() => ({ embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') })) }, h('h2', {}, 'Search by meaning'), h('p', { className: 'soft' }, 'Finds passages that use other words than you do. Needs Ollama or another server that speaks the OpenAI way. Refresh does not add it to docs you already have: remove them and add them again.'),
+    h('form', { className: 'stack', onsubmit: save(() => ({ embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') })) }, h('h2', {}, 'Search by meaning'), h('p', { className: 'soft' }, 'Finds passages that use other words than you do. Needs Ollama or another server that speaks the OpenAI way. Docs you already have are read again for it, one after the other.'),
       field('Address', 'embedUrl', { value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', {}, 'Save'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, ...typed('githubToken') })) }, h('h2', {}, 'What may be read'), h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them here.'),
       field('Hosts to allow', 'allowedHosts', { value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken)), h('div', {}, h('button', {}, 'Save'))),
@@ -146,19 +146,21 @@ function settings() {
 
 // --- all of it ---
 const PAGES = { live, docs, connect, activity, settings }
-/** Drawn anew when something changed, but never under the fingers of somebody typing. */
+/** Drawn anew when something changed. What is typed, and where the cursor stands, stays; an open list or a chosen file is waited for. */
 function draw(isAsked = false) {
   const main = $('#main'), at = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'live', isOther = at !== page
   const waiting = state.computers.filter(c => c.online).flatMap(c => c.tools).filter(t => t.state === 'waiting').length
   document.title = `${waiting ? `(${waiting}) ` : ''}Emberjar`
-  if (!isAsked && !isOther && (main.contains(document.activeElement) && document.activeElement.matches('input,select') || [...main.querySelectorAll('input:not([type=checkbox])')].some(i => i.type !== 'search' && i.value !== i.defaultValue && i.value !== (state.settings[i.id] ?? '')))) return
+  if (!isAsked && !isOther && (main.contains(document.activeElement) && document.activeElement.matches('select') || [...main.querySelectorAll('input[type=file]')].some(i => i.files.length))) return
   const now = JSON.stringify([at, state, Math.floor(Date.now() / 60_000)])
   if (!isAsked && now === before) return
   before = now; page = at
-  const kept = isOther ? {} : Object.fromEntries([...main.querySelectorAll('input[type=search]')].map(i => [i.id, i.value]))
+  const kept = isOther ? [] : [...main.querySelectorAll('input[id]:not([type=checkbox]):not([type=file])')].filter(i => i.type === 'search' || !isAsked && i.value !== i.defaultValue).map(i => [i.id, i.value])
+  const typing = !isOther && main.contains(document.activeElement) && document.activeElement.matches('input[id]') ? document.activeElement : null, spot = typing?.selectionStart, spotEnd = typing?.selectionEnd
   const focus = document.activeElement?.textContent, had = main.contains(document.activeElement)
   main.replaceChildren(...[PAGES[at]()].flat().filter(Boolean))
-  for (const [id, v] of Object.entries(kept)) if ($('#' + id)) $('#' + id).value = v
+  for (const [id, v] of kept) if ($('#' + id)) $('#' + id).value = v
+  if (typing && $('#' + typing.id)) { const i = $('#' + typing.id); i.focus({ preventScroll: true }); if (spot != null) i.setSelectionRange(spot, spotEnd) }
   if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
   if (isOther) { scrollTo(0, 0); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }

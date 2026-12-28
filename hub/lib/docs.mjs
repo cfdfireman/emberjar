@@ -39,8 +39,9 @@ export function sourceOf(typed) {
 }
 
 export class Docs {
-  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {} }) {
-    Object.assign(this, { engine, now, fetch: f, log })
+  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '' }) {
+    // model: the one for search by meaning, or ''.
+    Object.assign(this, { engine, now, fetch: f, log, model })
     this.registry = join(folder, 'docs'); this.files = join(folder, 'files'); this.busy = new Set(); this.catalogue = null
     this.root = pathToFileURL(this.files + sep).href
     mkdirSync(join(this.files, 'uploads'), { recursive: true })
@@ -109,8 +110,12 @@ export class Docs {
     return `upload:${file}`
   }
 
+  /** Search by meaning finds only what was read with the model that is set now. */
+  isBehind(doc) { return this.model() !== '' && (doc.model ?? '') !== this.model() }
   /** Reads it, in the background. What goes wrong stands beside it on the page. */
   begin(doc, isNew) {
+    isNew ||= this.isBehind(doc)
+    doc.model = this.model()
     const work = this.read(doc, isNew).catch(e => this.fail(doc, e.message)).finally(() => this.busy.delete(work))
     this.busy.add(work)
   }
@@ -186,6 +191,9 @@ export class Docs {
 
   /** Looks how the readings go, and starts those that are due. */
   async tick() {
+    const behind = this.list().find(d => d.state === 'ready' && this.isBehind(d))
+    // One after the other: a model may take its time.
+    if (behind && this.engine.state === 'ready' && !this.list().some(d => d.state === 'reading')) this.refresh(behind.id)
     for (const doc of this.list()) {
       if (doc.state === 'reading' && doc.job) await this.follow(doc)
       else if (doc.state !== 'reading' && doc.every && this.now() - Math.max(doc.last ?? doc.added, doc.tried ?? 0) >= doc.every * DAY && this.engine.state === 'ready') this.refresh(doc.id)

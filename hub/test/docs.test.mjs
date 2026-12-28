@@ -9,11 +9,11 @@ import { folder, net } from './kit.mjs'
 const DAY = 86_400_000, JOB = '00000000-0000-4000-8000-000000000001'
 const CATALOGUE = [{ slug: 'react', name: 'React', db_size: 10, mtime: 5 }, { slug: 'vue~3', name: 'Vue', version: '3', db_size: 10, mtime: 5 }, { slug: 'vue~2', name: 'Vue', version: '2', db_size: 10, mtime: 5 }, { slug: 'huge', name: 'Huge', db_size: 1e12, mtime: 5 }]
 const DEVDOCS = { 'https://devdocs.io/docs.json': CATALOGUE, 'https://documents.devdocs.io/react/db.json': { index: '<h1>React</h1>', 'hooks/use-state': '<p>state</p>', '../../../../evil': 'x' } }
-function make(t, { answers = DEVDOCS, does = {} } = {}) {
+function make(t, { answers = DEVDOCS, does = {}, model } = {}) {
   let now = 1e12
   const calls = [], asked = [], jobs = { status: 'completed' }
   const engine = { state: 'ready', async call(name, a) { calls.push([name, a]); if (does[name]) return does[name](a); return { scrape_docs: `started with ID: ${JOB}.`, refresh_version: `started with ID: ${JOB}.`, get_job_info: `Status: ${jobs.status}\n  Error: broken site` }[name] ?? 'ok' } }
-  const at = folder(t), docs = new Docs({ folder: at, engine, now: () => now, fetch: net(answers, asked) })
+  const at = folder(t), docs = new Docs({ folder: at, engine, now: () => now, fetch: net(answers, asked), model })
   const done = async () => { await Promise.all(docs.busy); await docs.tick(); await Promise.all(docs.busy) }
   return { docs, calls, asked, jobs, engine, at, done, later: ms => { now += ms } }
 }
@@ -142,6 +142,17 @@ test('search: short, without what was seen, over one library or all', async t =>
   const inside = docs.root + 'uploads/a.md'; assert.equal(docs.short(`see ${inside}`), 'see emberjar:uploads/a.md')
   await docs.page('B/Vue', 'emberjar:uploads/a.md', '1', 900); assert.deepEqual(calls.at(-1), ['read_page', { library: 'b/vue', pathOrUrl: inside, version: '1', maxChars: 900 }]); assert.ok(at)
   await docs.page('b/vue', 'https://x.example/1', undefined, 900); assert.equal(calls.at(-1)[1].pathOrUrl, 'https://x.example/1')
+})
+test('once search by meaning is on, what is there already is read again for it, one after the other', async t => {
+  let model = ''
+  const { docs, calls, jobs, done, engine } = make(t, { model: () => model }), whole = () => calls.filter(c => c[0] === 'scrape_docs').map(c => c[1].library)
+  await docs.add({ source: 'a/b' }); await docs.add({ source: 'c/d' }); await done(); await done(); assert.deepEqual(whole(), ['a/b', 'c/d'])
+  model = 'nomic'; engine.state = 'starting'; await done(); assert.equal(whole().length, 2, 'not before the engine is there')
+  engine.state = 'ready'; jobs.status = 'running'; await done(); await done(); assert.deepEqual(whole().slice(2), ['a/b'], 'one at a time')
+  jobs.status = 'completed'; for (let i = 0; i < 4; i++) await done(); assert.deepEqual(whole().slice(2), ['a/b', 'c/d'], 'each once')
+  model = 'other'; jobs.status = 'failed'; for (let i = 0; i < 6; i++) await done(); assert.equal(whole().length, 6, 'one that fails is not tried without end')
+  model = ''; for (let i = 0; i < 3; i++) await done(); assert.equal(whole().length, 6)
+  jobs.status = 'completed'; docs.refresh(docs.list()[0].id); await done(); assert.equal(docs.list()[0].model, '')
 })
 test('over all libraries the one that has the rare word comes first', () => {
   const r = (library, text) => ({ library, url: `https://x/${library}`, text }), lists = [[r('alpine', 'how do I use it'), r('alpine', 'use')], [], [r('react', 'I do use useState'), r('react', 'no')]]
