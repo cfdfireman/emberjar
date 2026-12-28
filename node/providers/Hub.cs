@@ -1,0 +1,126 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace LiveStatus;
+
+/// <summary>
+/// Hands what the watcher found to an Emberjar hub, where the person paired this computer with one. Sent is what the list shows:
+/// each tool's state and model, and the names of its sessions, projects and steps. Nothing is sent before that.
+/// </summary>
+public sealed class Hub(Settings settings, string app, HttpMessageHandler? via = null)
+{
+    public const string Argument = "--pair";
+    /// <summary>Sent again after this long without a change, so that the hub knows this computer is still there.</summary>
+    public static readonly TimeSpan Beat = TimeSpan.FromSeconds(15);
+    static readonly TimeSpan First = TimeSpan.FromSeconds(5), Longest = TimeSpan.FromMinutes(1);
+    static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    readonly HttpClient _web = Client(via);
+    volatile Card[]? _cards;
+    string _sent = "", _to = "";
+    DateTimeOffset _sentAt, _notBefore;
+    TimeSpan _pause = First;
+
+    /// <summary>How it stands, for the settings.</summary>
+    public string Word { get; private set; } = "";
+
+    static HttpClient Client(HttpMessageHandler? via) =>
+        new(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }, via is null) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 100_000 };
+
+    public void Tell(Card[] cards) => _cards = cards;
+
+    public async Task Run(CancellationToken stop)
+    {
+        try { for (; ; await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(false)) await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Sends what is new. Tells whether something was sent.</summary>
+    public async Task<bool> Send(DateTimeOffset now, CancellationToken stop)
+    {
+        var (url, token) = (settings.HubUrl, settings.HubToken);
+        if (url == "" || token == "") { Word = ""; _to = ""; return false; }
+        // Paired anew: what went wrong with the last one does not count.
+        if (_to != url + token) (_to, _sent, _notBefore, _pause) = (url + token, "", default, First);
+        if (_cards is not { } cards || now < _notBefore) return false;
+        var body = Body(cards, app);
+        if (body == _sent && now - _sentAt < Beat) return false;
+        try
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Post, url + "/api/report") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
+            if (answer.IsSuccessStatusCode)
+            {
+                (_sent, _sentAt, _pause, Word) = (body, now, First, "Connected");
+                return true;
+            }
+            Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : $"The hub answered with an error ({(int)answer.StatusCode}).";
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { Word = "The hub can't be reached. It is tried again."; }
+        _notBefore = now + _pause;
+        _pause = _pause * 2 < Longest ? _pause * 2 : Longest;
+        return false;
+    }
+
+    public static string Body(IReadOnlyList<Card> cards, string app) => JsonSerializer.Serialize(new
+    {
+        v = 1,
+        app,
+        os = OperatingSystem.IsWindows() ? "windows" : "linux",
+        tools = cards.Select(c => new
+        {
+            id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
+            lines = c.All.Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.About, state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+        }),
+    }, Plain);
+
+    // A line's key has the path of a file in it, which is nobody else's business.
+    static string Short(string key) => key == "" ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12];
+    static string Lower(State state) => state.ToString().ToLowerInvariant();
+
+    /// <summary>An address as a person types it, or null. Without https only within one's own network, as the key goes with every message.</summary>
+    public static string? Address(string typed)
+    {
+        typed = typed.Trim();
+        if (typed == "" || typed.Any(char.IsWhiteSpace)) return null;
+        if (!typed.Contains("://")) typed = "http://" + typed;
+        if (!Uri.TryCreate(typed, UriKind.Absolute, out var uri) || uri.UserInfo != "" || uri.Host == "") return null;
+        return uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp && IsNear(uri.Host) ? uri.GetLeftPart(UriPartial.Authority) : null;
+    }
+
+    static bool IsNear(string host)
+    {
+        if (!IPAddress.TryParse(host.Trim('[', ']'), out var ip))
+            return !host.Contains('.') || new[] { ".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost" }.Any(x => host.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6) return ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+        var b = ip.GetAddressBytes();
+        // 100.64/10 is what Tailscale gives out.
+        return b[0] == 10 || b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 192 && b[1] == 168 || b[0] == 169 && b[1] == 254 || b[0] == 100 && b[1] is >= 64 and <= 127;
+    }
+
+    /// <summary>Trades the code the hub showed for a key of this computer's own. Tells what went wrong, or null. The caller saves.</summary>
+    public static async Task<string?> Pair(Settings settings, string typed, string code, HttpMessageHandler? via = null)
+    {
+        if (Address(typed) is not { } url) return "That address can't be used. Outside your own network it has to begin with https://";
+        try
+        {
+            using var web = Client(via);
+            using var content = new StringContent(JsonSerializer.Serialize(new { code = code.Trim(), name = Environment.MachineName, os = OperatingSystem.IsWindows() ? "windows" : "linux" }), Encoding.UTF8, "application/json");
+            using var answer = await web.PostAsync(url + "/api/pair", content).ConfigureAwait(false);
+            if (answer.StatusCode == HttpStatusCode.Forbidden) return "The hub does not take this code. It may be used up or too old: make a new one.";
+            if (!answer.IsSuccessStatusCode) return $"The hub answered with an error ({(int)answer.StatusCode}).";
+            using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
+            if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar hub.";
+            (settings.HubUrl, settings.HubToken) = (url, token);
+            return null;
+        }
+        catch (JsonException) { return "That is not an Emberjar hub."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return "The hub can't be reached at that address."; }
+    }
+}

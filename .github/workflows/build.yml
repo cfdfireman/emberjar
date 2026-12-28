@@ -1,0 +1,64 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 11.0.x }
+      - run: node build.mjs --test
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 11.0.x }
+      - run: node build.mjs
+      # The real installer on a real systemd, then the real Linux program paired with it.
+      - name: Install the hub and pair this machine
+        run: |
+          sudo bash install/container.sh out/emberjar-hub.tar.gz > install.log || { cat install.log; sudo journalctl -u emberjar --no-pager | tail -50; exit 1; }
+          sed 's/ej_[A-Za-z0-9_-]*/KEY/' install.log
+          systemctl is-active emberjar
+          code="$(sudo emberjar code | grep -oE '[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}' | head -1)"
+          chmod +x out/emberjar-node-linux-x64
+          export LIVE_STATUS_SETTINGS="$RUNNER_TEMP/node.json"
+          out/emberjar-node-linux-x64 --pair http://127.0.0.1:8420 "$code"
+          sudo emberjar list | grep computer
+          # Set up again over itself: everything is still there.
+          sudo bash install/container.sh out/emberjar-hub.tar.gz | sed 's/ej_[A-Za-z0-9_-]*/KEY/'
+          sudo emberjar list | grep computer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: out/, if-no-files-found: error, retention-days: 7 }
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, files]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: out }
+      - run: gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Emberjar ${TAG#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}

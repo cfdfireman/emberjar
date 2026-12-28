@@ -1,0 +1,58 @@
+using System.Text.Json;
+
+namespace LiveStatus;
+
+/// <summary>What the person chose in the icon's menu and in the settings window.</summary>
+public sealed class Settings
+{
+    /// <summary>LIVE_STATUS_SETTINGS names another file, to try something without touching one's own.</summary>
+    public static readonly string Path = Environment.GetEnvironmentVariable("LIVE_STATUS_SETTINGS") is { Length: > 0 } own ? own : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LiveStatusTray", "settings.json");
+
+    public bool Notify { get; set; }
+    public bool Figures { get; set; } = true;
+    /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
+    public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
+    public bool AutoUpdate { get; set; } = true;
+    /// <summary>A version that did not start here.</summary>
+    public string SkipVersion { get; set; } = "";
+    // What is off is kept, not what is on: a tool added by an update is then on. Replaced whole, as the watcher reads them too.
+    public string[] OffTools { get; set; } = [];
+    public string[] OffApps { get; set; } = [];
+    public bool Island { get; set; }
+    public bool IslandHides { get; set; }
+    /// <summary>The middle of the island's upper edge.</summary>
+    public int? IslandX { get; set; }
+    public int? IslandY { get; set; }
+    /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
+    public string HubUrl { get; set; } = "";
+    public string HubToken { get; set; } = "";
+
+    public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
+
+    public static Settings Load()
+    {
+        try { return Read(File.ReadAllText(Path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    public static Settings Read(string json)
+    {
+        try
+        {
+            var s = JsonSerializer.Deserialize<Settings>(json) ?? new();
+            s.OffTools ??= [];
+            s.OffApps ??= [];
+            s.SkipVersion ??= "";
+            s.HubUrl ??= "";
+            s.HubToken ??= "";
+            return s;
+        }
+        catch (JsonException) { return new(); }
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+        File.WriteAllText(Path, JsonSerializer.Serialize(this));
+    }
+}

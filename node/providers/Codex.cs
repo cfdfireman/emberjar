@@ -1,0 +1,155 @@
+using System.Text.Json;
+
+namespace LiveStatus;
+
+/// <summary>
+/// A session of OpenAI Codex: ~/.codex/sessions/yyyy/mm/dd/rollout-*.jsonl. Codex does not write down that it waits for an
+/// approval: a question asked with its own tool is certain, a call without an answer only may be one.
+/// </summary>
+public sealed class CodexReader : ISessionReader
+{
+    readonly HashSet<string> _asked = [];
+    readonly Dictionary<string, DateTimeOffset> _open = [];
+    bool _neverAsks;
+    Turn _turn = Turn.Done;
+
+    public Turn Turn => _turn == Turn.Running && _asked.Count > 0 ? Turn.Asking : _turn;
+    /// <summary>Codex keeps an approval it waits for to itself: a call without an answer for a while may be one.</summary>
+    public Turn TurnAt(DateTimeOffset now) => Turn == Turn.Running && !_neverAsks && _open.Values.Any(at => now - at > Cards.Slow) ? Turn.Unsure : Turn;
+    public string Model { get; private set; } = "";
+    public DateTimeOffset? LastAt { get; private set; }
+    public bool IsMain { get; private set; } = true;
+    public StepList List { get; } = new();
+    public string Id { get; private set; } = "";
+    public string Parent { get; private set; } = "";
+    public string Role { get; private set; } = "";
+    public string Folder { get; private set; } = "";
+    public string App { get; private set; } = "";
+    public string Source { get; private set; } = "Codex";
+
+    public bool Wants(string line) => line.Contains("\"session_meta\"") || line.Contains("\"turn_context\"") || line.Contains("\"event_msg\"") || line.Contains("_call\"") || line.Contains("_call_output\"");
+
+    public void Add(JsonElement line)
+    {
+        if (line.Get("payload") is not { } p) return;
+        LastAt = Json.Later(LastAt, line.Text("timestamp"));
+        switch (line.Text("type"))
+        {
+            // A session made from another one repeats that one's beginning: the first is its own.
+            case "session_meta" when Id == "": Meta(p); break;
+            case "turn_context":
+                if (p.Text("model") is { Length: > 0 } model) Model = model;
+                _neverAsks = p.Text("approval_policy") == "never";
+                if (p.Text("cwd") is { Length: > 0 } cwd) Folder = Files.NameOf(cwd);
+                break;
+            case "event_msg": Event(p); break;
+            case "response_item": Item(p, Json.Later(null, line.Text("timestamp"))); break;
+        }
+    }
+
+    void Meta(JsonElement p)
+    {
+        Id = p.Text("id");
+        Folder = Files.NameOf(p.Text("cwd"));
+        (App, Source) = Where(p.Text("originator"));
+        if (p.Get("source") is not { ValueKind: JsonValueKind.Object } from) return;
+        if (from.Get("subagent") is null && from.Get("internal") is null) return;
+        IsMain = false;
+        var spawn = from.Get("subagent")?.Get("thread_spawn");
+        Parent = spawn?.Text("parent_thread_id") is { Length: > 0 } parent ? parent : p.Text("parent_thread_id");
+        Role = spawn?.Text("agent_nickname") is { Length: > 0 } name ? name : spawn?.Text("agent_role") ?? "";
+    }
+
+    public static (string App, string Source) Where(string originator)
+    {
+        var o = originator.ToLowerInvariant();
+        var app = o.Contains("vscode") ? Apps.Code : o.Contains("desktop") ? Apps.Desktop : o.Contains("android") ? Apps.Studio
+            : o.Contains("jetbrains") || o.Contains("intellij") ? Apps.JetBrains : o is "codex-tui" or "codex_cli_rs" or "codex_exec" ? Apps.Terminal : "";
+        return (app, app != "" ? Apps.NameOf(app) : originator != "" ? StepList.Line(originator) : "Codex");
+    }
+
+    void Event(JsonElement p)
+    {
+        switch (p.Text("type"))
+        {
+            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) List.Begin(); _turn = Turn.Running; break;
+            case "task_complete" or "turn_complete":
+                Clear();
+                _turn = p.Get("error") is { ValueKind: not JsonValueKind.Null } ? Turn.Failed : Turn.Done;
+                break;
+            case "turn_aborted": Clear(); _turn = Turn.Done; break;
+        }
+    }
+
+    void Clear() { _asked.Clear(); _open.Clear(); }
+
+    void Item(JsonElement p, DateTimeOffset? at)
+    {
+        var (id, type, name) = (p.Text("call_id"), p.Text("type"), p.Text("name"));
+        if (id == "") return;
+        if (type.EndsWith("_call_output")) { _asked.Remove(id); _open.Remove(id); return; }
+        if (type is not ("function_call" or "custom_tool_call")) return;
+        if (name == "request_user_input") _asked.Add(id);
+        // Waiting for its own agents or commands is no waiting for the person.
+        else if (at is { } time && !name.StartsWith("wait")) _open[id] = time;
+        if (p.Text("name") != "update_plan") return;
+        try { using var plan = JsonDocument.Parse(p.Text("arguments")); List.Put(plan.RootElement.Items("plan"), "step"); }
+        catch (JsonException) { }
+    }
+}
+
+public sealed class CodexSource(string home)
+{
+    const int Most = 30, Newest = 300;
+    static readonly TimeSpan Between = TimeSpan.FromSeconds(30);
+    readonly LogSet _logs = new();
+    List<string> _all = [];
+    DateTimeOffset _listed;
+
+    public static string DefaultHome() => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } own ? own : Files.Home(".codex");
+
+    public Card Look(DateTimeOffset now) => Find(now).Card("Codex", now);
+
+    public Found Find(DateTimeOffset now)
+    {
+        var root = new DirectoryInfo(Path.Combine(home, "sessions"));
+        if (!root.Exists) return new(Directory.Exists(home), []);
+        // A session taken up again stays in the folder of its first day, so now and then all are listed; today's always.
+        if (now - _listed >= Between || now < _listed)
+        {
+            _all = Files.All(root, "rollout-*.jsonl").OrderByDescending(f => f.LastWriteTimeUtc).Take(Newest).Select(f => f.FullName).ToList();
+            _listed = now;
+        }
+        var today = new[] { now.LocalDateTime, now.LocalDateTime.AddDays(-1) }
+            .SelectMany(d => Files.In(new(Path.Combine(root.FullName, $"{d:yyyy}", $"{d:MM}", $"{d:dd}")), "rollout-*.jsonl")).Select(f => f.FullName);
+        // A listing does not tell the time of a file still held open, the file itself does.
+        var newest = _all.Union(today, StringComparer.OrdinalIgnoreCase).Select(p => new FileInfo(p)).Where(f => f.Exists)
+            .OrderByDescending(f => f.LastWriteTimeUtc).Take(Most).Where((f, i) => i == 0 || now - f.LastWriteTimeUtc < Cards.Unanswered).Select(f => f.FullName).ToList();
+        var read = _logs.Look(newest, _ => new CodexReader(), 32 * 1024 * 1024).Select(x => (CodexReader)x.Reader).Where(r => r.LastAt is not null).ToList();
+        var agents = read.Where(r => !r.IsMain && r.Turn == Turn.Running && now - r.LastAt < Cards.Quiet).ToList();
+        var main = read.Where(r => r.IsMain).ToList();
+        return new(true, main.Select(r => Session(r, agents, now)).ToList());
+    }
+
+    static Told Session(CodexReader r, List<CodexReader> agents, DateTimeOffset now)
+    {
+        var steps = r.List.Steps.Select(s => (s.Mark, s.Text)).ToList();
+        var beneath = steps.Any(s => s.Mark == Mark.Now) ? 1 : 0;
+        var own = Under(r.Id, beneath).ToList();
+        var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
+        return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
+        {
+            Id = r.Id, Subs = StepList.Few(steps, 0, own).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
+        };
+
+        IEnumerable<Sub> Under(string id, int depth)
+        {
+            if (id == "" || depth > 3) yield break;
+            foreach (var a in agents.Where(a => a.Parent == id))
+            {
+                yield return new(Mark.Now, $"↳ {(a.Role.Length > 0 ? StepList.Line(a.Role) : "Agent")}", depth);
+                foreach (var s in StepList.Few(a.List.Steps.Select(s => (s.Mark, s.Text)).ToList(), depth + 1, Under(a.Id, depth + 1).ToList(), a.Id)) yield return s;
+            }
+        }
+    }
+}

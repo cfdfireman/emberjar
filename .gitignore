@@ -1,0 +1,8 @@
+node_modules/
+bin/
+obj/
+/hub/dist/
+/hub/data/
+/out/
+*.log
+.DS_Store

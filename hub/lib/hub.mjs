@@ -1,0 +1,49 @@
+// Puts the parts together.
+import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createApp, DEFAULTS } from './app.mjs'
+import { Docs } from './docs.mjs'
+import { Engine } from './engine.mjs'
+import { readJson, writeJson } from './files.mjs'
+import { Keys } from './keys.mjs'
+import { Mcp } from './mcp.mjs'
+import { Status } from './status.mjs'
+import { Programs, Releases, Update } from './update.mjs'
+
+export function createHub({ folder, data, home = '', cert = '', key = '', enginePort = 6280, engineCommand, enginePause, fetch: f = fetch, leave = () => {}, log = () => {}, run }) {
+  mkdirSync(data, { recursive: true, mode: 0o700 })
+  const { version } = readJson(join(folder, 'package.json'))
+  const kept = join(data, 'settings.json')
+  const settings = { value: { ...DEFAULTS, ...readJson(kept, {}) }, set(v) { this.value = v; writeJson(kept, v) } }
+  const keys = new Keys(data), status = new Status()
+  const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, ...(enginePause && { pause: enginePause }) })
+  const docs = new Docs({ folder: data, engine, fetch: f, log })
+  const releases = new Releases({ fetch: f })
+  const programs = new Programs({ folder: join(data, 'programs'), bundled: join(folder, 'dist'), releases })
+  const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })
+  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version })
+  const secure = Boolean(cert && key)
+  const app = createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure, log })
+  const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)
+  const clocks = []
+  return {
+    keys, status, engine, docs, update, settings, version, secure, server,
+    async start(port, host, { tick = 3000 } = {}) {
+      engine.start()
+      clocks.push(setInterval(() => docs.tick().catch(e => log(e.message)), tick))
+      const look = () => { if (settings.value.autoUpdate) update.check().catch(e => log(e.message)) }
+      clocks.push(setTimeout(look, 60_000), setInterval(look, 6 * 3_600_000))
+      await new Promise((yes, no) => server.once('error', no).listen(port, host, yes))
+      return server.address().port
+    },
+    async stop() {
+      for (const c of clocks) clearInterval(c)
+      server.closeAllConnections()
+      await new Promise(r => server.close(r))
+      await engine.stop()
+      await Promise.all(docs.busy)
+    },
+  }
+}

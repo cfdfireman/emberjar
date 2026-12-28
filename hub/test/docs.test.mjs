@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import test from 'node:test'
+import { cut, Docs, merge, parse, sourceOf } from '../lib/docs.mjs'
+import { folder, net } from './kit.mjs'
+
+const DAY = 86_400_000, JOB = '00000000-0000-4000-8000-000000000001'
+const CATALOGUE = [{ slug: 'react', name: 'React', db_size: 10, mtime: 5 }, { slug: 'vue~3', name: 'Vue', version: '3', db_size: 10, mtime: 5 }, { slug: 'vue~2', name: 'Vue', version: '2', db_size: 10, mtime: 5 }, { slug: 'huge', name: 'Huge', db_size: 1e12, mtime: 5 }]
+const DEVDOCS = { 'https://devdocs.io/docs.json': CATALOGUE, 'https://documents.devdocs.io/react/db.json': { index: '<h1>React</h1>', 'hooks/use-state': '<p>state</p>', '../../../../evil': 'x' } }
+function make(t, { answers = DEVDOCS, does = {} } = {}) {
+  let now = 1e12
+  const calls = [], asked = [], jobs = { status: 'completed' }
+  const engine = { state: 'ready', async call(name, a) { calls.push([name, a]); if (does[name]) return does[name](a); return { scrape_docs: `started with ID: ${JOB}.`, refresh_version: `started with ID: ${JOB}.`, get_job_info: `Status: ${jobs.status}\n  Error: broken site` }[name] ?? 'ok' } }
+  const at = folder(t), docs = new Docs({ folder: at, engine, now: () => now, fetch: net(answers, asked) })
+  const done = async () => { await Promise.all(docs.busy); await docs.tick(); await Promise.all(docs.busy) }
+  return { docs, calls, asked, jobs, engine, at, done, later: ms => { now += ms } }
+}
+
+test('what is typed is known for what it is', () => {
+  for (const [typed, kind, library, more] of [
+    ['npm:@Scope/Pkg', 'npm', '@scope/pkg', 'https://www.npmjs.com/package/@Scope/Pkg'], ['https://www.npmjs.com/package/zod', 'npm', 'zod', 'https://www.npmjs.com/package/zod'],
+    ['pypi:httpx', 'pypi', 'httpx', 'https://pypi.org/project/httpx/'], ['https://pypi.org/project/httpx', 'pypi', 'httpx', 'https://pypi.org/project/httpx/'],
+    ['devdocs:vue~3', 'devdocs', 'vue', undefined], ['https://devdocs.io/react/', 'devdocs', 'react', undefined], ['upload:My-Docs.zip', 'upload', 'my-docs', undefined],
+    ['Owner/Repo', 'github', 'owner/repo', 'https://github.com/Owner/Repo'], ['https://github.com/a/b.git', 'github', 'a/b', 'https://github.com/a/b'], ['https://gitmcp.io/a/b', 'github', 'a/b', 'https://github.com/a/b'],
+    ['https://github.com/a/b/tree/main/docs', 'github', 'a/b', 'https://github.com/a/b/tree/main/docs'], ['https://a.gitmcp.io/b', 'web', 'a/b', 'https://a.github.io/b/'],
+    ['https://docs.example.com/guide', 'web', 'example', 'https://docs.example.com/guide'], ['https://example.com/llms.txt', 'web', 'example', 'https://example.com/llms.txt'], ['React', 'name', 'react', undefined], ['@tanstack/query', 'name', '@tanstack/query', undefined],
+  ]) { const s = sourceOf(typed); assert.deepEqual([s?.kind, s?.library, s?.url], [kind, library, more], typed) }
+  for (const bad of ['', null, 'two words', 'https://me:secret@example.com/', 'https://', 'file:///etc/passwd', 'upload:../x', 'a/b/c/d', 'x'.repeat(600)]) assert.equal(sourceOf(bad), null, String(bad))
+})
+test('docs are read, followed to the end, and read again when due', async t => {
+  const { docs, calls, jobs, done, later } = make(t)
+  const d = await docs.add({ source: 'a/b' })
+  assert.deepEqual([d.state, d.every], ['reading', 7])
+  jobs.status = 'running'; await done(); assert.equal(docs.get(d.id).state, 'reading')
+  assert.equal(docs.refresh(d.id), true, 'already at it')
+  await assert.rejects(docs.add({ source: 'a/b' }), /being read already/)
+  jobs.status = 'completed'; await done(); assert.equal(docs.get(d.id).state, 'ready')
+  later(6 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 0)
+  later(DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1)
+  await done(); assert.equal(docs.setEvery(d.id, 0), true); assert.equal(docs.setEvery(d.id, 3), false); assert.equal(docs.setEvery('x', 7), false)
+  later(99 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1)
+  assert.equal(docs.refresh('0'.repeat(16)), false)
+})
+test('what goes wrong stands beside it, and the next try starts over', async t => {
+  const { docs, calls, jobs, done, engine } = make(t)
+  const { id } = await docs.add({ source: 'https://example.com/x' })
+  jobs.status = 'failed'; await done(); assert.deepEqual([docs.get(id).state, docs.get(id).error], ['failed', 'broken site'])
+  docs.refresh(id); jobs.status = 'completed'; await done(); assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, 2)
+  docs.refresh(id); await Promise.all(docs.busy)
+  engine.call = async () => { throw new Error('Job not found') }
+  engine.state = 'starting'; await docs.tick(); assert.equal(docs.get(id).state, 'reading', 'nothing can be said yet')
+  engine.state = 'ready'; await docs.tick(); assert.match(docs.get(id).error, /cut short/)
+  docs.refresh(id); await Promise.all(docs.busy); assert.equal(docs.get(id).state, 'failed')
+})
+test('docs that fail are tried again a period later, not at every look', async t => {
+  const { docs, calls, jobs, engine, done, later } = make(t), scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length
+  jobs.status = 'failed'
+  const { id } = await docs.add({ source: 'a/b' }); await done(); await done(); await done(); assert.equal(scrapes(), 1)
+  later(7 * DAY); await done(); await done(); await done(); assert.equal(scrapes(), 2)
+  const call = engine.call; engine.call = async (...a) => { await call(...a); throw new Error('no net') }
+  later(7 * DAY); await done(); await done(); await done(); assert.deepEqual([scrapes(), docs.get(id).error], [3, 'no net'])
+})
+test('a reading that is over at once is ready', async t => {
+  const { docs } = make(t, { does: { scrape_docs: () => 'nothing to do' } })
+  const { id } = await docs.add({ source: 'a/b' }); await Promise.all(docs.busy); assert.equal(docs.get(id).state, 'ready')
+})
+test('DevDocs: fetched once, laid down in its own folder only, fetched anew when it changed', async t => {
+  const { docs, calls, asked, at, done } = make(t)
+  const d = await docs.add({ source: 'React' }); await done()
+  assert.deepEqual([d.kind, d.slug], ['devdocs', 'react'])
+  const own = join(at, 'files', 'devdocs', 'react')
+  assert.match(readFileSync(join(own, 'hooks/use-state.html'), 'utf8'), /<p>state<\/p>/)
+  assert.ok(!existsSync(join(at, 'evil.html')) && !existsSync(join(at, '..', 'evil.html')))
+  assert.match(calls[0][1].url, /^file:.*devdocs\/react\/$/)
+  docs.refresh(d.id); await done(); assert.equal(asked.filter(a => a.includes('db.json')).length, 1)
+  assert.equal(await docs.remove(d.id), true); assert.ok(!existsSync(own)); assert.equal(docs.list().length, 0); assert.equal(await docs.remove(d.id), false)
+  const errorOf = async source => { const { id } = await docs.add({ source }); await Promise.all(docs.busy); return docs.get(id).error }
+  assert.match(await errorOf('devdocs:nope'), /no docs named/); assert.match(await errorOf('devdocs:huge'), /too large/); assert.match(await errorOf('devdocs:vue~3'), /answered 404/)
+  assert.equal(docs.list().find(x => x.library === 'vue').version, '3')
+})
+test('a bare name: DevDocs, else what npm knows of it', async t => {
+  const npm = o => ({ 'https://devdocs.io/docs.json': 500, 'https://registry.npmjs.org/': o })
+  for (const [about, kind, url] of [[{ homepage: 'https://zod.dev' }, 'web', 'https://zod.dev'], [{ homepage: 'https://github.com/a/b#readme', repository: { url: 'git+https://github.com/a/b.git' } }, 'github', 'https://github.com/a/b'], [{}, 'npm', 'https://www.npmjs.com/package/thing'], [{ homepage: 'https://github.com/c/d#readme' }, 'github', 'https://github.com/c/d']])
+    assert.deepEqual(await make(t, { answers: npm(about) }).docs.lookUp('thing'), { kind, library: 'thing', url })
+  assert.equal(await make(t).docs.lookUp('nothing-like-it'), null)
+  await assert.rejects(make(t).docs.add({ source: 'nothing-like-it' }), /Nothing was found/)
+  assert.equal((await make(t).docs.lookUp('Vue.js')).slug, 'vue~3')
+  await assert.rejects(make(t).docs.add({ source: 'two words' }), /Not a source/); await assert.rejects(make(t).docs.add({ source: 'a/b', library: '../x' }), /can not be used/); await assert.rejects(make(t).docs.add({ source: 'upload:none.zip' }), /not uploaded/)
+})
+test('packages come from their registry, in the version asked for', async t => {
+  let version = '1.0.0'
+  const { docs, calls, asked, at, done } = make(t, { answers: {
+    'https://registry.npmjs.org/zod/-/': Buffer.from('tgz'), 'https://registry.npmjs.org/zod/9': 404, 'https://registry.npmjs.org/zod/8': 500, 'https://registry.npmjs.org/evil/': { version: '1', dist: { tarball: 'https://evil.example/x.tgz' } },
+    'https://registry.npmjs.org/zod/': () => Response.json({ version, dist: { tarball: `https://registry.npmjs.org/zod/-/zod-${version}.tgz` } }),
+    'https://files.pythonhosted.org/': Buffer.from('sdist'), 'https://pypi.org/pypi/httpx/': { info: { version: '0.29.0' }, urls: [{ packagetype: 'bdist_wheel', filename: 'a.whl', url: 'x' }, { packagetype: 'sdist', filename: 'httpx.tar.gz', url: 'https://files.pythonhosted.org/httpx.tar.gz' }] },
+    'https://pypi.org/pypi/wheel/2.0/json': { info: { version: '2.0', description: '# Wheel' }, urls: [] } } })
+  const z = await docs.add({ source: 'npm:zod' }); await done()
+  assert.match(calls[0][1].url, /-1\.0\.0\.tgz$/); assert.ok(calls[0][1].includePatterns.includes('**/*.md')); assert.equal(docs.get(z.id).got, '1.0.0')
+  docs.refresh(z.id); await done(); assert.equal(asked.filter(a => a.endsWith('.tgz')).length, 1, 'the same version is not fetched again')
+  assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, 1)
+  version = '1.1.0'; docs.refresh(z.id); await done(); assert.match(calls.filter(c => c[0] === 'scrape_docs').at(-1)[1].url, /-1\.1\.0\.tgz$/)
+  await docs.add({ source: 'pypi:httpx' }); await docs.add({ source: 'pypi:wheel', version: '2.0' }); await done()
+  assert.deepEqual(docs.list().map(d => [d.library, d.state]), [['httpx', 'ready'], ['wheel', 'ready'], ['zod', 'ready']])
+  const files = () => readdirSync(join(at, 'files', 'packages')); assert.ok(files().some(f => f.endsWith('-2.0.md')))
+  const errorOf = async (source, v) => { const { id } = await docs.add({ source, version: v }); await Promise.all(docs.busy); return docs.get(id).error }
+  assert.match(await errorOf('npm:zod', '9'), /no npm package zod 9/); assert.match(await errorOf('npm:zod', '8'), /answered 500/); assert.match(await errorOf('npm:evil'), /another place/); assert.match(await errorOf('pypi:none'), /no PyPI package/)
+  await docs.remove(z.id); assert.ok(!files().some(f => f.startsWith(z.id)))
+})
+test('files: only kinds that can be read, whole or not at all', async t => {
+  const { docs, at, calls, done } = make(t), up = join(at, 'files', 'uploads')
+  assert.equal(await docs.upload('../../My notes!.md', Readable.from([Buffer.from('# hi')])), 'upload:My-notes-.md')
+  assert.deepEqual(readdirSync(up), ['My-notes-.md'])
+  await assert.rejects(docs.upload('x.exe', Readable.from([])), /can not be read/)
+  const big = Buffer.alloc(41 * 1024 * 1024)
+  await assert.rejects(docs.upload('big.zip', Readable.from([big, big, big, big])), /larger than/)
+  await assert.rejects(docs.upload('torn.zip', Readable.from((async function* () { yield Buffer.from('a'); throw new Error('gone') })())), /gone/)
+  assert.deepEqual(readdirSync(up), ['My-notes-.md'])
+  const d = await docs.add({ source: 'upload:My-notes-.md' }); await done(); assert.match(calls[0][1].url, /uploads\/My-notes-\.md$/)
+  await docs.remove(d.id); assert.deepEqual(readdirSync(up), [])
+})
+test('taking away: one being read is stopped, one the engine does not know is no trouble, other trouble is', async t => {
+  let error = 'Library not found'
+  const { docs, calls } = make(t, { does: { remove_docs: () => { throw new Error(error) } } })
+  const { id } = await docs.add({ source: 'a/b', version: '2' }); await Promise.all(docs.busy)
+  error = 'disk full'; await assert.rejects(docs.remove(id), /disk full/); assert.ok(docs.get(id))
+  error = 'Library not found'; assert.equal(await docs.remove(id), true); assert.ok(calls.some(c => c[0] === 'cancel_job'))
+})
+test('search: short, without what was seen, over one library or all', async t => {
+  const page = (l, n) => `\n${'-'.repeat(60)}\nResult ${n}: https://x.example/${l}/${n}\n\n## ${l} ${n}\n${'word '.repeat(200)}\n`
+  const { docs, calls, done, at } = make(t, { does: { search_docs: a => a.library === 'bad/one' ? Promise.reject(new Error('odd')) : Array.from({ length: a.limit }, (_, i) => page(a.library, i + 1)).join('') } })
+  await assert.rejects(docs.search({ query: 'x' }), /library is empty/); await assert.rejects(docs.search({ query: 'x', library: 'none' }), /not in the library yet/)
+  await docs.add({ source: 'a/react', version: '18' }); await assert.rejects(docs.search({ query: 'x', library: 'a/react' }), /still being read/)
+  await docs.add({ source: 'b/vue' }); await docs.add({ source: 'bad/one' }); await done()
+  const one = await docs.search({ query: 'x', library: 'React', limit: 2, maxChars: 5000 })
+  assert.deepEqual([one.length, one[0].library, one[0].version], [2, 'a/react', '18'])
+  const more = await docs.search({ query: 'x', library: 'a/react', limit: 2, exclude: one.map(r => r.url) }); assert.deepEqual(more.map(r => r.url.at(-1)), ['3', '4'])
+  assert.deepEqual((await docs.search({ query: 'x', limit: 4, maxChars: 40000 })).map(r => r.library), ['a/react', 'b/vue', 'a/react', 'b/vue'])
+  const short = await docs.search({ query: 'x', library: 'b/vue', limit: 5, maxChars: 500 }); assert.equal(short.length, 1); assert.match(short[0].text, /cut short/)
+  await assert.rejects(docs.search({ query: 'x', library: 'bad/one' }), /odd/)
+  const inside = docs.root + 'uploads/a.md'; assert.equal(docs.short(`see ${inside}`), 'see emberjar:uploads/a.md')
+  await docs.page('B/Vue', 'emberjar:uploads/a.md', '1', 900); assert.deepEqual(calls.at(-1), ['read_page', { library: 'b/vue', pathOrUrl: inside, version: '1', maxChars: 900 }]); assert.ok(at)
+  await docs.page('b/vue', 'https://x.example/1', undefined, 900); assert.equal(calls.at(-1)[1].pathOrUrl, 'https://x.example/1')
+})
+test('over all libraries the one that has the rare word comes first', () => {
+  const r = (library, text) => ({ library, url: `https://x/${library}`, text }), lists = [[r('alpine', 'how do I use it'), r('alpine', 'use')], [], [r('react', 'I do use useState'), r('react', 'no')]]
+  assert.deepEqual(merge('How do I use useState?', lists).map(x => x.text), ['I do use useState', 'how do I use it', 'use', 'no'])
+  assert.deepEqual(merge('nothing known', lists).map(x => x.library), ['alpine', 'react', 'alpine', 'react'], 'else the best of each in turn')
+  assert.deepEqual(merge('?', lists).length, 4); assert.equal(merge('react', lists)[0].library, 'react')
+})
+test('failed docs say why when they are searched', async t => {
+  const { docs, jobs, done } = make(t); jobs.status = 'cancelled'
+  await docs.add({ source: 'a/b' }); await done(); jobs.status = 'failed'
+  const { id } = await docs.add({ source: 'c/d' }); await done(); assert.equal(docs.get(id).last, null)
+  await assert.rejects(docs.search({ query: 'x', library: 'c/d' }), /reading it failed: broken site/)
+})
+test('cutting closes a code block, and only results are taken for results', () => {
+  assert.match(cut('a\n```js\nlet a\nlet b\nlet c\n```', 18), /let a\n```\n\[cut/); assert.match(cut('x'.repeat(50), 10), /^x{10}\n/)
+  assert.deepEqual(parse('No results'), [])
+})

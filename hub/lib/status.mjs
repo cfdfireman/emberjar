@@ -1,0 +1,62 @@
+// What the computers last reported. Kept in memory only: they report again within seconds.
+export const GONE = 45_000
+const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
+const MARKS = ['open', 'now', 'done', 'note', 'head']
+const text = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, most) : ''
+const state = v => URGENCY.includes(v) ? v : 'none'
+
+/** Takes only what is known, each cut to a sane size: a computer's key must not be a way to fill the hub or the page. */
+export function clean(body) {
+  if (body?.v !== 1 || !Array.isArray(body.tools)) return null
+  let room = 3000
+  return {
+    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows',
+    tools: body.tools.slice(0, 30).map(t => ({
+      id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
+      at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
+      lines: (Array.isArray(t?.lines) ? t.lines : []).slice(0, Math.max(0, room)).map(l => (room--, {
+        mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60),
+        key: text(l?.key, 40), in: text(l?.in, 40), about: text(l?.about, 160), state: l?.mark === 'head' ? state(l?.state) : null,
+      })),
+    })),
+  }
+}
+
+export class Status {
+  constructor(now = Date.now) { this.now = now; this.all = new Map(); this.listeners = new Set() }
+  report(key, body) {
+    const report = clean(body)
+    if (!report) return false
+    this.all.set(key.id, { id: key.id, name: key.name, ...report, seen: this.now() })
+    this.tell()
+    return true
+  }
+  forget(id) { if (this.all.delete(id)) this.tell() }
+  tell() { for (const l of this.listeners) l() }
+  listen(l) { this.listeners.add(l); return () => this.listeners.delete(l) }
+
+  /** Also the paired computers that have not reported since the hub started. */
+  view(computers = []) {
+    const now = this.now()
+    const known = [...this.all.values()].map(m => ({ ...m, online: now - m.seen < GONE }))
+    for (const c of computers) if (!this.all.has(c.id)) known.push({ id: c.id, name: c.name, os: c.os, app: '', tools: [], seen: null, online: false })
+    return known.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** In words, for an AI tool. */
+  words({ computer = '', tool = '', all = false } = {}, computers = []) {
+    const is = (a, b) => a.toLowerCase().includes(b.toLowerCase())
+    const out = []
+    for (const m of this.view(computers).filter(m => is(m.name, computer))) {
+      if (!m.online) { out.push(`${m.name}: offline`); continue }
+      const tools = m.tools.filter(t => is(t.name, tool) && (all ? t.there : ['working', 'error', 'maybe', 'waiting'].includes(t.state)))
+      out.push(`${m.name}: ${tools.length ? '' : 'nothing at work'}`.trim())
+      for (const t of tools) {
+        out.push(`  ${t.name}: ${t.word || t.state}${t.model ? ` (${t.model}${t.source ? ', ' + t.source : ''})` : ''}`)
+        for (const l of t.lines.filter(l => !l.in).slice(0, 30)) out.push(`    ${'  '.repeat(l.depth)}${{ done: '[x] ', open: '[ ] ', now: '[>] ' }[l.mark] ?? ''}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)
+      }
+    }
+    return out.join('\n') || 'No computer is paired with this hub that fits.'
+  }
+}
+export const urgency = s => URGENCY.indexOf(s)

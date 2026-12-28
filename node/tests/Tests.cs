@@ -1,0 +1,88 @@
+// dotnet run --project node/tests     The provider code has its own tests in Claude-Live-Status; these are for what is added here.
+using System.Net;
+using System.Text.Json;
+using LiveStatus;
+
+int passed = 0, failed = 0;
+void Same<T>(T want, T got, string what = "") { if (!Equals(want, got)) throw new Exception($"{what} wanted <{want}>, got <{got}>"); }
+void Test(string name, Action act)
+{
+    try { act(); passed++; Console.WriteLine($"ok    {name}"); }
+    catch (Exception e) { failed++; Console.WriteLine($"FAIL  {name}\n      {e.Message}"); }
+}
+var said = new List<string>();
+var saves = 0;
+IReadOnlyList<Provider> one = [new("claude", "Claude", () => true, now => new(true, [new("Terminal", "claude-opus-5-6", Turn.Running, now) { Folder = "Shop" }]))];
+int Run(Settings s, FakeWeb? web, int ms, params string[] args)
+{
+    said.Clear();
+    using var stop = new CancellationTokenSource(ms);
+    return Node.Start(args, s, one, said.Add, () => saves++, stop.Token, web).GetAwaiter().GetResult();
+}
+
+Test("not paired: it says how, and does not go on", () =>
+{
+    Same(3, Run(new(), null, 5000));
+    Same(true, said[0].Contains("Add a computer"));
+});
+Test("pairing keeps the key, and a wrong code changes nothing", () =>
+{
+    var s = new Settings();
+    Same(1, Run(s, new() { Code = HttpStatusCode.Forbidden }, 5000, "--pair", "jar", "x"));
+    Same(("", 0), (s.HubToken, saves));
+    Same(0, Run(s, new() { Answer = "{\"token\":\"t\"}" }, 5000, "--pair", "jar:8420", "x"));
+    Same(("t", 1, "Paired with http://jar:8420"), (s.HubToken, saves, said[0]));
+});
+Test("paired: it sends what the tools do until it is stopped, also after an update", () =>
+{
+    foreach (var args in new string[][] { [], [Updater.Argument] })
+    {
+        var web = new FakeWeb();
+        Same(0, Run(new() { HubUrl = "http://jar", HubToken = "t" }, web, 1500, args));
+        using var doc = JsonDocument.Parse(web.Bodies[0]);
+        var tool = doc.RootElement.GetProperty("tools")[0];
+        Same(("claude", "working"), (tool.GetProperty("id").GetString(), tool.GetProperty("state").GetString()));
+    }
+});
+Test("a tool that is switched off is not looked at", () =>
+{
+    Same(0, Run(new() { OffTools = ["claude"] }, null, 5000, "once"));
+    Same(true, said[0].EndsWith("\"tools\":[]}"));
+});
+Test("version and usage", () =>
+{
+    Same((0, "0.1.0"), (Run(new(), null, 5000, "--version"), said[0]));
+    Same(2, Run(new(), null, 5000, "what"));
+});
+Test("SQLite is found under the name it has on each system", () =>
+{
+    Same(("libsqlite3.so.0", "winsqlite3.dll", "kernel32.dll"), (Node.LibraryOf("winsqlite3.dll", true), Node.LibraryOf("winsqlite3.dll", false), Node.LibraryOf("kernel32.dll", true)));
+    Node.UseSqlite();
+    var db = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+    File.WriteAllBytes(db, []);
+    Same("1", Sqlite.First(HermesSource.UriOf(db, false), "SELECT 1")![0]);
+    File.Delete(db);
+});
+Test("only this program's own releases count as an update", () =>
+{
+    string Of(string tag, string file, string repo) => Updater.Pick(JsonSerializer.SerializeToElement(new[] { new { tag_name = tag, assets = new[] { new { name = file, browser_download_url = $"https://github.com/{repo}/releases/download/{tag}/{file}", digest = "sha256:" + new string('a', 64) } } } }), new(0, 1, 0), "", Node.Releases)?.Version.ToString() ?? "-";
+    Same("0.2.0", Of("v0.2.0", Node.Asset, "cfdfireman/emberjar"));
+    Same("-", Of("v0.1.0", Node.Asset, "cfdfireman/emberjar"), "not newer");
+    Same("-", Of("v0.2.0", Node.Asset, "somebody/else"));
+    Same("-", Of("v0.2.0", "other", "cfdfireman/emberjar"));
+    Same("-", Of("tray-v0.2.0", Node.Asset, "cfdfireman/emberjar"));
+});
+Console.WriteLine($"\n{passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
+
+sealed class FakeWeb : HttpMessageHandler
+{
+    public List<string> Bodies { get; } = [];
+    public HttpStatusCode Code { get; set; } = HttpStatusCode.OK;
+    public string Answer { get; set; } = "";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage ask, CancellationToken stop)
+    {
+        Bodies.Add(await ask.Content!.ReadAsStringAsync(stop));
+        return new(Code) { Content = new StringContent(Answer) };
+    }
+}

@@ -1,0 +1,109 @@
+# <img src="hub/public/icon.svg" alt="" width="40" align="top"> Emberjar
+
+All your AI coding tools in one jar. A small server of your own, made for an LXC container on Proxmox, that
+
+- **shows what every AI tool is doing on every computer**: working, waiting for you, stopped with an error, done. Each tool is an ember in the jar. For Claude, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Kilo Code, Cline, Roo Code and Hermes Agent.
+- **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
+- **keeps itself up to date**, and the programs on your computers too.
+
+No account, no cloud, no telemetry.
+
+## Set it up
+
+**On Proxmox**, in the host's shell as root. It makes an unprivileged Debian 13 container (2 cores, 2 GB, 12 GB) and sets up the hub in it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cfdfireman/emberjar/main/install/proxmox.sh -o emberjar.sh && bash emberjar.sh
+```
+
+To choose for yourself: `CTID=150 STORAGE=local-zfs BRIDGE=vmbr0 IP=192.168.1.50/24 GATEWAY=192.168.1.1 bash emberjar.sh`
+
+**In a Debian or Ubuntu container or machine you have already**, as root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cfdfireman/emberjar/main/install/container.sh -o emberjar.sh && bash emberjar.sh
+```
+
+At the end it tells the address and your sign-in key.
+
+**Each computer:** sign in, open **Connect** and copy the line for it. The line holds a code that works once, for 15 minutes.
+
+| | |
+|---|---|
+| Windows, with the tray app | [Live Status Tray](https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray) shows the status in the taskbar and sends it to the hub |
+| Windows, without it | `emberjar-node`, in the background, with nothing to see |
+| Linux | `emberjar-node` as a service of your user |
+
+**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini and the others, with a key for it.
+
+## The docs
+
+Type what you want read. The hub finds out what it is:
+
+| You type | It reads |
+|---|---|
+| `react` | the DevDocs set, or else what npm knows of it |
+| `owner/repo`, a github.com or gitmcp.io address | the repository |
+| `npm:zod`, `pypi:httpx` | the package, from its registry |
+| `https://docs.example.com/` | the web site, or its `llms.txt` |
+| `devdocs:python~3.14` | that DevDocs set |
+| a file | ZIP, PDF, Office, EPUB, Markdown and more |
+
+Docs are read again every week, or as often as you say. What your AI tools can call:
+
+| Tool | |
+|---|---|
+| `search_docs` | searches one library or all; answers with as much text as was asked for, and leaves out what was seen already |
+| `read_page` | a whole page |
+| `list_docs`, `add_docs` | what is there, and more of it |
+| `fetch_page` | one web page as Markdown, without keeping it |
+| `agent_status` | what the other AI tools are doing, on all computers |
+
+Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. In the settings you can also name the only web sites that may be read.
+
+Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 2025-03-26.
+
+## What leaves a computer
+
+The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Never what was said, no code, no commands, no paths. It goes to your hub and nowhere else.
+
+The hub itself asks the net for the docs you add, for DevDocs' list, and GitHub for newer versions.
+
+## Safe use
+
+- **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of the files into `/etc/emberjar.env`. The computers refuse http to an address outside your network.
+- Each computer and each AI tool has its own key. The hub keeps only a hash of it, and you can take each away.
+- An AI tool with a key can have the hub read web sites, those in your own network included. Name the ones allowed in the settings if you do not want that.
+- Docs are other people's text. Your AI tool reads them as it would any web page.
+
+## Updates
+
+Every six hours the hub looks for a newer release here. It checks the file against the checksum GitHub gives for it, tries the new version beside the running one, and only then changes over. If the trial fails, nothing changes. The version before is kept: `/opt/emberjar/current` is a link you can point back. The computers' programs do the same for themselves. You can switch it off in the settings. Debian and Node.js are kept up to date by `unattended-upgrades`.
+
+## In the container
+
+```
+emberjar key admin          another sign-in key
+emberjar key tools <name>   a key for an AI tool
+emberjar code               a code for a computer
+emberjar list               all keys
+emberjar revoke <id>        takes one away
+journalctl -u emberjar      what it says
+```
+
+All that is kept is in `/var/lib/emberjar`.
+
+## Working on it
+
+```
+node build.mjs --test       all tests, with coverage
+node build.mjs              all files of a release, into out/
+```
+
+Needs Node.js 22.14 and the .NET 11 SDK. A tag `v1.2.3` on GitHub builds and tests all of it and publishes the release.
+
+`node/providers` is the tray app's own code. Change it [there](https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray/src), then run `node node/sync.mjs <its folder>`.
+
+## Licence
+
+MIT. It stands on [Grounded Docs](https://github.com/arabold/docs-mcp-server); see [THIRD-PARTY.md](THIRD-PARTY.md).

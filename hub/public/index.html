@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emberjar</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<form id="login" hidden>
+  <img src="/icon.svg" alt="" width="112" height="112">
+  <h1>Emberjar</h1>
+  <label for="key">Sign-in key</label>
+  <input id="key" type="password" autocomplete="current-password" placeholder="ej_..." required>
+  <button class="main">Sign in</button>
+  <p class="word" role="alert"></p>
+  <p class="soft">The installer showed the key at its end. For a new one, run this in the container: <code>emberjar key admin</code></p>
+</form>
+<div id="hub" hidden>
+  <header>
+    <a class="name" href="#live"><img src="/icon.svg" alt="" width="34" height="34">Emberjar</a>
+    <nav aria-label="Pages">
+      <a href="#live">Live</a><a href="#docs">Docs</a><a href="#connect">Connect</a><a href="#activity">Activity</a><a href="#settings">Settings</a>
+    </nav>
+  </header>
+  <p id="lost" role="status" hidden>The hub can't be reached. Trying again...</p>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>
