@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, arrange, besides, COLUMNS, contactOf, daysOf, embers, flows, flowWords, headline, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
+import { ago, amount, arrange, besides, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -119,31 +119,24 @@ function toolOf(pc, t) {
  * only while data really goes that way: the more, the faster. Where nobody can tell how much it is, no speed is given.
  */
 function flowPicture(f) {
-  const { net, pcs } = f.ways, direct = pcs.filter(p => p.direct), n = direct.length
-  const wide = 500, x1 = 54, x2 = 216, x3 = 376, step = 122, top = 18 + 18 * n, first = top + 48, last = first + (pcs.length - 1) * step, mid = pcs.length > 1 ? (first + last) / 2 : first + 6
-  const yOf = i => pcs.length > 1 ? first + i * step : mid
+  const { net, pcs } = f.ways, at = flowPlan(pcs.length)
   // The phase goes by the clock, so that a new drawing goes on where the last one was.
   const moves = rate => { const ms = rate > 100_000 ? 900 : rate > 5000 ? 1400 : 2000; return { animationDuration: `${ms}ms`, animationDelay: `-${Math.round(performance.now() % ms)}ms` } }
-  const lane = (d, way, { on, rate, isRoutine }) => s('g', { class: `lane ${way}${on ? ' on' : ''}${isRoutine ? ' routine' : ''}` }, s('path', { d }), on && ['glow', 'run'].map(c => s('path', { class: c, d, pathLength: 100, style: moves(rate) })))
+  const lane = (d, way, { on, rate, isRoutine }) => s('g', { class: `lane ${way}${on ? ' on' : ''}${isRoutine ? ' routine' : ''}` }, s('path', { d }), on && ['glow', 'run'].map(c => s('path', { class: c, d, style: moves(rate) })))
   // A cable is drawn from the internet's side to the computers' side, so `down` runs along it and `up` against it.
-  const cable = (path, both) => s('g', {}, s('path', { class: 'tube', d: path(0) }), lane(path(-4), 'down', both.down), lane(path(4), 'up', both.up))
-  const bend = (xa, ya, xb, yb) => by => `M${xa} ${ya + by}C${(xa + xb) / 2} ${ya + by} ${(xa + xb) / 2} ${yb + by} ${xb} ${yb + by}`
-  // Past Emberjar, around the outside: the way to the lowest computer is the outermost.
-  const around = (y, k) => by => { const xs = x1 + 9 * (n - 1) - 18 * k + by, up = 14 + 18 * (n - 1 - k) + by, xr = x3 + 62 + 18 * k - by, end = y - 6 - by, r = 12
-    return `M${xs} ${mid - 26}V${up + r}Q${xs} ${up} ${xs + r} ${up}H${xr - r}Q${xr} ${up} ${xr} ${up + r}V${end - r}Q${xr} ${end} ${xr - r} ${end}H${x3 + 42}` }
+  const cable = (points, both) => s('g', {}, s('path', { class: 'tube', d: route(points) }), lane(route(points, -4), 'down', both.down), lane(route(points, 4), 'up', both.up))
   const fast = (y, both) => { const words = ['down', 'up'].filter(w => both[w].on && speed(both[w].rate)).map((w, i) => s('tspan', { class: both[w].isRoutine ? 'routine' : w, dx: i > 0 && 9 }, `${w === 'down' ? '↓' : '↑'} ${speed(both[w].rate)}`))
     return words.length > 0 && s('text', { class: 'rate', y }, words) }
-  const short = name => name.length > 17 ? name.slice(0, 16) + '…' : name
-  return s('svg', { class: 'flow', viewBox: `0 0 ${wide} ${Math.max(last, mid) + 78}`, role: 'img', 'aria-label': flowWords(f) },
-    s('defs', {}, s('filter', { id: 'soft', x: 0, y: 0, width: wide, height: last + 90, filterUnits: 'userSpaceOnUse' }, s('feGaussianBlur', { stdDeviation: 4 })),
+  const short = name => name.length > 15 ? name.slice(0, 14) + '…' : name
+  return s('svg', { class: 'flow', viewBox: `0 0 ${at.wide} ${at.high}`, role: 'img', 'aria-label': flowWords(f) },
+    s('defs', {}, s('filter', { id: 'soft', x: -20, y: -20, width: at.wide + 40, height: at.high + 40, filterUnits: 'userSpaceOnUse' }, s('feGaussianBlur', { stdDeviation: 4 })),
       s('radialGradient', { id: 'lit', cx: .5, cy: .68, r: .6 }, s('stop', { 'stop-color': '#ffd9a0' }), s('stop', { offset: .45, 'stop-color': '#f2602f' }), s('stop', { offset: 1, 'stop-color': '#3a1c25' }))),
-    direct.map((p, k) => cable(around(yOf(pcs.indexOf(p)), k), p.web)),
-    cable(bend(x1 + 32, mid, x2 - 28, mid), net), pcs.map((p, i) => cable(bend(x2 + 28, mid, x3 - 42, yOf(i)), p.pc)),
-    s('g', { class: 'node', tip: TIPS.internet, transform: `translate(${x1} ${mid})` }, s('circle', { r: 32 }), s('path', { d: 'M-32 0H32M0-32C-20-14-20 14 0 32M0-32C20-14 20 14 0 32M-27-17H27M-27 17H27' }), s('text', { y: 53 }, 'Internet')),
-    s('g', { transform: `translate(${(x1 + x2) / 2} ${mid})` }, fast(-16, { down: net.down, up: { on: false } }), fast(27, { up: net.up, down: { on: false } })),
-    s('g', { class: `node jar${f.isIdle ? '' : ' on'}`, tip: TIPS.emberjar, transform: `translate(${x2} ${mid})` }, s('path', { class: 'glass', d: 'M-16-26H16C16-16 28-14 28 0V20C28 30 22 35 13 35H-13C-22 35-28 30-28 20V0C-28-14-16-16-16-26Z' }), s('rect', { class: 'lid', x: -20, y: -36, width: 40, height: 11, rx: 4 }),
-      s('circle', { class: 'ember', cx: -9, cy: 20, r: 7 }), s('circle', { class: 'ember', cx: 9, cy: 18, r: 8 }), s('circle', { class: 'ember', cx: 1, cy: 5, r: 6 }), s('text', { y: 55 }, 'Emberjar')),
-    pcs.map((p, i) => s('g', { class: `node${p.online ? '' : ' off'}`, tip: p.online ? p.name : `${p.name}. ${TIPS.offline}`, transform: `translate(${x3} ${yOf(i)})` }, s('rect', { x: -42, y: -30, width: 84, height: 52, rx: 8 }), s('path', { d: 'M-10 22L-13 32H13L10 22M-22 32H22' }), s('path', { class: 'screen', d: 'M-30-16H-6M-30-5H14M-30 6H2' }), s('text', { y: 51 }, short(p.name)), fast(69, p.pc))))
+    cable(at.main, net), pcs.map((p, i) => [cable(at.pcs[i].web, p.web), cable(at.pcs[i].own, p.pc)]),
+    s('g', { class: 'node', tip: TIPS.internet, transform: `translate(${at.net} ${at.mid})` }, s('circle', { r: 38 }), s('path', { d: 'M-38 0H38M0-38C-24-17-24 17 0 38M0-38C24-17 24 17 0 38M-32-20H32M-32 20H32' }), s('text', { y: 60 }, 'Internet')),
+    s('g', { transform: `translate(${(at.net + at.jar) / 2} ${at.mid})` }, fast(-16, { down: net.down, up: { on: false } }), fast(27, { up: net.up, down: { on: false } })),
+    s('g', { class: `node jar${f.isIdle ? '' : ' on'}`, tip: TIPS.emberjar, transform: `translate(${at.jar} ${at.mid})` }, s('g', { transform: 'translate(0 -6) scale(1.3)' }, s('path', { class: 'glass', d: 'M-16-26H16C16-16 28-14 28 0V20C28 30 22 35 13 35H-13C-22 35-28 30-28 20V0C-28-14-16-16-16-26Z' }), s('rect', { class: 'lid', x: -20, y: -36, width: 40, height: 11, rx: 4 }),
+      s('circle', { class: 'ember', cx: -9, cy: 20, r: 7 }), s('circle', { class: 'ember', cx: 9, cy: 18, r: 8 }), s('circle', { class: 'ember', cx: 1, cy: 5, r: 6 })), s('text', { y: 60 }, 'Emberjar')),
+    pcs.map((p, i) => s('g', { class: `node${p.online ? '' : ' off'}`, tip: p.online ? p.name : `${p.name}. ${TIPS.offline}`, transform: `translate(${at.pc} ${at.pcs[i].y})` }, s('rect', { x: -42, y: -26, width: 84, height: 52, rx: 8 }), s('path', { d: 'M-10 26L-13 36H13L10 26M-22 36H22' }), s('path', { class: 'screen', d: 'M-30-12H-6M-30-1H14M-30 10H2' }), s('text', { y: 55 }, short(p.name)), fast(73, p.pc))))
 }
 /** Beside a line of a tool. One that runs is set anew each second, without drawing the page. */
 const timer = (l, pc) => h('time', { tip: TIPS.time, ...(l.runs > 0 && { 'data-runs': l.runs, 'data-seen': pc.seen, 'data-time': l.time }) }, timeOf(l, pc.seen))

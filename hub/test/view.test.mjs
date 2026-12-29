@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
-import { ago, amount, arrange, besides, contactOf, embers, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { ago, amount, arrange, besides, contactOf, embers, flowPlan, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -53,6 +53,29 @@ test('which way data flows, the newest first and the constant reports last', () 
   const six = flows([l('other', 'down', 'x', 1, true)], many).ways.pcs; assert.deepEqual([six.length, six[3].name, bits(six[3].pc), bits(six[0].pc)], [4, '3 more', 'down', ''])
 })
 
+test('in the picture each computer has the same ways, and none touches another', () => {
+  // Points along a way, as they are seen: what lies beneath the globe or the jar is not.
+  const along = (way, plan) => way.slice(1).flatMap(([x, y], i) => { const [a, b] = way[i], n = Math.max(1, Math.ceil(Math.hypot(x - a, y - b))); return Array.from({ length: n + 1 }, (_, k) => [a + (x - a) * k / n, b + (y - b) * k / n]) })
+    .filter(([x, y]) => Math.abs(y - plan.mid) > 38 || Math.abs(x - plan.net) > 38 && Math.abs(x - plan.jar) > 38)
+  const near = (a, b) => Math.min(...a.map(([x, y]) => Math.min(...b.map(([u, v]) => Math.hypot(x - u, y - v)))))
+  for (const n of [0, 1, 2, 3, 4]) {
+    const plan = flowPlan(n), ways = [plan.main, ...plan.pcs.flatMap(p => [p.own, p.web])].map(w => along(w, plan))
+    assert.equal(plan.pcs.length, n)
+    ways.forEach((a, i) => { for (const b of ways.slice(i + 1)) assert.ok(near(a, b) >= 17.9, `${n} computers: ${near(a, b)}`); for (const [x, y] of a) assert.ok(x >= 8 && y >= 8 && x <= plan.wide - 8 && y <= plan.high - 8, `${n}: ${x} ${y}`) })
+    // Each comes to its computer in the middle of the side, and none runs through a computer, its name or its speed.
+    for (const p of plan.pcs) { assert.deepEqual([p.own.at(-1), p.web.at(-1), p.web.length], [[plan.pc - 42, p.y], [plan.pc + 42, p.y], 5]); for (const a of ways) for (const [x, y] of a) { const off = Math.abs(x - plan.pc), under = y - p.y; assert.ok(!(off < 42 && Math.abs(under) < 45) && !(off < 72 && under > 36 && under < 82), `${n}: ${x} ${y}`) } }
+    // The way past Emberjar stays clear of its lid.
+    for (const p of plan.pcs) for (const [x, y] of along(p.web, plan)) assert.ok(Math.abs(x - plan.jar) > 40 || y <= plan.mid - 53 - 8 - 4, `${n}: ${x} ${y}`)
+    // The picture is even about the middle.
+    plan.pcs.forEach((p, i) => { const q = plan.pcs[n - 1 - i]; assert.equal(p.y + q.y, 2 * plan.mid); assert.deepEqual(p.own.map(([x]) => x), q.own.map(([x]) => x)) })
+  }
+})
+test('a line with round corners, and beside it one equally far away everywhere', () => {
+  assert.equal(route([[0, 0], [50, 0]]), 'M0 0L50 0'); assert.equal(route([[0, 0], [0, 0], [50, 0]], 4), 'M0 4L50 4', 'to the right of its way')
+  assert.equal(route([[0, 0], [50, 0], [50, 40]]), 'M0 0L36 0A14 14 0 0 1 50 14L50 40')
+  assert.equal(route([[0, 0], [50, 0], [50, 40]], 4), 'M0 4L36 4A10 10 0 0 1 46 14L46 40', 'the inner lane has the smaller corner about the same middle')
+  assert.equal(route([[0, 40], [50, 40], [50, 0]], 4), 'M0 44L36 44A18 18 0 0 0 54 26L54 0'); assert.equal(route([[0, 40], [50, 40], [50, 0]], -4), 'M0 36L36 36A10 10 0 0 0 46 26L46 0')
+})
 test('the Connect page says for each part and each tool what it is for', () => {
   assert.ok(PARTS.rows.every(r => r.length === PARTS.heads.length + 1 && r.every(c => c.length > 3)))
   assert.deepEqual(Object.keys(WAYS), ['tray', 'node', 'linux'])

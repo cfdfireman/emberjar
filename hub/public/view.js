@@ -162,8 +162,31 @@ function ways(all, computers) {
   const each = computers.map(c => ({ name: c.name, online: c.online, ids: [c.id] })).concat(others ? { name: 'Another AI tool', online: true, ids: null } : [])
   const shown = each.length > 4 ? [...each.slice(0, 3), { name: `${each.length - 3} more`, online: each.slice(3).some(e => e.online), ids: each.slice(3).flatMap(e => e.ids ?? [null]) }] : each
   const has = e => pc => e.ids ? e.ids.includes(known.has(pc) ? pc : null) : !known.has(pc)
-  // A way of its own to the internet only where one was seen.
-  return { net: way('net'), pcs: shown.map(e => ({ name: e.name, online: e.online, direct: all.some(l => l.kind === 'web' && has(e)(l.pc)), pc: way('pc', has(e)), web: way('web', has(e)) })) }
+  return { net: way('net'), pcs: shown.map(e => ({ name: e.name, online: e.online, pc: way('pc', has(e)), web: way('web', has(e)) })) }
+}
+/** A line along the points, each level with or straight above the one before, with round corners. `by` moves it to the right of its way, so that two of them stay equally far apart, also in the corners. */
+export function route(points, by = 0, r = 14) {
+  const p = points.filter((q, i) => i === 0 || q[0] !== points[i - 1][0] || q[1] !== points[i - 1][1])
+  const to = p.slice(1).map((q, i) => [Math.sign(q[0] - p[i][0]), Math.sign(q[1] - p[i][1])])
+  const at = p.map((q, i) => { const sides = [to[i - 1], to[i]].filter(Boolean); return [q[0] - sides.reduce((n, d) => n + d[1], 0) * by, q[1] + sides.reduce((n, d) => n + d[0], 0) * by] })
+  return at.map(([x, y], i) => {
+    if (i === 0) return `M${x} ${y}`
+    if (i === at.length - 1) return `L${x} ${y}`
+    const [a, b] = [to[i - 1], to[i]], isRight = a[0] * b[1] - a[1] * b[0] > 0, c = isRight ? r - by : r + by
+    return `L${x - a[0] * c} ${y - a[1] * c}A${c} ${c} 0 0 ${isRight ? 1 : 0} ${x + b[0] * c} ${y + b[1] * c}`
+  }).join('')
+}
+/**
+ * Where all stands in the picture of n computers. Each has the same two ways, one to Emberjar and one past it to the internet, and an outlet of
+ * its own at both. No two ways touch or cross: the further from the middle a computer is, the sooner its way turns; the lower, the further out it goes around.
+ */
+export function flowPlan(n) {
+  const gap = 18, step = 124, net = 46, jar = 222, pc = 406, rows = Math.max(n, 1), first = gap * rows + (rows > 1 ? 48 : 66), last = first + (rows - 1) * step, mid = (first + last) / 2
+  const outlet = i => (i - (n - 1) / 2) * gap
+  return { net, jar, pc, mid, wide: pc + 92 + gap * (rows - 1), high: last + 84, main: [[net, mid], [jar, mid]], pcs: Array.from({ length: n }, (_, i) => {
+    const y = first + i * step, turn = jar + 58 + gap * Math.min(i, n - 1 - i), out = pc + 80 + gap * i, up = 12 + gap * (n - 1 - i), from = net - outlet(i)
+    return { y, own: y === mid ? [[jar, y], [pc - 42, y]] : [[jar, mid + outlet(i)], [turn, mid + outlet(i)], [turn, y], [pc - 42, y]], web: [[from, mid], [from, up], [out, up], [out, y], [pc + 42, y]] }
+  }) }
 }
 /** How fast, in words: nothing where it is not known. */
 export const speed = rate => rate > 0 ? `${amount(rate)}/s` : ''
