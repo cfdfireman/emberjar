@@ -248,7 +248,7 @@ export class Docs {
       const near = own.length ? own : ready.filter(d => d.library.split('/').at(-1) === name.split('/').at(-1))
       if (!near.length) {
         const reading = this.list().find(d => d.library === name)
-        throw new Error(reading ? `${name} is ${reading.state === 'failed' ? `not indexed, reading it failed: ${reading.error}` : 'still being read. Try again in a minute.'}` : `${name} is not in the library yet. Add it with add_docs. There are: ${[...new Set(ready.map(d => d.library))].slice(0, 60).join(', ') || 'none'}.`)
+        throw Object.assign(new Error(reading ? `${name} is ${reading.state === 'failed' ? `not indexed, reading it failed: ${reading.error}` : 'still being read. Try again in a minute.'}` : `${name} is not in the library yet. Add it with add_docs. There are: ${[...new Set(ready.map(d => d.library))].slice(0, 60).join(', ') || 'none'}.`), { isMissing: !reading })
       }
       where = [{ library: near[0].library, version: version || (near.length === 1 ? near[0].version : '') }]
     } else where = [...new Map(ready.map(d => [d.library, { library: d.library, version: '' }])).values()].slice(0, 20)

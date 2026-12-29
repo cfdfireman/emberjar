@@ -25,6 +25,11 @@ public sealed class CodexReader : ISessionReader
     public string Role { get; private set; } = "";
     public string Folder { get; private set; } = "";
     public string App { get; private set; } = "";
+    /// <summary>The whole path of its folder, for its road map. It is not shown.</summary>
+    public string At { get; private set; } = "";
+    public Tokens? Used { get; private set; }
+    public IReadOnlyList<Limit> Limits { get; private set; } = [];
+    public DateTimeOffset? LimitsAt { get; private set; }
     public string Source { get; private set; } = "Codex";
 
     public bool Wants(string line) => line.Contains("\"session_meta\"") || line.Contains("\"turn_context\"") || line.Contains("\"event_msg\"") || line.Contains("_call\"") || line.Contains("_call_output\"");
@@ -41,9 +46,9 @@ public sealed class CodexReader : ISessionReader
             case "turn_context":
                 if (p.Text("model") is { Length: > 0 } model) Model = model;
                 _neverAsks = p.Text("approval_policy") == "never";
-                if (p.Text("cwd") is { Length: > 0 } cwd) Folder = Files.NameOf(cwd);
+                if (p.Text("cwd") is { Length: > 0 } cwd) (Folder, At) = (Files.NameOf(cwd), cwd);
                 break;
-            case "event_msg": Event(p); break;
+            case "event_msg": Event(p, at); break;
             case "response_item": Item(p, at); break;
         }
         List.Runs(Turn == Turn.Running, at);
@@ -52,7 +57,7 @@ public sealed class CodexReader : ISessionReader
     void Meta(JsonElement p)
     {
         Id = p.Text("id");
-        Folder = Files.NameOf(p.Text("cwd"));
+        (Folder, At) = (Files.NameOf(p.Text("cwd")), p.Text("cwd"));
         (App, Source) = Where(p.Text("originator"));
         if (p.Get("source") is not { ValueKind: JsonValueKind.Object } from) return;
         if (from.Get("subagent") is null && from.Get("internal") is null) return;
@@ -70,10 +75,16 @@ public sealed class CodexReader : ISessionReader
         return (app, app != "" ? Apps.NameOf(app) : originator != "" ? StepList.Line(originator) : "Codex");
     }
 
-    void Event(JsonElement p)
+    void Event(JsonElement p, DateTimeOffset? at)
     {
         switch (p.Text("type"))
         {
+            case "token_count":
+                // Here the input holds what came from the cache.
+                if (p.Get("info")?.Get("total_token_usage") is { ValueKind: JsonValueKind.Object } sum)
+                    Used = new(Math.Max(0, sum.Count("input_tokens") - sum.Count("cached_input_tokens")), sum.Count("output_tokens"), sum.Count("cached_input_tokens"));
+                if (p.Get("rate_limits") is { } limits && LiveStatus.Limits.OfCodex(limits, at) is { Count: > 0 } known) (Limits, LimitsAt) = (known, at);
+                break;
             case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) List.Begin(); _turn = Turn.Running; break;
             case "task_complete" or "turn_complete":
                 Clear();
@@ -130,7 +141,8 @@ public sealed class CodexSource(string home)
         var read = _logs.Look(newest, _ => new CodexReader(), 32 * 1024 * 1024).Select(x => (CodexReader)x.Reader).Where(r => r.LastAt is not null).ToList();
         var agents = read.Where(r => !r.IsMain && r.Turn == Turn.Running && now - r.LastAt < Cards.Quiet).ToList();
         var main = read.Where(r => r.IsMain).ToList();
-        return new(true, main.Select(r => Session(r, agents, now)).ToList());
+        var newestLimits = read.Where(r => r.Limits.Count > 0).MaxBy(r => r.LimitsAt);
+        return new(true, main.Select(r => Session(r, agents, now)).ToList()) { Limits = newestLimits?.Limits ?? [], LimitsAt = newestLimits?.LimitsAt };
     }
 
     static Told Session(CodexReader r, List<CodexReader> agents, DateTimeOffset now)
@@ -144,6 +156,7 @@ public sealed class CodexSource(string home)
         {
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
+            Tokens = r.Used, Way = Way.Of(r.At),
         };
 
         IEnumerable<Sub> Under(string id, int depth)

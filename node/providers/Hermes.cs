@@ -79,16 +79,18 @@ public sealed class HermesSource(IReadOnlyList<string> homes)
         string Of(string name) => columns.Contains(name) ? $"s.{name}" : "NULL";
         const string spoke = "(SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id)";
         const string last = "(SELECT m.role FROM messages m WHERE m.session_id = s.id ORDER BY m.id DESC LIMIT 1)";
-        return $"SELECT {Of("model")}, COALESCE({Of("last_activity_at")}, {spoke}, s.started_at) AS at, {Of("ended_at")}, {Of("turn_started_at")}, {last} FROM sessions s ORDER BY at DESC LIMIT 1";
+        return $"SELECT {Of("model")}, COALESCE({Of("last_activity_at")}, {spoke}, s.started_at) AS at, {Of("ended_at")}, {Of("turn_started_at")}, {last}, {Of("input_tokens")}, {Of("output_tokens")}, {Of("cache_read_tokens")} FROM sessions s ORDER BY at DESC LIMIT 1";
     }
 
     public static Told? ToldIn(string[]? row, bool hasTurns, string source)
     {
-        if (row is not [var model, var at, var ended, var turn, var last]) return null;
+        if (row is not [var model, var at, var ended, var turn, var last, var into, var outOf, var cached]) return null;
         if (!double.TryParse(at, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) || seconds <= 0) return null;
         // Older versions do not say when a turn began: there the one who spoke last tells whether an answer is still to come.
         var isAtWork = ended == "" && (hasTurns ? turn != "" : last is not ("" or "assistant" or "system"));
-        return new(source, model, isAtWork ? Turn.Running : Turn.Done, DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)));
+        return new(source, model, isAtWork ? Turn.Running : Turn.Done, DateTimeOffset.FromUnixTimeMilliseconds((long)(seconds * 1000)))
+            { Tokens = into == "" && outOf == "" ? null : new(Whole(into), Whole(outOf), Whole(cached)) };
+        static long Whole(string s) => long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? Math.Max(0, n) : 0;
     }
 
     public Card Look(DateTimeOffset now) => Find(now).Card("Hermes", now);

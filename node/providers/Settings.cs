@@ -12,6 +12,8 @@ public sealed class Settings
     public static bool IsOwn => string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LIVE_STATUS_SETTINGS"));
 
     public bool Notify { get; set; }
+    /// <summary>A short tone when a tool is done, a double one when it needs the person.</summary>
+    public bool Sound { get; set; }
     public bool Figures { get; set; } = true;
     /// <summary>light, dark, or system: as Windows is.</summary>
     public string Theme { get; set => field = value is "light" or "dark" ? value : "system"; } = "system";

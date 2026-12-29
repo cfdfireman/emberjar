@@ -68,6 +68,13 @@ public static partial class Trades
     public static (int Percent, string Doing)? Progress(string said) =>
         Told().Matches(said).LastOrDefault() is { } m ? (Math.Min(99, int.Parse(m.Groups[1].Value)), StepList.Line(m.Groups[2].Value.Replace("*", "").Replace("`", ""))) : null;
 
+    [GeneratedRegex(@"^[^\p{L}\n]*(?:\p{L}*VORSCHLAG|(?:improvement )?SUGGESTION)(?:[ \t]*\d+)?[*`]*[ \t]*:(.*)$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Tip();
+
+    /// <summary>The lines in which an agent suggests something, as the panel asks it to at the end of its report.</summary>
+    public static IEnumerable<string> Tips(string said) => Tip().Matches(said)
+        .Select(m => string.Join(' ', m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim('*', '`', ' '))
+        .Where(x => x != "").Take(5).Select(x => x.Length > 400 ? x[..399] + "…" : x);
+
     /// <summary>
     /// An estimate. An agent's own percentage, from 20 % on, is carried forward at the pace so far; early on, how long agents of its
     /// type usually took counts for more. With neither, its own steps may tell.

@@ -101,12 +101,12 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         tools = cards.Select(c => new
         {
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
-            lines = c.All.SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+            lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);
 
-    // The hub knows lines only: what an agent does, and how long it may need, stands on one beneath it.
-    static IEnumerable<Sub> Told(Sub s) => s.Crew is { } c ? [s, new(Mark.Now, c.Doing, s.Depth + 1) { Time = c.Left }] : [s];
+    // The hub knows lines only: what an agent does, and how long it may need, stands on one beneath it. What agents suggested stays here.
+    static IEnumerable<Sub> Told(Sub s) => s.Gauge is not null ? [s with { Text = $"{s.Text}: {s.Time}", Time = s.About, About = "" }] : s.Crew is { } c ? [s, new(Mark.Now, c.Doing, s.Depth + 1) { Time = c.Left }] : [s];
 
     // A line's key has the path of a file in it, which is nobody else's business.
     static string Short(string key) => key == "" ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12];

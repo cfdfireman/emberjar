@@ -23,7 +23,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const releases = new Releases({ fetch: f })
   const programs = new Programs({ folder: join(data, 'programs'), bundled: join(folder, 'dist'), releases })
   const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })
-  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version })
+  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd })
   const secure = Boolean(cert && key)
   const app = createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure, log })
   const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)

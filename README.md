@@ -8,6 +8,21 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 
 No account, no cloud, no telemetry.
 
+## What you get from it
+
+- **Fewer made-up answers.** Your agents can look up how a library works now, instead of going by what they remember.
+- **Add docs once, use them everywhere.** Every AI tool on every computer searches the same library.
+- **It grows by itself.** When an agent looks for a library that is not there, the hub reads its docs in for the next time.
+- **The version you use.** Docs can be kept for several versions of a library side by side.
+- **Your own knowledge too:** private repositories, PDFs, Office files and the web sites in your network.
+- **Fewer tokens.** Agents get the passages that fit, only as long as they ask for, and none they have seen before.
+- **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI.
+- **No watching of windows.** One page, also on your phone, says which agent works, which is done and which waits for you.
+- **Agents know of each other.** One can ask what the others are doing, on all computers.
+- **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
+- **It looks after itself:** docs are read again every week, and the hub and its programs update themselves, checked first.
+- **Each computer and tool has a key of its own,** which you can take back at any time.
+
 ## Set it up
 
 **On Proxmox**, in the host's shell as root. It makes an unprivileged Debian 13 container (2 cores, 2 GB, 12 GB) and sets up the hub in it:
@@ -38,7 +53,7 @@ The tray app can also find the hub itself: **Settings**, then **Find it on my ne
 the tray app and `emberjar-node` find it again by themselves, on the same network. The hub has to prove that it is the one they were
 paired with, before they send anything there. AI tools can't follow it, so a fixed address for the container is still a good idea.
 
-**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini and the others, with a key for it.
+**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
 
 ## The docs
 
@@ -57,7 +72,7 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 
 | Tool | |
 |---|---|
-| `search_docs` | searches one library or all; answers with as much text as was asked for, and leaves out what was seen already |
+| `search_docs` | searches one library or all, and has a library read in that is not here yet; answers with as much text as was asked for, and leaves out what was seen already |
 | `read_page` | a whole page |
 | `list_docs`, `add_docs` | what is there, and more of it |
 | `fetch_page` | one web page as Markdown, without keeping it |
@@ -65,7 +80,9 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 
 ### Without asking
 
-A computer can have docs looked up for each prompt, so that your AI tool gets them without having to call anything. Off at first. In the tray app switch on **Look up docs for each prompt**; without it run the line that Connect shows for your system (`emberjar-node docs on`, and `docs off` to end it). When you name a library that the project uses, or one the hub has, up to four passages go along with the prompt, of two libraries at most. Common words such as "next" or "click" count only where it is clear that the library is meant. A library the project uses that is not here yet is added by itself; you can switch that off in the settings.
+A computer can have docs looked up for each prompt, so that your AI tool gets them without having to call anything. Off at first. In the tray app switch on **Look up docs for each prompt**; without it run the line that Connect shows for your system (`emberjar-node docs on`, and `docs off` to end it). When you name a library that the project uses, or one the hub has, up to four passages go along with the prompt, of two libraries at most. Common words such as "next" or "click" count only where it is clear that the library is meant. A library the project uses that is not here yet is added by itself.
+
+The same happens when an agent searches for a library that is not here: it is told so, the docs are read in, and the next search finds them. At most three are read in at once like this. What an agent looks up with a web search of its own does not pass through the hub, so nothing is added from that. **Settings** has one switch for both.
 
 It works in Claude Code, Codex (type `/hooks` there once to allow it) and Gemini CLI. Cursor and GitHub Copilot have no documented way to add something to a prompt, so they have to ask by MCP.
 

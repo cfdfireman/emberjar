@@ -12,6 +12,8 @@ public interface ISessionReader
     string Model { get; }
     DateTimeOffset? LastAt { get; }
     bool IsMain { get; }
+    /// <summary>Only the end of a very long log is read: then nothing can be summed up.</summary>
+    void Cut() { }
 }
 
 /// <summary>A log that only grows: each look takes up where the last one stopped. Opened for reading only.</summary>
@@ -39,6 +41,7 @@ public sealed class LogTail(string path, Func<ISessionReader> make, long whole)
         {
             if (size < _at) { _at = 0; Reader = make(); }
             var isFirst = _at == 0 && size > whole;
+            if (isFirst) Reader.Cut();
             Read(file, isFirst ? size - Piece : _at, size, isFirst);
             // Nothing of use in the end of it: then all of it, once.
             if (isFirst && Reader.LastAt is null) { Reader = make(); Read(file, 0, size, false); }
@@ -105,6 +108,7 @@ static class Json
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var x) ? x : null;
     public static string Text(this JsonElement e, string name) =>
         e.Get(name) is { ValueKind: JsonValueKind.String } x ? x.GetString()! : "";
+    public static long Count(this JsonElement e, string name) => e.Get(name) is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var x) ? Math.Max(0, x) : 0;
     public static bool IsTrue(this JsonElement e, string name) => e.Get(name)?.ValueKind == JsonValueKind.True;
     public static IEnumerable<JsonElement> Items(this JsonElement e, string name) =>
         e.Get(name) is { ValueKind: JsonValueKind.Array } x ? x.EnumerateArray() : [];

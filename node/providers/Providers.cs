@@ -3,7 +3,16 @@ namespace LiveStatus;
 /// <summary>What was found of one tool: whether it is set up here, and its sessions.</summary>
 public sealed record Found(bool IsThere, IReadOnlyList<Told> Sessions, string? Problem = null)
 {
-    public Card Card(string name, DateTimeOffset now) => Cards.Of(name, IsThere, Sessions, now, Problem);
+    /// <summary>How much of the plan is used, as of when.</summary>
+    public IReadOnlyList<Limit> Limits { get; init; } = [];
+    public DateTimeOffset? LimitsAt { get; init; }
+
+    public Card Card(string name, DateTimeOffset now)
+    {
+        var card = Cards.Of(name, IsThere, Sessions, now, Problem);
+        var rows = LiveStatus.Limits.Rows(Limits, LimitsAt, now);
+        return rows.Count == 0 ? card : card with { All = [.. rows, .. card.All], Subs = [.. rows, .. card.Subs] };
+    }
 }
 
 /// <summary>An AI tool that can be watched. Nothing of it is read while it is switched off.</summary>

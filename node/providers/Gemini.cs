@@ -12,11 +12,18 @@ public sealed class AntigravityReader : ISessionReader
     public string Model { get; private set; } = "";
     public DateTimeOffset? LastAt { get; private set; }
     public bool IsMain { get; private set; }
+    bool _isCut;
+    Tokens? _used;
+    public void Cut() => _isCut = true;
+    public Tokens? Used => _isCut ? null : _used;
 
     public void Add(JsonElement line)
     {
         LastAt = Json.Later(LastAt, line.Text("created_at"));
         if (line.Text("model") is { Length: > 0 } model) Model = model;
+        // What came from the cache is not in the input here.
+        if (line.Get("input_tokens")?.ValueKind == JsonValueKind.Number || line.Get("output_tokens")?.ValueKind == JsonValueKind.Number)
+            _used = (_used ?? new(0, 0)) + new Tokens(line.Count("input_tokens"), line.Count("output_tokens"), line.Count("cache_read_tokens"));
         var status = line.Text("status");
         switch (line.Text("type"))
         {
@@ -43,6 +50,11 @@ public sealed class GeminiCliReader : ISessionReader
     public string Model { get; private set; } = "";
     public DateTimeOffset? LastAt { get; private set; }
     public bool IsMain { get; private set; } = true;
+    bool _isCut;
+    // By message, so that one written twice counts once.
+    readonly Dictionary<string, Tokens> _used = [];
+    public void Cut() => _isCut = true;
+    public Tokens? Used => _isCut || _used.Count == 0 ? null : _used.Values.Aggregate((x, y) => x + y);
 
     public void Add(JsonElement line)
     {
@@ -62,6 +74,9 @@ public sealed class GeminiCliReader : ISessionReader
             case "error": Turn = Turn.Failed; break;
             case "gemini":
                 if (m.Text("model") is { Length: > 0 } model) Model = model;
+                // Here the input holds what came from the cache, and what was thought is not in the output.
+                if (m.Get("tokens") is { ValueKind: JsonValueKind.Object } n)
+                    _used[m.Text("id") is { Length: > 0 } id ? id : $"{_used.Count}"] = new(Math.Max(0, n.Count("input") - n.Count("cached")) + n.Count("tool"), n.Count("output") + n.Count("thoughts"), n.Count("cached"));
                 var calls = m.Items("toolCalls").ToList();
                 Turn = calls.Count > 0 && !calls.All(c => c.Text("status") == "cancelled") ? Turn.Running : Turn.Done;
                 break;
@@ -107,6 +122,6 @@ public sealed partial class GeminiSource(string folder)
         // Those a person talks in; an agent's own only where there is nothing else.
         var shown = read.Any(x => x.Reader.IsMain) ? read.Where(x => x.Reader.IsMain) : read;
         return new(isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)
-            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal }).ToList());
+            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
     }
 }

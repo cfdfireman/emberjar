@@ -18,6 +18,10 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     /// <summary>For the head of a session: how many steps are still to come, and about when it may be done.</summary>
     public string Due { get; init; } = "";
     public State State { get; init; }
+    /// <summary>For a limit of the plan: how much of it is used, in percent. What stands beside it is About.</summary>
+    public int? Gauge { get; init; }
+    /// <summary>What a click on it puts on the clipboard.</summary>
+    public string Copy { get; init; } = "";
     /// <summary>For an agent at work: all that is known of how it gets on.</summary>
     public Crew? Crew { get; init; }
     public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", _ => "" };

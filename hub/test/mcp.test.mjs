@@ -57,6 +57,21 @@ test('what each tool does', async () => {
   assert.equal(mcp.log.length, 200)
   const none = new Mcp({ docs: { list: () => [] } }); assert.match(await none.run('list_docs', {}), /empty/)
 })
+test('a library an agent looks for and that is not there is read in for the next time', async () => {
+  const added = []; let may = true, list = [], fails = false, isMissing = true
+  const m = new Mcp({ mayAdd: () => may, docs: { list: () => list, add: async a => { if (fails) throw new Error('nothing by that name'); added.push(a) }, search: async () => { throw Object.assign(new Error('not there'), { isMissing }) } } })
+  const look = library => m.run('search_docs', { query: 'q', library })
+  assert.match(await look(' Zod '), /^Zod was not in the library. Its docs are being read in now/); assert.match(await look('@tanstack/query'), /being read in/)
+  assert.deepEqual(added, [{ source: 'Zod', library: 'Zod' }, { source: '@tanstack/query', library: '@tanstack/query' }])
+  // Not an address, not where that is off or enough is being read, and not where the search failed for another reason.
+  for (const odd of ['https://x.example/', 'owner/repo', 'two words', 'npm:x', '']) await assert.rejects(look(odd), /^Error: not there/)
+  may = false; await assert.rejects(look('zod'), /not there/); may = true
+  list = [1, 2, 3].map(() => ({ state: 'reading' })); await assert.rejects(look('zod'), /not there/); list = []
+  isMissing = false; await assert.rejects(look('zod'), /not there/); isMissing = true
+  fails = true; await assert.rejects(look('zodd'), /zodd is not in the library, and could not be added by itself: nothing by that name/)
+  assert.equal(added.length, 2)
+  assert.equal((await assert.rejects(new Mcp({ docs: m.docs }).run('search_docs', { query: 'q', library: 'zod' }))), undefined)
+})
 test('what is given to a tool is looked at first', () => {
   const s = TOOLS[0].inputSchema
   for (const [a, why] of [[null, /object/], [[], /object/], [{}, /missing/], [{ query: 1 }, /text/], [{ query: 'x', odd: 1 }, /not known/], [{ query: 'x', constructor: 1 }, /not known/], [{ query: 'x', limit: 0 }, /from 1/], [{ query: 'x', limit: 11 }, /to 10/], [{ query: 'x', limit: 1.5 }, /integer/], [{ query: 'x', exclude: [1] }, /at most 15/], [{ query: 'x'.repeat(2001) }, /2000/]]) assert.match(wrong(s, a), why)

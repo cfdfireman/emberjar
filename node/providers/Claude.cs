@@ -39,6 +39,13 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     /// <summary>When this turn began, and when the person last asked for something. An agent can be woken again long after it was done.</summary>
     public DateTimeOffset? Began { get; private set; }
     public DateTimeOffset? AskedAt { get; private set; }
+    /// <summary>The whole path of that folder, for its road map. It is not shown.</summary>
+    public string At { get; private set; } = "";
+    public Tokens Used { get; private set; } = new(0, 0);
+    // An answer is written in several rows, each with the count of all of it so far.
+    (string Id, Tokens Count) _last = ("", new(0, 0));
+    /// <summary>What an agent suggested at the end of its report.</summary>
+    public List<string> Tips { get; } = [];
     /// <summary>What an agent says of itself: how far it is, since when, and what it is doing.</summary>
     public int? Percent { get; private set; }
     public DateTimeOffset? PercentAt { get; private set; }
@@ -71,7 +78,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         if (type == "attachment" && line.Get("attachment") is { } attached) Over(attached.Text("prompt"));
         if (type is not ("user" or "assistant") || line.IsTrue("isSidechain") != isAgent) return;
         if (line.IsTrue("isMeta") || line.IsTrue("isCompactSummary") || line.Get("message") is not { } message) return;
-        if (Folder == "" && line.Text("cwd") is { Length: > 0 } cwd) Folder = Files.NameOf(cwd);
+        if (Folder == "" && line.Text("cwd") is { Length: > 0 } cwd) (Folder, At) = (Files.NameOf(cwd), cwd);
         App = line.Text("entrypoint") switch
         {
             "claude-desktop" => Apps.Desktop,
@@ -92,8 +99,16 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     {
         if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed); return; }
         if (message.Text("model") is { Length: > 0 } model && model[0] != '<') Model = model;
+        if (message.Get("usage") is { } usage && message.Text("id") is { Length: > 0 } answer)
+        {
+            var count = new Tokens(usage.Count("input_tokens") + usage.Count("cache_creation_input_tokens"), usage.Count("output_tokens"), usage.Count("cache_read_input_tokens"));
+            if (_last.Id == answer) Used = new(Used.In - _last.Count.In, Used.Out - _last.Count.Out, Used.Cached - _last.Count.Cached);
+            Used += count;
+            _last = (answer, count);
+        }
         foreach (var part in message.Items("content"))
         {
+            if (isAgent) Hear(part.Text("type") == "text" ? part.Text("text") : part.Text("name") == "SubagentHandback" ? part.Get("input")?.Text("message") ?? "" : "");
             if (isAgent && part.Text("type") == "text" && Trades.Progress(part.Text("text")) is { } told)
             {
                 if (Percent != told.Percent) (Percent, PercentAt) = (told.Percent, at);
@@ -115,6 +130,12 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         // While it is still being written there is no reason yet.
         if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done);
         else _turn = Turn.Running;
+    }
+
+    void Hear(string said)
+    {
+        if (said.Contains("SUGGESTION", StringComparison.OrdinalIgnoreCase) || said.Contains("VORSCHLAG", StringComparison.OrdinalIgnoreCase))
+            foreach (var tip in Trades.Tips(said)) if (!Tips.Contains(tip) && Tips.Count < 12) Tips.Add(tip);
     }
 
     bool Asked(JsonElement line, JsonElement message, DateTimeOffset? at)
@@ -216,7 +237,8 @@ public sealed class ClaudeSource(string home)
             if (log.LastAt - log.Began is { } took && took > TimeSpan.Zero && StartOf(path).Type is { Length: > 0 } type) _took[path] = (type, took);
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
-        return new(true, sessions);
+        var (limits, limitsAt) = Limits.OfClaude(home);
+        return new(true, sessions) { Limits = limits, LimitsAt = limitsAt };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
@@ -298,6 +320,7 @@ public sealed class ClaudeSource(string home)
         var app = main.App != Apps.Desktop && host != "" ? host : main.App;
         // While its agents work, a session is at work, however long it has said nothing itself.
         var turn = main.Turn is Turn.Done or Turn.Failed && atWork.Count > 0 ? Turn.Running : main.Turn;
+        var used = all.Aggregate(new Tokens(0, 0), (sum, x) => sum + x.Used);
         var lastAt = atWork.Select(a => a.Log.LastAt).Append(main.LastAt).Max();
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {
@@ -310,6 +333,10 @@ public sealed class ClaudeSource(string home)
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
+            Tokens = used.In + used.Out > 0 ? used : null,
+            // The last ones, each once.
+            Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
+            Way = Way.Of(main.At),
             App = app,
         };
     }

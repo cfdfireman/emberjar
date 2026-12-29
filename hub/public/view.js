@@ -37,6 +37,7 @@ export const TOOLS = {
   claude: { name: 'Claude Code', about: 'Run this in a terminal.' }, codex: { name: 'Codex', about: 'Add this to ~/.codex/config.toml.' }, gemini: { name: 'Gemini CLI', about: 'Run this in a terminal.' },
   copilot: { name: 'VS Code, Copilot', about: 'Put this into .vscode/mcp.json, or open "MCP: Open User Configuration" from the command palette.' }, cursor: { name: 'Cursor', about: 'Put this into ~/.cursor/mcp.json.' },
   opencode: { name: 'OpenCode', about: 'Put this into ~/.config/opencode/opencode.json.' }, cline: { name: 'Cline', about: 'In Cline, open MCP Servers, then Configure.' }, roo: { name: 'Roo and Kilo Code', about: 'Open MCP Servers there, then edit the global settings.' },
+  studio: { name: 'Android Studio', about: 'Open Settings, Tools, AI, MCP Servers, then Add via JSON. After that, type /mcp in the agent\'s chat to see the tools.' },
   hermes: { name: 'Hermes', about: 'Add this to ~/.hermes/config.yaml.' },
 }
 export function snippet(tool, url, key) {
@@ -49,6 +50,7 @@ export function snippet(tool, url, key) {
     case 'opencode': return json({ mcp: { emberjar: { type: 'remote', url, headers, enabled: true } } })
     case 'cline': return json({ mcpServers: { emberjar: { type: 'streamableHttp', url, headers } } })
     case 'roo': return json({ mcpServers: { emberjar: { type: 'streamable-http', url, headers } } })
+    case 'studio': return json({ mcpServers: { emberjar: { httpUrl: url, headers } } })
     case 'hermes': return `mcp_servers:\n  emberjar:\n    url: "${url}"\n    headers:\n      Authorization: "Bearer ${key}"`
     default: return json({ mcpServers: { emberjar: { url, headers } } })
   }

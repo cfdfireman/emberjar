@@ -25,6 +25,11 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public string Project { get; init; } = "";
     /// <summary>Which session it is, so that several keep their order.</summary>
     public string Id { get; init; } = "";
+    public Tokens? Tokens { get; init; }
+    /// <summary>What agents suggested on the way: where it comes from, and the words. It stays on this computer.</summary>
+    public IReadOnlyList<(string From, string Text)> Tips { get; init; } = [];
+    /// <summary>The road map of its project. It stays to be seen while the session rests.</summary>
+    public IReadOnlyList<Sub> Way { get; init; } = [];
     /// <summary>The program it runs in, one of Apps, or empty where that is not known.</summary>
     public string App { get; init; } = "";
 }
@@ -48,6 +53,8 @@ public static class Cards
 
     /// <summary>A call without an answer for this long may be waiting for the person.</summary>
     public static readonly TimeSpan Slow = TimeSpan.FromSeconds(20);
+    /// <summary>How long a road map and suggestions are still shown when nothing goes on any more.</summary>
+    static readonly TimeSpan Kept = TimeSpan.FromHours(12);
     static readonly TimeSpan Unsettled = TimeSpan.FromMinutes(30);
 
     public static State StateOf(Told told, DateTimeOffset now)
@@ -85,6 +92,9 @@ public static class Cards
             foreach (var x in listed.OrderByDescending(x => x.state is State.Waiting or State.Maybe or State.Idle ? x.state : State.Working)
                 .ThenBy(x => x.told.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.told.Id, StringComparer.Ordinal))
                 subs.AddRange(Block(name, x.told, x.state, listed.Count > 1));
+        if (subs.Count == 0 && now - shown.LastAt < Kept && (shown.Way.Count > 0 || shown.Tips.Count > 0)) subs = Block(name, shown with { Subs = [] }, state, false);
+        // Where a session has no head of its own, its tokens stand with the tool.
+        if (shown.Tokens is { } used && active.Count <= 1 && !subs.Any(s => s.Mark == Mark.Head)) source = source == "" ? used.Text : $"{source} · {used.Text}";
         return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { All = subs, Subs = Fold(subs, new HashSet<string>()) };
     }
 
@@ -102,11 +112,34 @@ public static class Cards
     static List<Sub> Block(string tool, Told told, State state, bool isOneOfMany)
     {
         var whose = $"{tool}|{(told.Id != "" ? told.Id : told.Folder)}|";
-        var subs = told.Subs.Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
+        var subs = told.Subs.Concat(told.Way).Concat(TipsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
-        var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source }.Where(x => x != ""));
+        var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source, told.Tokens?.Text ?? "" }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")
             { About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") }, .. subs];
+    }
+
+    // Closed at first. What is longer than a line goes on in the next, and a click on any of them takes the whole.
+    static IEnumerable<Sub> TipsOf(Told told)
+    {
+        if (told.Tips.Count == 0) yield break;
+        yield return new(Mark.Note, $"Suggestions · {told.Tips.Count}") { Key = "tips" };
+        foreach (var (from, text) in told.Tips)
+        {
+            yield return new(Mark.Open, from, 1) { In = "tips", Copy = text };
+            foreach (var line in Wrap(text, 54)) yield return new(Mark.Note, line, 2) { In = "tips", Copy = text };
+        }
+    }
+
+    static IEnumerable<string> Wrap(string text, int wide)
+    {
+        var line = "";
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line != "" && line.Length + 1 + word.Length > wide) { yield return line; line = ""; }
+            line = line == "" ? word : $"{line} {word}";
+        }
+        if (line != "") yield return line;
     }
 
     static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : "" }.Where(x => x != ""));

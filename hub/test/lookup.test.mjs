@@ -65,6 +65,11 @@ test('a computer gets docs along with a message, and the message is neither kept
   await h.ask('PUT', '/api/settings', { autoAdd: true })
   assert.match((await look({ prompt: 'nowhere-lib', deps: [dep('nowhere-lib', '', 'pypi')] })).json.text, /nowhere-lib: these docs are being read/)
   assert.equal((await h.ask('GET', '/api/state')).json.log[0].about, 'reading nowhere-lib')
+  // An agent's own search for one that is missing does the same, as long as it is switched on.
+  const search = async library => (await h.ask('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_docs', arguments: { query: 'q', library } } }, { token: tools })).json.result
+  assert.match((await search('zorb-extra')).content[0].text, /zorb-extra/)
+  await h.ask('PUT', '/api/settings', { autoAdd: false })
+  assert.match((await search('zorb-more')).content[0].text, /zorb-more is not in the library yet. Add it with add_docs/)
   assert.equal((await look({ prompt: 'zorb' }, tools)).status, 403); assert.equal((await look({ prompt: 'zorb' }, 'x')).status, 401)
   assert.equal((await look({ prompt: 'x'.repeat(200_000) })).status, 413)
 })
