@@ -43,11 +43,18 @@ label{font-weight:560}.field{display:grid;gap:5px}.check{display:flex;gap:10px;a
 .hit{background:var(--band);border-radius:14px;padding:16px 18px;display:grid;gap:8px}.hit a{overflow-wrap:anywhere}.hit pre{max-height:340px;overflow-y:auto}
 .presets{display:flex;flex-wrap:wrap;gap:6px;max-height:230px;overflow-y:auto}.presets button{min-height:38px;padding:4px 12px;font-weight:450}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:12px;max-width:min(92vw,560px);opacity:0;pointer-events:none;transition:opacity .2s;font-weight:560}#toast.on{opacity:1}
-svg.flow{width:100%;max-width:620px;height:auto;display:block}.flow rect{fill:var(--deep);stroke:var(--line)}.flow text{fill:var(--ink);font-size:15px;font-weight:600;text-anchor:middle}
-.lane{color:var(--line)}.lane.on.down,.lanes .on.down i{color:var(--in)}.lane.on.up,.lanes .on.up i{color:var(--hot)}.lane path{fill:none;stroke:currentColor;stroke-width:2.5}.lane .tip{fill:currentColor;stroke:none}.lane .run{stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-dasharray:.1 18;animation:run .7s linear infinite}
+svg.flow{width:100%;max-width:640px;margin:auto;height:auto;display:block;overflow:visible}.flow text{fill:var(--ink);font-size:15px;font-weight:600;text-anchor:middle}
+.tube{fill:none;stroke:var(--deep);stroke-width:17;stroke-linecap:round}.lane path{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round}
+.lane.down{color:var(--in)}.lane.up{color:var(--hot)}.lane.on path{stroke:color-mix(in srgb,currentColor 45%,transparent)}
+.lane.on .run{stroke:currentColor;stroke-width:4;stroke-dasharray:9 24.333;animation:flow 2s linear infinite}.lane.on .glow{stroke:currentColor;stroke-width:9;opacity:.55;filter:url(#soft);stroke-dasharray:9 24.333;animation:flow 2s linear infinite}.lane.up .run,.lane.up .glow{animation-direction:reverse}
+.node circle,.node rect{fill:var(--bg);stroke:var(--soft);stroke-width:2}.node path{fill:none;stroke:var(--soft);stroke-width:2;stroke-linecap:round}.node .screen{stroke:var(--line);stroke-width:4}.node.off{opacity:.45}
+.node.jar .glass{fill:#3a1c25;stroke:none}.node.jar.on .glass{fill:url(#lit)}.node.jar .lid{fill:#c58a69;stroke:none}.node.jar .ember{fill:#b98a86;stroke:none}.node.jar.on .ember{fill:#ffb27a}
+.flow .rate{font-size:13px;font-weight:650}.rate .down{fill:var(--in)}.rate .up{fill:var(--hot)}
+.pc>.key{justify-content:flex-start}.key{gap:4px 22px;font-size:15px;color:var(--soft)}.key span::before{content:"";display:inline-block;width:20px;height:4px;border-radius:2px;margin-right:8px;vertical-align:middle;background:var(--in)}.key .up::before{background:var(--hot)}
+.lanes .on.down i{color:var(--in)}.lanes .on.up i{color:var(--hot)}summary{cursor:pointer;min-height:32px}details .plain{padding-top:6px}
 .lanes{display:grid;gap:6px;font-size:15px}.lanes li{display:grid;grid-template-columns:1em 1fr auto;gap:2px 10px;align-items:baseline}.lanes i{font-style:normal;font-weight:700;width:1em;flex:none;color:var(--soft)}
-@keyframes run{from{stroke-dashoffset:18.1}}@keyframes breathe{50%{opacity:.45;transform:scale(.86)}}@keyframes flare{50%{transform:scale(1.22)}}
+@keyframes flow{from{stroke-dashoffset:33.333}to{stroke-dashoffset:0}}@keyframes breathe{50%{opacity:.45;transform:scale(.86)}}@keyframes flare{50%{transform:scale(1.22)}}
 .halo,.core{transform-box:fill-box;transform-origin:center}.e-working .halo{animation:breathe 2.6s ease-in-out infinite}.e-waiting .core,.e-maybe .core{animation:flare .9s ease-in-out infinite}.e-waiting .halo,.e-maybe .halo{animation:breathe .9s ease-in-out infinite}
+@media(max-width:520px){.flow text{font-size:19px}.flow .rate{font-size:17px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media(max-width:520px){.flow text{font-size:18px}}
 @media(max-width:820px){.parts,.parts tbody,.parts tr,.parts tbody th,.parts tbody td{display:block}.parts thead{display:none}.parts tbody th{color:var(--ink);border:0;padding:14px 0 0;font-size:18px}.parts td{border:0;padding:6px 0}.parts tr{border-bottom:1px solid var(--line)}.parts .of{display:block;color:var(--soft);font-size:15px}.live{grid-template-columns:minmax(0,1fr)}.jar{position:static}.jar svg{max-height:46vh}header{padding-bottom:4px}nav a{padding:10px}}

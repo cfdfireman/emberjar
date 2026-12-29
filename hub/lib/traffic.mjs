@@ -12,13 +12,22 @@ export function asked(m) {
   return { search_docs: library ? `${library} docs` : 'docs search', read_page: `${library || 'a'} docs page`, list_docs: 'list of docs', add_docs: 'docs to add', fetch_page: 'web page', agent_status: 'what your tools do' }[m.params?.name] ?? 'question'
 }
 
-export class Traffic {
-  constructor(now = Date.now) { this.now = now; this.lanes = new Map(); this.homes = new Map(); this.listeners = new Set() }
+const hostOf = url => { try { return new URL(url).hostname } catch { return '' } }
+// Less than this is only a connection being kept or closed.
+const LEAST = 64
+const bare = ip => ip.replace(/^::ffff:/i, '')
+const isHere = ip => /^(127\.|::1$|localhost$)/.test(bare(ip))
+const isNear = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd]|fe[89ab])/i.test(bare(ip))
 
-  /** `link` is `net` for the internet, a computer's id, or `other`. The amount is null where nobody can tell it. */
+export class Traffic {
+  /** `reading` are the docs the engine fetches right now, `model` is the host of the model for searching by meaning. */
+  constructor(now = Date.now, { reading = () => [], model = () => '', isProxied = false } = {}) { Object.assign(this, { now, reading, model, isProxied }); this.notes = new Set(); this.lanes = new Map(); this.homes = new Map(); this.listeners = new Set() }
+
+  /** `link` is `net` for the internet, `lan` for one's own network, a computer's id, or `other`. The amount is null where nobody can tell it. */
   add(link, way, bytes, what) {
     const key = `${link} ${way}`, had = this.lanes.get(key), at = this.now(), isNew = !had || at - had.at >= FLOWS
-    this.lanes.set(key, { link, way, what: plain(what), at, bytes: (had?.bytes ?? 0) + (bytes ?? 0), isPart: bytes === null || had?.isPart === true })
+    const recent = [...(had?.recent ?? []).filter(r => at - r.at < FLOWS), { at, n: bytes ?? 0 }]
+    this.lanes.set(key, { link, way, what: plain(what), at, bytes: (had?.bytes ?? 0) + (bytes ?? 0), isPart: bytes === null || had?.isPart === true, recent })
     // Told at once when it begins; how it goes on is looked at now and then.
     if (isNew) for (const l of this.listeners) l()
   }
@@ -29,9 +38,12 @@ export class Traffic {
 
   /** What a computer's AI tools fetched from the internet by themselves. It only counts, so what is new is what was added since. */
   direct(id, before, after) {
-    const had = new Map((before?.tools ?? []).map(t => [t.id, t.web]))
-    for (const { id: tool, name, web } of after.tools) {
-      const old = had.get(tool)
+    const had = new Map((before?.tools ?? []).map(t => [t.id, t]))
+    for (const { id: tool, name, web, ai } of after.tools) {
+      const old = had.get(tool)?.web, talked = had.get(tool)?.ai
+      // No log tells how much goes to the model and comes from it, only when.
+      if (ai && talked && ai.asked > talked.asked) this.add(`ai ${id}`, 'up', null, `${name}: AI model`)
+      if (ai && talked && ai.got > talked.got) this.add(`ai ${id}`, 'down', null, `${name}: AI model`)
       if (!web || !old) continue
       if (web.asked > old.asked) this.add(`web ${id}`, 'up', null, `${name}: ${web.what}`)
       if (web.got > old.got) this.add(`web ${id}`, 'down', web.bytes > old.bytes ? web.bytes - old.bytes : null, `${name}: ${web.what}`)
@@ -46,23 +58,39 @@ export class Traffic {
     return all.length === 1 ? all[0][0] : 'other'
   }
   static from(q) { return q.headers['x-forwarded-for'] || q.headers.forwarded ? '' : q.socket.remoteAddress ?? '' }
-  forget(id) { this.homes.delete(id); for (const [k, l] of this.lanes) if (l.link === id || l.link === `web ${id}`) this.lanes.delete(k) }
+  forget(id) { this.homes.delete(id); for (const [k, l] of this.lanes) if (l.link === id || l.link === `web ${id}` || l.link === `ai ${id}`) this.lanes.delete(k) }
 
-  /** What goes to the internet and comes from there by `via` is counted. */
-  counted(via = fetch) {
-    return async (url, options) => {
-      const what = HOSTS[new URL(url).host] ?? new URL(url).host
-      this.add('net', 'up', size(String(url)) + size(options?.body), what)
-      const answer = await via(url, options)
-      if (!answer.body) return answer
-      const count = n => this.add('net', 'down', n, what)
-      return new Response(answer.body.pipeThrough(new TransformStream({ transform(piece, to) { count(piece.length); to.enqueue(piece) } })), { status: answer.status, statusText: answer.statusText, headers: answer.headers })
-    }
+  /** While `work` goes on, what goes to that address is called `what`. The last of it is counted a moment later. */
+  async during(url, what, work) {
+    const host = hostOf(url), note = { host, what }
+    this.notes.add(note)
+    try { return await work() } finally { setTimeout(() => this.notes.delete(note), 1000).unref() }
+  }
+
+  /**
+   * What the meter counted on a connection of the hub's (`hub`) or its docs engine's (`engine`). Within this machine nothing is on its way;
+   * within one's own network, such as to a model that runs there, it is not the internet.
+   */
+  wire(by, { host, ip, down, up }) {
+    if (isHere(ip || host) || down + up < LEAST) return
+    const link = isNear(ip) && !this.isProxied ? 'lan' : 'net', what = this.about(by, host)
+    if (up > 0) this.add(link, 'up', up, what)
+    if (down > 0) this.add(link, 'down', down, what)
+  }
+  about(by, host) {
+    for (const n of this.notes) if (n.host === host) return n.what
+    if (by === 'hub') return HOSTS[host] ?? host
+    if (host === this.model()) return 'search by meaning'
+    const all = this.reading(), its = all.filter(d => hostOf(d.url) === host)
+    if (its.length === 1) return `${its[0].library} docs`
+    // What belongs to a page, such as its styles, can come from elsewhere: it is told where only one thing goes on.
+    const one = [...all.map(d => `${d.library} docs`), ...[...this.notes].map(n => n.what)]
+    return one.length === 1 ? one[0] : host
   }
 
   view(links) {
     const now = this.now()
-    return [...this.lanes.values()].filter(l => !links || links.includes(l.link)).map(l => ({ ...l, on: now - l.at < FLOWS }))
+    return [...this.lanes.values()].filter(l => !links || links.includes(l.link)).map(({ recent, ...l }) => ({ ...l, on: now - l.at < FLOWS, rate: Math.round(recent.reduce((sum, r) => now - r.at < FLOWS ? sum + r.n : sum, 0) / (FLOWS / 1000)) }))
   }
   /** For a computer: its own and the internet's, with ages, as its clock may be another. */
   near(id) { const now = this.now(); return this.view(['net', id]).map(({ link, at, ...l }) => ({ ...l, link: link === 'net' ? 'net' : 'pc', ago: now - at })) }

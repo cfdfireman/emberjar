@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, shown, snippet, TOOLS, until, visible, WAYS } from '../public/view.js'
+import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, shown, snippet, speed, TOOLS, until, visible, WAYS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -37,9 +37,18 @@ test('which way data flows, the newest first and the constant reports last', () 
   const l = (link, way, what, at, on, bytes = 0, isPart = false) => ({ link, way, what, at, on, bytes, isPart }), pcs = [{ id: 'a', name: 'PC' }]
   const f = flows([l('a', 'up', 'live status', 9, true, 1200), l('net', 'down', 'react docs', 5, true, 0, true), l('a', 'down', 'zod docs', 7, false, 5000), l('web a', 'down', 'Claude: web page', 6, true, 2000, true), l('other', 'up', 'list of docs', 1, false, 10)], pcs)
   assert.deepEqual(f.lines.map(x => `${x.from}>${x.to} ${x.what} ${x.much}`.trim()), ['Internet>PC Claude: web page 2 KB or more', 'Internet>Emberjar react docs', 'Emberjar>PC zod docs 5 KB', 'another AI tool>Emberjar list of docs 10 B', 'PC>Emberjar live status 1 KB'])
-  assert.deepEqual(f.on, { net: { down: true, up: false }, pc: { down: false, up: true }, web: { down: true, up: false } })
+  const bits = w => ['down', 'up'].filter(k => w[k].on).join('+')
+  assert.deepEqual([bits(f.ways.net), ...f.ways.pcs.map(p => `${p.name} ${bits(p.pc)} ${bits(p.web)}`)], ['down', 'PC up down', 'Another AI tool  '])
   assert.equal(flowWords(f), 'Data is flowing: Internet to PC, Claude: web page; Internet to Emberjar, react docs; PC to Emberjar, live status')
   assert.deepEqual([flows([], []).isIdle, flowWords(flows([], []))], [true, 'No data is flowing right now'])
+  // One's own network, the talk with an AI model, and how fast.
+  const g = flows([{ ...l('lan', 'down', 'search by meaning', 3, true, 10), rate: 900 }, { ...l('ai a', 'up', 'Claude: AI model', 2, true), rate: 0 }, { ...l('net', 'up', 'x', 1, true, 5), rate: 1500 }], pcs)
+  assert.deepEqual(g.lines.map(x => `${x.from}>${x.to}`), ['Your network>Emberjar', 'PC>Internet', 'Emberjar>Internet']); assert.deepEqual([g.ways.net.up.rate, g.ways.net.down.on, g.ways.pcs[0].web.up.on, g.ways.pcs.length], [1500, false, true, 1])
+  assert.deepEqual([speed(0), speed(1500), speed(40)], ['', '2 KB/s', '40 B/s'])
+  // Each computer by itself; from five on the last ones share a place.
+  const many = 'abcde'.split('').map((id, i) => ({ id, name: id.toUpperCase(), online: i === 4 })), of = flows([l('b', 'down', 'x', 1, true), l('e', 'up', 'x', 1, true), l('web d', 'down', 'x', 1, true)], many).ways.pcs
+  assert.deepEqual(of.map(p => `${p.name} ${p.online} ${bits(p.pc)} ${bits(p.web)}`), ['A false  ', 'B false down ', 'C false  ', '2 more true up down'])
+  const six = flows([l('other', 'down', 'x', 1, true)], many).ways.pcs; assert.deepEqual([six.length, six[3].name, bits(six[3].pc), bits(six[0].pc)], [4, '3 more', 'down', ''])
 })
 
 test('the Connect page says for each part and each tool what it is for', () => {

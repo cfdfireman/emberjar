@@ -40,9 +40,9 @@ export function sourceOf(typed) {
 }
 
 export class Docs {
-  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', traffic = null }) {
+  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '' }) {
     // model: the one for search by meaning, or ''.
-    Object.assign(this, { engine, now, fetch: f, log, model, traffic })
+    Object.assign(this, { engine, now, fetch: f, log, model })
     this.registry = join(folder, 'docs'); this.files = join(folder, 'files'); this.busy = new Set(); this.catalogue = null
     this.root = pathToFileURL(this.files + sep).href
     mkdirSync(join(this.files, 'uploads'), { recursive: true })
@@ -143,7 +143,6 @@ export class Docs {
     }
     const only = doc.kind === 'npm' || doc.kind === 'pypi' ? { includePatterns: WORDS, excludePatterns: NOISE } : {}
     const said = isWhole ? await this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only }) : await this.engine.call('refresh_version', which)
-    this.reads(doc)
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
     this.save({ ...doc, state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
   }
@@ -219,12 +218,11 @@ export class Docs {
       return
     }
     const state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
-    if (state === 'running') this.reads(doc)
     if (state === 'completed') this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
     else if (state === 'failed' || state === 'cancelled') this.fail(doc, /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
   }
-  /** The engine fetches a site or a repository by itself, and does not tell how much it is. The others were fetched here. */
-  reads(doc) { if (!['npm', 'pypi', 'devdocs', 'upload'].includes(doc.kind)) for (const way of ['up', 'down']) this.traffic?.add('net', way, null, `${doc.library} docs`) }
+  /** The libraries that the engine fetches by itself right now: a site or a repository. The others are fetched here. */
+  reading() { return this.list().filter(d => d.state === 'reading' && !['npm', 'pypi', 'devdocs', 'upload'].includes(d.kind)) }
   refresh(id) {
     const doc = this.get(id)
     if (!doc) return false

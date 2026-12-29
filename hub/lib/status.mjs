@@ -16,6 +16,7 @@ export function clean(body) {
       id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
       at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
       web: t?.web ? { asked: count(t.web.asked), got: count(t.web.got), bytes: count(t.web.bytes), what: text(t.web.what, 40) } : null,
+      ai: t?.ai ? { asked: count(t.ai.asked), got: count(t.ai.got) } : null,
       lines: (Array.isArray(t?.lines) ? t.lines : []).slice(0, Math.max(0, room)).map(l => (room--, {
         mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60),
         key: text(l?.key, 40), in: text(l?.in, 40), about: text(l?.about, 160), state: l?.mark === 'head' ? state(l?.state) : null,

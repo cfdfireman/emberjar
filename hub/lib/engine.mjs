@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
@@ -12,7 +13,7 @@ export function envOf(settings, folder, base = process.env) {
   for (const k of ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'NODE_EXTRA_CA_CERTS', 'HTTPS_PROXY', 'NO_PROXY']) if (base[k]) env[k] = base[k]
   if (settings.githubToken) env.GITHUB_TOKEN = settings.githubToken
   Object.assign(env, {
-    DOCS_MCP_TELEMETRY: 'false', DOCS_MCP_STORE_PATH: join(folder, 'index'), DOCS_MCP_CONFIG: join(folder, 'engine.yaml'),
+    DOCS_MCP_TELEMETRY: 'false', EMBERJAR_METER: '1', DOCS_MCP_STORE_PATH: join(folder, 'index'), DOCS_MCP_CONFIG: join(folder, 'engine.yaml'),
     DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS: JSON.stringify([join(folder, 'files')]),
   })
   const allowed = settings.allowedHosts ?? []
@@ -23,8 +24,8 @@ export function envOf(settings, folder, base = process.env) {
 }
 
 export class Engine {
-  constructor({ folder, settings, port = 6280, command, log = () => {}, fetch: f = fetch, pause = 1000 }) {
-    Object.assign(this, { folder, settings, port, log, fetch: f, pause, command })
+  constructor({ folder, settings, port = 6280, command, log = () => {}, fetch: f = fetch, pause = 1000, wire = () => {} }) {
+    Object.assign(this, { folder, settings, port, log, fetch: f, pause, command, wire })
     this.url = `http://127.0.0.1:${port}/mcp`
     this.state = 'stopped'; this.next = 1; this.child = null; this.isWanted = false
   }
@@ -33,11 +34,13 @@ export class Engine {
     this.isWanted = true
     this.state = 'starting'
     const [program, ...args] = this.command ?? [process.execPath, join(createRequire(import.meta.url).resolve('@arabold/docs-mcp-server/package.json'), '../dist/index.js')]
-    const child = this.child = spawn(program, [...args, 'server', '--protocol', 'http', '--host', '127.0.0.1', '--port', String(this.port), '--resume', '--no-logo'],
-      { env: envOf(this.settings(), this.folder), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const counts = pathToFileURL(join(import.meta.dirname, 'meter.mjs')).href
+    const child = this.child = spawn(program, ['--import', counts, ...args, 'server', '--protocol', 'http', '--host', '127.0.0.1', '--port', String(this.port), '--resume', '--no-logo'],
+      { env: envOf(this.settings(), this.folder), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true })
     let last = ''
     for (const s of [child.stdout, child.stderr]) s.on('data', d => { last = (last + d).slice(-2000) })
     child.on('error', e => { last = e.message })
+    child.on('message', m => { if (m?.meter) this.wire(m.meter) })
     this.ended = new Promise(done => child.on('close', async code => {
       if (this.child === child) this.child = null
       done()

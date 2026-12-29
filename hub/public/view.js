@@ -87,18 +87,32 @@ export function reach(tool) {
 /** An amount of data in words. */
 export const amount = n => n < 1000 ? `${n} B` : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999.5e6 ? `${+(n / 1e6).toFixed(1)} MB` : `${+(n / 1e9).toFixed(1)} GB`
 const STATUS = 'live status'
-/** The three ways data goes, each in both directions, and a line for each that was used. `down` is towards the computers. */
+/** The ways data goes, each in both directions, and a line for each that was used. `down` is towards the computers, and towards Emberjar on one's own network. */
 export function flows(lanes, computers) {
   const nameOf = id => computers.find(c => c.id === id)?.name ?? 'another AI tool'
   const all = lanes.map(l => {
-    const [kind, pc] = l.link === 'net' ? ['net'] : l.link.startsWith('web ') ? ['web', l.link.slice(4)] : ['pc', l.link]
-    const [far, near] = { net: ['Internet', 'Emberjar'], pc: ['Emberjar', nameOf(pc)], web: ['Internet', nameOf(pc)] }[kind]
-    return { ...l, kind, from: l.way === 'down' ? far : near, to: l.way === 'down' ? near : far, much: l.bytes ? `${amount(l.bytes)}${l.isPart ? ' or more' : ''}` : '' }
+    const [kind, pc] = l.link === 'net' || l.link === 'lan' ? [l.link] : /^(web|ai) /.test(l.link) ? ['web', l.link.slice(l.link.indexOf(' ') + 1)] : ['pc', l.link]
+    const [far, near] = { net: ['Internet', 'Emberjar'], lan: ['Your network', 'Emberjar'], pc: ['Emberjar', nameOf(pc)], web: ['Internet', nameOf(pc)] }[kind]
+    return { ...l, kind, pc, from: l.way === 'down' ? far : near, to: l.way === 'down' ? near : far, much: l.bytes ? `${amount(l.bytes)}${l.isPart ? ' or more' : ''}` : '' }
   })
-  const isOn = (kind, way) => all.some(l => l.on && l.kind === kind && l.way === way)
   // That a computer tells how it is goes on all the time: it stands last.
   const lines = all.sort((a, b) => (a.what === STATUS) - (b.what === STATUS) || b.on - a.on || b.at - a.at)
-  return { on: Object.fromEntries(['net', 'pc', 'web'].map(k => [k, { down: isOn(k, 'down'), up: isOn(k, 'up') }])), lines, isIdle: !lines.some(l => l.on) }
+  return { lines, isIdle: !lines.some(l => l.on), ways: ways(all, computers) }
 }
+/** What to draw: Emberjar's way to the internet, and each computer with its two ways. Beyond four they share the last place. */
+function ways(all, computers) {
+  const way = (kind, is = () => true) => Object.fromEntries(['down', 'up'].map(w => {
+    const on = all.filter(l => l.on && l.kind === kind && l.way === w && is(l.pc))
+    return [w, { on: on.length > 0, rate: on.reduce((sum, l) => sum + (l.rate ?? 0), 0) }]
+  }))
+  const known = new Set(computers.map(c => c.id)), others = all.some(l => l.kind === 'pc' && !known.has(l.pc))
+  const each = computers.map(c => ({ name: c.name, online: c.online, ids: [c.id] })).concat(others ? { name: 'Another AI tool', online: true, ids: null } : [])
+  const shown = each.length > 4 ? [...each.slice(0, 3), { name: `${each.length - 3} more`, online: each.slice(3).some(e => e.online), ids: each.slice(3).flatMap(e => e.ids ?? [null]) }] : each
+  const has = e => pc => e.ids ? e.ids.includes(known.has(pc) ? pc : null) : !known.has(pc)
+  // A way of its own to the internet only where one was seen.
+  return { net: way('net'), pcs: shown.map(e => ({ name: e.name, online: e.online, direct: all.some(l => l.kind === 'web' && has(e)(l.pc)), pc: way('pc', has(e)), web: way('web', has(e)) })) }
+}
+/** How fast, in words: nothing where it is not known. */
+export const speed = rate => rate > 0 ? `${amount(rate)}/s` : ''
 /** What the picture shows, for who can't see it. */
 export const flowWords = f => f.isIdle ? 'No data is flowing right now' : `Data is flowing: ${f.lines.filter(l => l.on).map(l => `${l.from} to ${l.to}, ${l.what}`).join('; ')}`

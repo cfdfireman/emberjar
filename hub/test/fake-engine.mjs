@@ -8,7 +8,7 @@ const does = {
   refresh_version: a => libraries.has(a.library) ? does.scrape_docs({ ...a, url: 'again' }) : bad('Library not found'),
   get_job_info: a => { const j = jobs.get(a.jobId) ?? bad('Job not found'); return `Job Info:\n\n- ID: ${a.jobId}\n  Status: ${j.url.includes('broken') ? 'failed\n  Error: the site said no' : j.url.includes('slow') ? 'running' : 'completed'}` },
   search_docs: a => libraries.has(a.library) ? ['one', 'two', 'three', 'four'].slice(0, a.limit).map((n, i) => `\n${'-'.repeat(60)}\nResult ${i + 1}: https://docs.example.com/${a.library}/${n}\n\n## ${n}\n${'text '.repeat(100)}\n`).join('') : bad(`Library ${a.library} not found in store.`),
-  read_page: a => `> Source: ${a.pathOrUrl}\n\npage ${a.maxChars} ${a.version ?? ''}`, fetch_url: a => `fetched ${a.url}`, remove_docs: a => libraries.delete(a.library) ? 'removed' : bad('Library not found in store.'), cancel_job: () => 'cancelled',
+  read_page: a => `> Source: ${a.pathOrUrl}\n\npage ${a.maxChars} ${a.version ?? ''}`, fetch_url: async a => { if (a.url.startsWith('http://127.0.0.1')) await (await fetch(a.url)).text(); return `fetched ${a.url}` }, remove_docs: a => libraries.delete(a.library) ? 'removed' : bad('Library not found in store.'), cancel_job: () => 'cancelled',
 }
 createServer(async (q, r) => {
   if (q.url === '/asked') return r.end(JSON.stringify({ asked, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /DOCS_MCP|OPENAI|SECRET|GITHUB/.test(k))) }))
@@ -17,6 +17,6 @@ createServer(async (q, r) => {
   const m = JSON.parse(s)
   if (m.method === 'tools/call') asked.push(m.params)
   let result = {}
-  if (m.method === 'tools/call') try { result = { content: [{ type: 'text', text: does[m.params.name](m.params.arguments) }] } } catch (e) { result = { isError: true, content: [{ type: 'text', text: e.message }] } }
+  if (m.method === 'tools/call') try { result = { content: [{ type: 'text', text: await does[m.params.name](m.params.arguments) }] } } catch (e) { result = { isError: true, content: [{ type: 'text', text: e.message }] } }
   r.setHeader('content-type', 'text/event-stream'); r.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result })}\n\n`)
 }).listen(port, '127.0.0.1')
