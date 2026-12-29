@@ -67,14 +67,18 @@ export class Docs {
     return this.catalogue.all
   }
 
-  /** A bare name: DevDocs has the best kept docs, else the home page npm knows. */
+  /** A bare name: DevDocs has the best kept docs, else the home page npm knows, else PyPI. */
   async lookUp(name) {
     const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/js$/, '')
     const all = await this.presets().catch(() => [])
     const found = all.filter(d => flat(d.slug.split('~')[0]) === flat(name) || flat(d.name) === flat(name))
     if (found.length) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: name, version: '' } }
     const answer = await this.fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { signal: AbortSignal.timeout(30_000) })
-    if (!answer.ok) return null
+    if (!answer.ok) {
+      if (!/^[\w.-]+$/.test(name)) return null
+      const python = await this.fetch(`https://pypi.org/pypi/${name}/json`, { signal: AbortSignal.timeout(30_000) })
+      return python.ok ? { kind: 'pypi', library: name, url: `https://pypi.org/project/${name}/` } : null
+    }
     const { homepage, repository } = await answer.json()
     const repo = /github\.com[/:]([\w-]+\/[\w.-]+?)(?:\.git)?(?:[#/]|$)/.exec(repository?.url ?? homepage ?? '')?.[1]
     if (homepage && /^https?:\/\//.test(homepage) && !/github\.com|npmjs\.com/.test(homepage)) return { kind: 'web', library: name, url: homepage }
@@ -117,11 +121,13 @@ export class Docs {
   begin(doc, isNew) {
     isNew ||= this.isBehind(doc)
     doc.model = this.model()
-    const work = this.read(doc, isNew).catch(e => this.fail(doc, e.message)).finally(() => this.busy.delete(work))
+    const work = this.read(doc, isNew).catch(e => this.fail(doc, e.message, this.engine.state !== 'ready')).finally(() => this.busy.delete(work))
     this.busy.add(work)
   }
-  /** What was read before stays searchable. The next try is a whole period away, not at the next look. */
-  fail(doc, why) { this.save({ ...doc, state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300) }) }
+  /** What was read before stays searchable. The next try is a whole period away, unless only a restart came between: then it is taken up again soon. */
+  fail(doc, why, isCut = false) { this.save({ ...doc, state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
+  /** A reading that a restart ended. One that ends so again and again may be what brings the engine down. */
+  isCut(doc) { return doc.state === 'failed' && doc.cuts > 0 && doc.cuts <= 3 }
   async read(doc, isNew) {
     let url = doc.url
     if (doc.kind === 'devdocs') url = await this.fetchDevDocs(doc)
@@ -199,6 +205,7 @@ export class Docs {
     if (behind && this.engine.state === 'ready' && !this.list().some(d => d.state === 'reading')) this.refresh(behind.id)
     for (const doc of this.list()) {
       if (doc.state === 'reading' && doc.job) await this.follow(doc)
+      else if (this.isCut(doc) && this.engine.state === 'ready') this.refresh(doc.id)
       else if (doc.state !== 'reading' && doc.every && this.now() - Math.max(doc.last ?? doc.added, doc.tried ?? 0) >= doc.every * DAY && this.engine.state === 'ready') this.refresh(doc.id)
     }
   }
@@ -207,11 +214,11 @@ export class Docs {
     try { said = await this.engine.call('get_job_info', { jobId: doc.job }) }
     catch (e) {
       // After a restart the engine may not know it any more; while it starts nothing can be said.
-      if (this.engine.state === 'ready') this.fail(doc, `The reading was cut short: ${e.message}`)
+      if (this.engine.state === 'ready') this.fail(doc, `The reading was cut short: ${e.message}`, true)
       return
     }
     const state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
-    if (state === 'completed') this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '' })
+    if (state === 'completed') this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
     else if (state === 'failed' || state === 'cancelled') this.fail(doc, /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
   }
   refresh(id) {

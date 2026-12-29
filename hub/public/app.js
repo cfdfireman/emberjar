@@ -131,7 +131,7 @@ const connect = () => [h('h1', {}, 'Connect computers and AI tools'), h('div', {
     local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key'))),
   h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
     h('p', { className: 'soft' }, 'A computer can have docs looked up for each prompt: when you name a library your project uses, or one that is here, the best passages go along with it. For Claude Code, Codex and Gemini CLI. Your prompt is sent to this hub for the search, and is neither kept nor logged.'),
-    h('p', {}, h('strong', {}, 'With the tray app: '), 'switch on "Look up docs for each prompt" in its settings.'),
+    h('p', {}, h('strong', {}, 'With the tray app: '), 'from version 0.9.0 on this is on by itself once it is connected. "Look up docs for each prompt" in its settings switches it off.'),
     h('p', {}, h('strong', {}, 'Windows, without it: '), 'run this in PowerShell.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
     h('p', {}, h('strong', {}, 'Linux:')), copied('~/.local/bin/emberjar-node docs on'),
     h('p', { className: 'soft' }, 'The same with "off" ends it. In Codex, type /hooks once to allow it.')),

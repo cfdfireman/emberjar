@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace LiveStatus;
 
 /// <summary>
-/// Docs for each prompt, only where the person switched it on: Claude Code, Codex and Gemini CLI then run this app when a prompt is sent.
+/// Docs for each prompt, on by itself once this computer's own hub has answered, unless the person switched it off: Claude Code, Codex and Gemini CLI then run this app when a prompt is sent.
 /// It hands the prompt to the person's own hub, with the names of the packages in it that the project uses, and gives back the
 /// passages found there. Nothing of the prompt is kept here or there. Whatever goes wrong, the prompt goes on without them.
 /// </summary>
@@ -84,6 +84,21 @@ public static partial class DocsHook
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problems.Add($"{p.Name}: {e.Message}"); }
         if (problems.Count > 0) throw new IOException(string.Join("\n", problems));
+    }
+
+    /// <summary>
+    /// Switches it on, once, when the hub has answered and the person has not chosen yet. Gives back the tools it is now on for, to tell the
+    /// person, or none where there was nothing to do.
+    /// </summary>
+    public static string[] ByDefault(Settings settings, bool isConnected, IReadOnlyList<Place> places, string program)
+    {
+        if (!isConnected || settings.Docs is not null || settings.HubUrl == "") return [];
+        var before = On(places);
+        // Not tried again and again where a file can't be written: the settings window says why.
+        settings.Docs = true;
+        try { settings.Save(); Set(places, true, program); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return [.. On(places).Except(before)];
     }
 
     /// <summary>Once this app took the place of the other one, or was moved, the entries have to name it.</summary>

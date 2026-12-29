@@ -12,7 +12,7 @@ const READS = { readOnlyHint: true }
 
 export const TOOLS = [
   tool('search_docs', 'Search docs', 'Searches the docs of a library, or of all of them, and returns the best passages with their addresses.', {
-    query: text('What to find, in plain words or by the names used in the code.'), library: text('Name of the library, such as react or its name on npm or PyPI. One that is not there yet is read in for the next time. Leave out to search all.'), version: text('A version, if the project uses a certain one.'),
+    query: text('What to find, in plain words or by the names used in the code.'), library: text('Name of the library, such as react, or npm:name or pypi:name to say which registry it is from; for Python give pypi:name. One that is not there yet is read in for the next time. Leave out to search all.'), version: text('A version, if the project uses a certain one.'),
     limit: { type: 'integer', minimum: 1, maximum: 10, description: 'How many passages, 5 if left out.' }, max_chars: { type: 'integer', minimum: 500, maximum: 40000, description: 'The most characters to return, 8000 if left out.' },
     exclude: { type: 'array', items: { type: 'string' }, maxItems: 15, description: 'Addresses already seen, to get others.' } }, ['query'], READS),
   tool('read_page', 'Read a docs page', 'Reads a whole page that search_docs found.', { library: text('Name of the library.'), url: text('Address of the page, as search_docs gave it.'), version: text('A version.'), max_chars: { type: 'integer', minimum: 500, maximum: 60000, description: 'The most characters, 20000 if left out.' } }, ['library', 'url'], READS),
@@ -48,19 +48,20 @@ export class Mcp {
   /** An agent looked for a library that is not there: it is read in, so that the next one finds it. */
   async addMissing(a, error) {
     if (!error.isMissing || !this.mayAdd() || this.docs.list().filter(d => d.state === 'reading').length >= AT_ONCE) throw error
-    const name = a.library.trim()
     // Only what a registry may know by that name. Addresses and repositories are for add_docs.
-    if (!/^(?:@[\w.-]{1,60}\/)?[\w.-]{1,80}$/.test(name)) throw error
-    try { await this.docs.add({ source: name, library: name }) }
+    const [, kind = '', name] = /^(npm:|pypi:)?((?:@[\w.-]{1,60}\/)?[\w.-]{1,80})$/i.exec(a.library.trim()) ?? []
+    if (!name) throw error
+    let doc
+    try { doc = await this.docs.add({ source: kind.toLowerCase() + name, library: name }) }
     catch (e) { throw new Error(`${name} is not in the library, and could not be added by itself: ${e.message}`) }
-    return `${name} was not in the library. Its docs are being read in now, which takes from seconds to minutes, and stay for the next time. Go on with something else and search again later, or use fetch_page for a single page now. list_docs tells when it is ready.`
+    return `${name} was not in the library. Its docs are being read in now from ${doc.url || doc.kind}, which takes from seconds to minutes, and stay for the next time. Go on with something else and search again later, or use fetch_page for a single page now. list_docs tells when it is ready. If that is another library of the same name, add the right one with add_docs.`
   }
 
   async run(name, a) {
     switch (name) {
       case 'search_docs': {
         let found
-        try { found = await this.docs.search({ query: a.query, library: a.library, version: a.version, limit: a.limit, maxChars: a.max_chars, exclude: a.exclude }) }
+        try { found = await this.docs.search({ query: a.query, library: a.library?.replace(/^\s*(?:npm|pypi):/i, ''), version: a.version, limit: a.limit, maxChars: a.max_chars, exclude: a.exclude }) }
         catch (e) { return this.addMissing(a, e) }
         return found.map(r => `## ${r.library}${r.version ? ` ${r.version}` : ''}\n${r.url}\n\n${r.text}`).join('\n\n---\n\n') || `Nothing was found. Try other words${a.library ? '' : ', or give the name of the library: one that is not here yet is read in'}.`
       }

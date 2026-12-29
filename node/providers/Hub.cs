@@ -33,6 +33,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
 
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
+    public bool IsConnected => Word == Good;
+    const string Good = "Connected";
 
     static HttpClient Client(HttpMessageHandler? via) =>
         new(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }, via is null) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 100_000 };
@@ -68,7 +70,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
             if (answer.IsSuccessStatusCode)
             {
-                (_sent, _sentAt, _pause, _inVain, Word) = (body, now, First, 0, "Connected");
+                (_sent, _sentAt, _pause, _inVain, Word) = (body, now, First, 0, Good);
                 return true;
             }
             // Another device may have got the hub's address and answer in its own way.

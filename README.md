@@ -61,7 +61,7 @@ Type what you want read. The hub finds out what it is:
 
 | You type | It reads |
 |---|---|
-| `react` | the DevDocs set, or else what npm knows of it |
+| `react` | the DevDocs set, or else what npm or PyPI knows of it |
 | `owner/repo`, a github.com or gitmcp.io address | the repository |
 | `npm:zod`, `pypi:httpx` | the package, from its registry |
 | `https://docs.example.com/` | the web site, or its `llms.txt` |
@@ -80,7 +80,7 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 
 ### Without asking
 
-A computer can have docs looked up for each prompt, so that your AI tool gets them without having to call anything. Off at first. In the tray app switch on **Look up docs for each prompt**; without it run the line that Connect shows for your system (`emberjar-node docs on`, and `docs off` to end it). When you name a library that the project uses, or one the hub has, up to four passages go along with the prompt, of two libraries at most. Common words such as "next" or "click" count only where it is clear that the library is meant. A library the project uses that is not here yet is added by itself.
+A computer can have docs looked up for each prompt, so that your AI tool gets them without having to call anything. The tray app, from 0.9.0 on, switches this on by itself once it is connected; **Look up docs for each prompt** in its settings switches it off. Without the tray app it is off until you run the line that Connect shows for your system (`emberjar-node docs on`, and `docs off` to end it). When you name a library that the project uses, or one the hub has, up to four passages go along with the prompt, of two libraries at most. Common words such as "next" or "click" count only where it is clear that the library is meant. A library the project uses that is not here yet is added by itself.
 
 The same happens when an agent searches for a library that is not here: it is told so, the docs are read in, and the next search finds them. At most three are read in at once like this. What an agent looks up with a web search of its own does not pass through the hub, so nothing is added from that. **Settings** has one switch for both.
 

@@ -54,6 +54,24 @@ test('what goes wrong stands beside it, and the next try starts over', async t =
   engine.state = 'ready'; await docs.tick(); assert.match(docs.get(id).error, /cut short/)
   docs.refresh(id); await Promise.all(docs.busy); assert.equal(docs.get(id).state, 'failed')
 })
+test('a reading that a restart cut short is taken up again, but not without end', async t => {
+  const { docs, calls, jobs, done, engine } = make(t), scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, call = engine.call
+  jobs.status = 'running'
+  const { id } = await docs.add({ source: 'a/b' }); await done(); assert.equal(docs.get(id).state, 'reading')
+  const gone = async () => { engine.call = async () => { throw new Error('Job not found') }; await docs.tick(); engine.call = call }
+  for (let i = 1; i <= 3; i++) {
+    await gone(); assert.match(docs.get(id).error, /cut short/)
+    engine.state = 'starting'; await done(); assert.equal(scrapes(), i, 'not before the engine is there')
+    engine.state = 'ready'; await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['reading', i + 1])
+  }
+  await gone(); await done(); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['failed', 4])
+  // By hand it always goes, and once it is through it counts anew.
+  docs.refresh(id); jobs.status = 'completed'; await done(); assert.deepEqual([docs.get(id).state, docs.get(id).cuts], ['ready', 0])
+  // The same where the engine was still starting when the reading was to begin.
+  engine.state = 'starting'; engine.call = async () => { throw new Error('still starting') }
+  const other = (await docs.add({ source: 'c/d' })).id; await Promise.all(docs.busy); assert.equal(docs.get(other).state, 'failed')
+  engine.state = 'ready'; engine.call = call; await done(); await done(); assert.equal(docs.get(other).state, 'ready')
+})
 test('docs that fail are tried again a period later, not at every look', async t => {
   const { docs, calls, jobs, engine, done, later } = make(t), scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length
   jobs.status = 'failed'
@@ -85,6 +103,9 @@ test('a bare name: DevDocs, else what npm knows of it', async t => {
   for (const [about, kind, url] of [[{ homepage: 'https://zod.dev' }, 'web', 'https://zod.dev'], [{ homepage: 'https://github.com/a/b#readme', repository: { url: 'git+https://github.com/a/b.git' } }, 'github', 'https://github.com/a/b'], [{}, 'npm', 'https://www.npmjs.com/package/thing'], [{ homepage: 'https://github.com/c/d#readme' }, 'github', 'https://github.com/c/d']])
     assert.deepEqual(await make(t, { answers: npm(about) }).docs.lookUp('thing'), { kind, library: 'thing', url })
   assert.equal(await make(t).docs.lookUp('nothing-like-it'), null)
+  // What npm does not know may be Python's. A name with a scope is only ever npm's.
+  const py = make(t, { answers: { ...DEVDOCS, 'https://pypi.org/pypi/pydantic/json': {} } }).docs
+  assert.deepEqual(await py.lookUp('pydantic'), { kind: 'pypi', library: 'pydantic', url: 'https://pypi.org/project/pydantic/' }); assert.equal(await py.lookUp('@a/pydantic'), null)
   await assert.rejects(make(t).docs.add({ source: 'nothing-like-it' }), /Nothing was found/)
   assert.equal((await make(t).docs.lookUp('Vue.js')).slug, 'vue~3')
   await assert.rejects(make(t).docs.add({ source: 'two words' }), /Not a source/); await assert.rejects(make(t).docs.add({ source: 'a/b', library: '../x' }), /can not be used/); await assert.rejects(make(t).docs.add({ source: 'upload:none.zip' }), /not uploaded/)

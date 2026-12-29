@@ -39,6 +39,8 @@ public sealed class Settings
     /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
     public string HubUrl { get; set; } = "";
     public string HubToken { get; set; } = "";
+    /// <summary>Docs for each prompt: as the person chose, or null, which is on as soon as the hub has answered.</summary>
+    public bool? Docs { get; set; }
 
     public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
 

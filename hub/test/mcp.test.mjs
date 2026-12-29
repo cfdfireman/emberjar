@@ -58,13 +58,14 @@ test('what each tool does', async () => {
   const none = new Mcp({ docs: { list: () => [] } }); assert.match(await none.run('list_docs', {}), /empty/)
 })
 test('a library an agent looks for and that is not there is read in for the next time', async () => {
-  const added = []; let may = true, list = [], fails = false, isMissing = true
-  const m = new Mcp({ mayAdd: () => may, docs: { list: () => list, add: async a => { if (fails) throw new Error('nothing by that name'); added.push(a) }, search: async () => { throw Object.assign(new Error('not there'), { isMissing }) } } })
+  const added = [], asked = []; let may = true, list = [], fails = false, isMissing = true
+  const m = new Mcp({ mayAdd: () => may, docs: { list: () => list, add: async a => { if (fails) throw new Error('nothing by that name'); added.push(a); return { url: 'https://home.example/', kind: 'web' } }, search: async a => { asked.push(a.library); throw Object.assign(new Error('not there'), { isMissing }) } } })
   const look = library => m.run('search_docs', { query: 'q', library })
-  assert.match(await look(' Zod '), /^Zod was not in the library. Its docs are being read in now/); assert.match(await look('@tanstack/query'), /being read in/)
+  assert.match(await look(' Zod '), /^Zod was not in the library. Its docs are being read in now from https:\/\/home.example\//); assert.match(await look('@tanstack/query'), /being read in/)
   assert.deepEqual(added, [{ source: 'Zod', library: 'Zod' }, { source: '@tanstack/query', library: '@tanstack/query' }])
+  await look('pypi:httpx'); assert.deepEqual([added.pop(), asked.at(-1)], [{ source: 'pypi:httpx', library: 'httpx' }, 'httpx'])
   // Not an address, not where that is off or enough is being read, and not where the search failed for another reason.
-  for (const odd of ['https://x.example/', 'owner/repo', 'two words', 'npm:x', '']) await assert.rejects(look(odd), /^Error: not there/)
+  for (const odd of ['https://x.example/', 'owner/repo', 'two words', 'npm:', '']) await assert.rejects(look(odd), /^Error: not there/)
   may = false; await assert.rejects(look('zod'), /not there/); may = true
   list = [1, 2, 3].map(() => ({ state: 'reading' })); await assert.rejects(look('zod'), /not there/); list = []
   isMissing = false; await assert.rejects(look('zod'), /not there/); isMissing = true
