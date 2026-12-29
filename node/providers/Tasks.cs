@@ -20,6 +20,10 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     public State State { get; init; }
     /// <summary>For a limit of the plan: how much of it is used, in percent. What stands beside it is About.</summary>
     public int? Gauge { get; init; }
+    /// <summary>For the head of a session: a piece for each step and agent of the task, d done, x failed, n at work, o still to come.</summary>
+    public string Bar { get; init; } = "";
+    /// <summary>For the step in hand: how much of the list is done, from 0 to 1.</summary>
+    public double? Share { get; init; }
     /// <summary>What a click on it puts on the clipboard.</summary>
     public string Copy { get; init; } = "";
     /// <summary>For an agent at work: all that is known of how it gets on.</summary>

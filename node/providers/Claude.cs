@@ -330,6 +330,9 @@ public sealed class ClaudeSource(string home)
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
             Pending = steps.Count(s => s.Item1 == Mark.Open),
+            // As the panel counts: its steps, and the agents since the person's last wish.
+            Bar = new string('d', steps.Count(s => s.Item1 == Mark.Done) + team.Count(a => !atWork.Contains(a) && a.Log.Turn != Turn.Failed)) + new string('x', team.Count(a => a.Log.Turn == Turn.Failed))
+                + new string('n', steps.Count(s => s.Item1 == Mark.Now) + atWork.Count) + new string('o', steps.Count(s => s.Item1 == Mark.Open)),
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,

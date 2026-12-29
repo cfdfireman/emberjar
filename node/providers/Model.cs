@@ -25,6 +25,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public string Project { get; init; } = "";
     /// <summary>Which session it is, so that several keep their order.</summary>
     public string Id { get; init; } = "";
+    /// <summary>The pieces of the task, as Sub.Bar has them. Empty: one for each step.</summary>
+    public string Bar { get; init; } = "";
     public Tokens? Tokens { get; init; }
     /// <summary>What agents suggested on the way: where it comes from, and the words. It stays on this computer.</summary>
     public IReadOnlyList<(string From, string Text)> Tips { get; init; } = [];
@@ -112,12 +114,18 @@ public static class Cards
     static List<Sub> Block(string tool, Told told, State state, bool isOneOfMany)
     {
         var whose = $"{tool}|{(told.Id != "" ? told.Id : told.Folder)}|";
-        var subs = told.Subs.Concat(told.Way).Concat(TipsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
+        // At rest nothing is in hand.
+        var bar = told.Bar != "" ? told.Bar : new string('d', told.Done) + new string('n', Math.Max(0, told.Total - told.Done - told.Pending)) + new string('o', told.Pending);
+        if (state < State.Working) bar = bar.Replace('n', 'o');
+        var inHand = state >= State.Working && told.Total > 0 ? told.Subs.FirstOrDefault(s => s is { Mark: Mark.Now, Depth: 0, Crew: null } && !s.Text.StartsWith('↳')) : null;
+        var subs = told.Subs.Select(s => ReferenceEquals(s, inHand) ? s with { Share = (double)told.Done / told.Total } : s).Concat(told.Way).Concat(TipsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
         var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source, told.Tokens?.Text ?? "" }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")
-            { About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") }, .. subs];
+            { Bar = bar, About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") + (bar == "" ? "" : $" · {Percent(bar)} %") }, .. subs];
     }
+
+    static int Percent(string bar) => (int)Math.Round(100.0 * bar.Count(c => c == 'd') / bar.Length, MidpointRounding.AwayFromZero);
 
     // Closed at first. What is longer than a line goes on in the next, and a click on any of them takes the whole.
     static IEnumerable<Sub> TipsOf(Told told)
