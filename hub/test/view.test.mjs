@@ -25,6 +25,8 @@ test('ready-made docs: each name once, or all versions of what is looked for', (
 test('each tool gets the address and the key in its own form', () => {
   for (const k of Object.keys(TOOLS)) { const s = snippet(k, 'http://jar/mcp', 'KEY'); assert.ok(s.includes('http://jar/mcp') && s.includes('Bearer KEY'), k); if (s.startsWith('{')) JSON.parse(s) }
   assert.equal(JSON.parse(snippet('cursor', 'u', 'k')).mcpServers.emberjar.url, 'u')
+  // VS Code reads its own mcp.json only until February 2027: this is the file of its Copilot, and of the Copilot CLI.
+  assert.deepEqual(JSON.parse(snippet('copilot', 'u', 'k')).mcpServers.emberjar, { type: 'http', url: 'u', headers: { Authorization: 'Bearer k' }, tools: ['*'] }); assert.match(TOOLS.copilot.about, /\.copilot\/mcp-config\.json/)
   // Android Studio takes `url` for the older way of connecting.
   assert.deepEqual(JSON.parse(snippet('studio', 'u', 'k')).mcpServers.emberjar, { httpUrl: 'u', headers: { Authorization: 'Bearer k' } })
 })

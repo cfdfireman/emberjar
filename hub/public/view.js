@@ -35,7 +35,7 @@ export const visible = (lines, isOpen) => lines.filter(l => !l.in || isOpen(l.in
 const json = o => JSON.stringify(o, null, 2)
 export const TOOLS = {
   claude: { name: 'Claude Code', about: 'Run this in a terminal.' }, codex: { name: 'Codex', about: 'Add this to ~/.codex/config.toml.' }, gemini: { name: 'Gemini CLI', about: 'Run this in a terminal.' },
-  copilot: { name: 'VS Code, Copilot', about: 'Put this into .vscode/mcp.json, or open "MCP: Open User Configuration" from the command palette.' }, cursor: { name: 'Cursor', about: 'Put this into ~/.cursor/mcp.json.' },
+  copilot: { name: 'VS Code, Copilot', about: 'Put this into .copilot/mcp-config.json in your user folder. Copilot in VS Code and the Copilot CLI both read it. If the file is there already, add only the emberjar part.' }, cursor: { name: 'Cursor', about: 'Put this into ~/.cursor/mcp.json.' },
   opencode: { name: 'OpenCode', about: 'Put this into ~/.config/opencode/opencode.json.' }, cline: { name: 'Cline', about: 'In Cline, open MCP Servers, then Configure.' }, roo: { name: 'Roo and Kilo Code', about: 'Open MCP Servers there, then edit the global settings.' },
   studio: { name: 'Android Studio', about: 'Open Settings, Tools, AI, MCP Servers, then Add via JSON. After that, type /mcp in the agent\'s chat to see the tools.' },
   hermes: { name: 'Hermes', about: 'Add this to ~/.hermes/config.yaml.' },
@@ -46,7 +46,7 @@ export function snippet(tool, url, key) {
     case 'claude': return `claude mcp add --scope user --transport http emberjar ${url} --header "Authorization: Bearer ${key}"`
     case 'gemini': return `gemini mcp add --scope user --transport http emberjar ${url} --header "Authorization: Bearer ${key}"`
     case 'codex': return `[mcp_servers.emberjar]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${key}" }`
-    case 'copilot': return json({ servers: { emberjar: { type: 'http', url, headers } } })
+    case 'copilot': return json({ mcpServers: { emberjar: { type: 'http', url, headers, tools: ['*'] } } })
     case 'opencode': return json({ mcp: { emberjar: { type: 'remote', url, headers, enabled: true } } })
     case 'cline': return json({ mcpServers: { emberjar: { type: 'streamableHttp', url, headers } } })
     case 'roo': return json({ mcpServers: { emberjar: { type: 'streamable-http', url, headers } } })
