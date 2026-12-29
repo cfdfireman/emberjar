@@ -1,5 +1,5 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
-import { ago, embers, flows, flowWords, headline, presetsBy, snippet, shown, TOOLS, until, visible } from './view.js'
+import { ago, embers, flows, flowWords, headline, PARTS, presetsBy, snippet, reach, shown, TOOLS, until, visible, WAYS } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -128,33 +128,49 @@ const docs = () => [
       h('div', { className: 'field' }, h('label', { htmlFor: 'find' }, 'Or a ready-made set from DevDocs'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
 
 // --- connect ---
-const WAYS = { tray: 'Windows, tray app', node: 'Windows, no tray', linux: 'Linux' }
-const ABOUT = { tray: 'Installs or updates Live Status Tray and pairs it. Run it in PowerShell on that computer.', node: 'Runs unseen: no icon, no window. Run it in PowerShell on that computer.', linux: 'Runs as a service of your user. Run it in a terminal on that computer.' }
 const TRAY = 'https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray'
-const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'The tray app for Windows'),
-  h('p', {}, 'Live Status Tray shows by the clock, or on a small floating island, which of your AI tools is at work, which one needs you and which is done. It works by itself, and it is what sends a Windows computer’s status here.'),
+const b = text => h('strong', {}, text)
+const steps = (...all) => h('ol', { className: 'steps' }, all.map(s => h('li', {}, s)))
+const which = () => h('section', { className: 'stack' }, h('h2', {}, 'Which of these do I need?'),
+  h('p', {}, 'This page sets up three things. Each has a job of its own, and they work best together.'),
+  h('table', { className: 'parts' }, h('thead', {}, h('tr', {}, h('td', {}), PARTS.heads.map(t => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, PARTS.rows.map(([name, ...cells]) => h('tr', {}, h('th', { scope: 'row' }, name), cells.map((c, n) => h('td', {}, h('span', { className: 'of' }, PARTS.heads[n]), c)))))),
   h('ul', { className: 'plain' },
-    h('li', {}, h('strong', {}, 'Not installed yet: '), 'choose “Windows, tray app” above. The line installs it and connects it in one go.'),
-    h('li', {}, h('strong', {}, 'Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code from above. It needs version 0.7.0 or later: “Check for updates now” in its menu gets it.'),
-    h('li', {}, h('strong', {}, 'If this hub’s address changes: '), 'the app finds it again by itself, on the same network.')),
-  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer' }, 'More about the tray app')))
-const connect = () => [h('h1', {}, 'Connect computers and AI tools'), h('div', { className: 'cols' },
-  h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'), h('p', { className: 'soft' }, 'Its AI tools then show on the Live page.'),
-    h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w))), h('p', {}, ABOUT[local.way]),
-    local.code && local.code.until > Date.now() ? [copied(local.code.lines[local.way]), h('p', { className: 'soft' }, `Works once, for ${until(local.code.until)}. In the tray app's settings you can type the address ${local.code.at} and the code ${local.code.code} instead.`)] : null,
-    h('div', {}, h('button', { className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', {}); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line')),
-    state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))),
-  h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'), h('p', { className: 'soft' }, 'It can then search your docs and see what your other tools are doing.'),
-    h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
-    h('p', {}, TOOLS[local.tool].about), copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
-    local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key'))),
-  h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
-    h('p', { className: 'soft' }, 'A computer can have docs looked up for each prompt: when you name a library your project uses, or one that is here, the best passages go along with it. For Claude Code, Codex and Gemini CLI. Your prompt is sent to this hub for the search, and is neither kept nor logged.'),
-    h('p', {}, h('strong', {}, 'With the tray app: '), 'from version 0.9.0 on this is on by itself once it is connected. "Look up docs for each prompt" in its settings switches it off.'),
-    h('p', {}, h('strong', {}, 'Windows, without it: '), 'run this in PowerShell.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
-    h('p', {}, h('strong', {}, 'Linux:')), copied('~/.local/bin/emberjar-node docs on'),
-    h('p', { className: 'soft' }, 'The same with "off" ends it. In Codex, type /hooks once to allow it.')),
-  aboutTray())]
+    h('li', {}, b('You only want to see what your AI tools are doing: '), 'add the computer.'),
+    h('li', {}, b('You only want better answers: '), 'connect the AI tool.'),
+    h('li', {}, b('You use Claude Code, Codex or Gemini CLI: '), 'set up all three. Docs come along with the prompt, and the AI can search for more.'),
+    h('li', {}, b('You use Cursor, Copilot or another tool: '), 'set up the first two.')))
+const addComputer = () => { const way = WAYS[local.way]; return h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'),
+  h('p', {}, 'Puts a small program on that computer. It reads what the AI tools there are doing and tells this hub, so that you see it on the Live page. A computer needs only one of these programs:'),
+  h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w.name))),
+  h('p', {}, b('What it is: '), way.what), h('p', {}, b('Choose it when '), way.when),
+  steps('Press the button below. The line it makes is for one computer.', `On that computer, open ${way.where}, paste the line and press Enter.`, 'After a few seconds the computer shows on the Live page.'),
+  local.code && local.code.until > Date.now() ? [copied(local.code.lines[local.way]), h('p', { className: 'soft' }, `Works once, for ${until(local.code.until)}. In the tray app's settings you can type the address ${local.code.at} and the code ${local.code.code} instead.`)] : null,
+  h('div', {}, h('button', { className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', {}); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line')),
+  state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))) }
+const connectTool = () => { const tool = TOOLS[local.tool]; return h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'),
+  h('p', {}, 'Gives an AI tool the address of this hub and a key, by MCP, the common way to give AI tools more abilities. It can then search your docs, have missing ones added and ask what your other tools are doing. Do this in each AI tool you use, on each computer. It then works in all your projects there.'),
+  h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
+  h('p', { className: 'soft' }, reach(local.tool)),
+  steps('Press “Make a key”. The text below then holds it.', `Copy the text. ${tool.about}`, `Start a new chat in ${tool.name} and ask: “Search the docs for how React handles form actions.” The search then shows on the Activity page.`),
+  local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key')),
+  copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
+  h('p', { className: 'soft' }, 'To take a key back, remove it under Settings.')) }
+const withoutAsking = () => h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
+  h('p', {}, 'A connected AI tool decides for itself when to search, and sometimes it doesn’t. With this on, the computer asks this hub each time you send a prompt. If the prompt names a library, the passages that fit go along with it. If your project uses one that is not here yet, its docs are read in for later prompts.'),
+  h('p', {}, b('With the tray app: '), 'nothing to do. From version 0.9.0 on it switches this on once it is connected. “Look up docs for each prompt” in its settings switches it off.'),
+  h('p', {}, b('Windows, no tray: '), 'run this in PowerShell on that computer.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
+  h('p', {}, b('Linux: '), 'run this in a terminal on that computer.'), copied('~/.local/bin/emberjar-node docs on'),
+  h('p', { className: 'soft' }, 'The same line with “off” ends it. In Codex, type /hooks once to allow it.'),
+  h('p', {}, b('Your privacy: '), 'while it is on, every prompt in those three tools is sent to this hub for the search. It is neither kept nor logged. If you set up search by meaning, the start of the prompt also goes to the embedding server you chose.'))
+const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'More about the tray app'),
+  h('p', {}, 'Live Status Tray shows by the clock, or on a small floating island, which of your AI tools is at work, which one needs you and which is done. It also works without this hub. Connected, it does two more jobs: it shows that computer on the Live page, and it switches on docs without asking.'),
+  h('ul', { className: 'plain' },
+    h('li', {}, b('Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code. You get the code when you press “Make the install line” above.'),
+    h('li', {}, b('Instead of “Windows, no tray”: '), 'run the tray app’s line on that computer. It takes the place of the background program.'),
+    h('li', {}, b('If this hub’s address changes: '), 'the tray app and the background program find it again by themselves, on the same network. AI tools can’t, so give this hub a fixed address.')),
+  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer' }, 'All it can do')))
+const connect = () => [h('h1', {}, 'Connect computers and AI tools'), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
 
 // --- activity ---
 const activity = () => [h('h1', {}, 'What your AI tools looked up'), state.log.length === 0 ? h('div', { className: 'empty' }, h('p', {}, 'Nothing since the hub started. Searches and pages your tools ask for show here.'), h('a', { href: '#connect' }, 'Connect an AI tool'))

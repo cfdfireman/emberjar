@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ago, amount, embers, flows, flowWords, headline, presetsBy, shown, snippet, TOOLS, until, visible } from '../public/view.js'
+import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, shown, snippet, TOOLS, until, visible, WAYS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -40,4 +40,15 @@ test('which way data flows, the newest first and the constant reports last', () 
   assert.deepEqual(f.on, { net: { down: true, up: false }, pc: { down: false, up: true }, web: { down: true, up: false } })
   assert.equal(flowWords(f), 'Data is flowing: Internet to PC, Claude: web page; Internet to Emberjar, react docs; PC to Emberjar, live status')
   assert.deepEqual([flows([], []).isIdle, flowWords(flows([], []))], [true, 'No data is flowing right now'])
+})
+
+test('the Connect page says for each part and each tool what it is for', () => {
+  assert.ok(PARTS.rows.every(r => r.length === PARTS.heads.length + 1 && r.every(c => c.length > 3)))
+  assert.deepEqual(Object.keys(WAYS), ['tray', 'node', 'linux'])
+  assert.ok(Object.values(WAYS).every(w => w.name && w.where && w.what.endsWith('.') && w.when.endsWith('.')))
+  // Docs with each prompt: only where a tool lets a program add something to one.
+  assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).startsWith('Docs without asking works')), ['claude', 'codex', 'gemini'])
+  assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).includes('Live page')), ['antigravity', 'studio'])
+  const last = PARTS.rows.find(r => r[0] === 'Works with')
+  assert.equal(last[3], 'Claude Code, Codex and Gemini CLI'); assert.match(last[2], /Antigravity and Android Studio/)
 })

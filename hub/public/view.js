@@ -58,6 +58,32 @@ export function snippet(tool, url, key) {
   }
 }
 
+/** The three things the Connect page sets up, side by side. */
+export const PARTS = {
+  heads: ['Add a computer', 'Connect an AI tool', 'Docs without asking'],
+  rows: [
+    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs, add missing ones and ask what your other tools are doing', 'Sends docs that fit along with your prompt, before the AI tool starts'],
+    ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
+    ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to', 'When your prompt names a library that your project uses or that is on this hub'],
+    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and also Antigravity and Android Studio', 'Claude Code, Codex and Gemini CLI'],
+    ['Set it up', 'Once on each computer', 'Once for each AI tool, on each computer', 'On by itself with the tray app, otherwise with one line'],
+    ['Needs', 'Nothing else', 'Nothing else', 'The computer added first'],
+  ],
+}
+/** The programs that tell this hub about a computer: what each is, and when to choose it. */
+export const WAYS = {
+  tray: { name: 'Windows, tray app', where: 'PowerShell', what: 'Live Status Tray, an app by the clock. It shows the status on that computer too, with notifications if you like, and sends it here.', when: 'you sit at this computer. It is the best choice for most Windows computers.' },
+  node: { name: 'Windows, no tray', where: 'PowerShell', what: 'A small program in the background, with no icon and no window. It only sends the status here.', when: 'nobody watches that screen, or you want nothing by the clock and the Live page is enough.' },
+  linux: { name: 'Linux', where: 'a terminal', what: 'The same background program, as a service of your user. There is no tray app for Linux.', when: 'the AI tools run on Linux.' },
+}
+/** What else this hub can do for an AI tool, besides letting it search. */
+export function reach(tool) {
+  if (tool === 'studio') return 'Its built-in Gemini can’t be shown on the Live page. Claude Code and Codex in its terminal can.'
+  if (tool === 'antigravity') return 'It can’t be shown on the Live page yet, and docs can’t go along with its prompts.'
+  return ['claude', 'codex', 'gemini'].includes(tool) ? 'Docs without asking works here as well. With both, docs that fit are there from the start, and the AI can search for more while it works.'
+    : 'Docs without asking doesn’t work here, so this connection is how it gets your docs.'
+}
+
 /** An amount of data in words. */
 export const amount = n => n < 1000 ? `${n} B` : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999.5e6 ? `${+(n / 1e6).toFixed(1)} MB` : `${+(n / 1e9).toFixed(1)} GB`
 const STATUS = 'live status'
