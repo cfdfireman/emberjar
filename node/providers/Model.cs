@@ -28,6 +28,7 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     /// <summary>The pieces of the task, as Sub.Bar has them. Empty: one for each step.</summary>
     public string Bar { get; init; } = "";
     public Tokens? Tokens { get; init; }
+    public WebUse? Web { get; init; }
     /// <summary>What agents suggested on the way: where it comes from, and the words. It stays on this computer.</summary>
     public IReadOnlyList<(string From, string Text)> Tips { get; init; } = [];
     /// <summary>The road map of its project. It stays to be seen while the session rests.</summary>
@@ -44,6 +45,10 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public bool IsThere { get; init; } = true;
     /// <summary>Which tool it is, for its figure.</summary>
     public string Tool { get; init; } = "";
+    /// <summary>What it fetched from the internet by itself.</summary>
+    public WebUse? Web { get; init; }
+    /// <summary>Not a tool, but the row that shows which way data flows.</summary>
+    public Flow? Flow { get; init; }
 }
 
 public static class Cards

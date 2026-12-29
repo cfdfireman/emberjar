@@ -1,6 +1,6 @@
 :root{color-scheme:light dark;
  --bg:light-dark(#f6efec,#24161c);--band:light-dark(#fffaf7,#301f27);--deep:light-dark(#ecdfda,#1b1015);--ink:light-dark(#2b171e,#fbeee8);--soft:light-dark(#76585f,#c3a4a6);
- --line:light-dark(#dcc9c4,#4b323c);--hot:light-dark(#c9311d,#ff7a52);--on:light-dark(#fff,#2a0f0a);--need:light-dark(#a35a00,#ffd27a);--good:light-dark(#3d7350,#9fd3ab)}
+ --line:light-dark(#dcc9c4,#4b323c);--hot:light-dark(#c9311d,#ff7a52);--on:light-dark(#fff,#2a0f0a);--need:light-dark(#a35a00,#ffd27a);--good:light-dark(#3d7350,#9fd3ab);--in:light-dark(#1f66b5,#7fbcf5)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
@@ -41,7 +41,11 @@ label{font-weight:560}.field{display:grid;gap:5px}.check{display:flex;gap:10px;a
 .hit{background:var(--band);border-radius:14px;padding:16px 18px;display:grid;gap:8px}.hit a{overflow-wrap:anywhere}.hit pre{max-height:340px;overflow-y:auto}
 .presets{display:flex;flex-wrap:wrap;gap:6px;max-height:230px;overflow-y:auto}.presets button{min-height:38px;padding:4px 12px;font-weight:450}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:12px;max-width:min(92vw,560px);opacity:0;pointer-events:none;transition:opacity .2s;font-weight:560}#toast.on{opacity:1}
-@keyframes breathe{50%{opacity:.45;transform:scale(.86)}}@keyframes flare{50%{transform:scale(1.22)}}
+svg.flow{width:100%;max-width:620px;height:auto;display:block}.flow rect{fill:var(--deep);stroke:var(--line)}.flow text{fill:var(--ink);font-size:15px;font-weight:600;text-anchor:middle}
+.lane{color:var(--line)}.lane.on.down,.lanes .on.down i{color:var(--in)}.lane.on.up,.lanes .on.up i{color:var(--hot)}.lane path{fill:none;stroke:currentColor;stroke-width:2.5}.lane .tip{fill:currentColor;stroke:none}.lane .run{stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-dasharray:.1 18;animation:run .7s linear infinite}
+.lanes{display:grid;gap:6px;font-size:15px}.lanes li{display:grid;grid-template-columns:1em 1fr auto;gap:2px 10px;align-items:baseline}.lanes i{font-style:normal;font-weight:700;width:1em;flex:none;color:var(--soft)}
+@keyframes run{from{stroke-dashoffset:18.1}}@keyframes breathe{50%{opacity:.45;transform:scale(.86)}}@keyframes flare{50%{transform:scale(1.22)}}
 .halo,.core{transform-box:fill-box;transform-origin:center}.e-working .halo{animation:breathe 2.6s ease-in-out infinite}.e-waiting .core,.e-maybe .core{animation:flare .9s ease-in-out infinite}.e-waiting .halo,.e-maybe .halo{animation:breathe .9s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:520px){.flow text{font-size:18px}}
 @media(max-width:820px){.live{grid-template-columns:minmax(0,1fr)}.jar{position:static}.jar svg{max-height:46vh}header{padding-bottom:4px}nav a{padding:10px}}

@@ -3,6 +3,7 @@ export const GONE = 45_000
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
 const MARKS = ['open', 'now', 'done', 'note', 'head']
 const text = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, most) : ''
+const count = v => Number.isSafeInteger(v) && v > 0 ? v : 0
 const state = v => URGENCY.includes(v) ? v : 'none'
 
 /** Takes only what is known, each cut to a sane size: a computer's key must not be a way to fill the hub or the page. */
@@ -14,6 +15,7 @@ export function clean(body) {
     tools: body.tools.slice(0, 30).map(t => ({
       id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
       at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
+      web: t?.web ? { asked: count(t.web.asked), got: count(t.web.got), bytes: count(t.web.bytes), what: text(t.web.what, 40) } : null,
       lines: (Array.isArray(t?.lines) ? t.lines : []).slice(0, Math.max(0, room)).map(l => (room--, {
         mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60),
         key: text(l?.key, 40), in: text(l?.in, 40), about: text(l?.about, 160), state: l?.mark === 'head' ? state(l?.state) : null,

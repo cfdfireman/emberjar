@@ -27,6 +27,8 @@ public sealed class Settings
     public string[] OffApps { get; set; } = [];
     public bool Island { get; set; }
     public bool IslandHides { get; set; }
+    /// <summary>It opens to the full list by itself when a tool begins to work, and closes again when all rest.</summary>
+    public bool IslandOpens { get; set; }
     /// <summary>The middle of the island's upper edge.</summary>
     public int? IslandX { get; set; }
     public int? IslandY { get; set; }

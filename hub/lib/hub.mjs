@@ -10,6 +10,7 @@ import { readJson, writeJson } from './files.mjs'
 import { Keys } from './keys.mjs'
 import { Mcp } from './mcp.mjs'
 import { Status } from './status.mjs'
+import { Traffic } from './traffic.mjs'
 import { Programs, Releases, Update } from './update.mjs'
 
 export function createHub({ folder, data, home = '', cert = '', key = '', enginePort = 6280, engineCommand, enginePause, fetch: f = fetch, leave = () => {}, log = () => {}, run }) {
@@ -17,19 +18,19 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const { version } = readJson(join(folder, 'package.json'))
   const kept = join(data, 'settings.json')
   const settings = { value: { ...DEFAULTS, ...readJson(kept, {}) }, set(v) { this.value = v; writeJson(kept, v) } }
-  const keys = new Keys(data), status = new Status()
+  const keys = new Keys(data), status = new Status(), traffic = new Traffic(), net = traffic.counted(f)
   const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, ...(enginePause && { pause: enginePause }) })
-  const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel })
-  const releases = new Releases({ fetch: f })
+  const docs = new Docs({ folder: data, engine, fetch: net, log, model: () => settings.value.embedModel, traffic })
+  const releases = new Releases({ fetch: net })
   const programs = new Programs({ folder: join(data, 'programs'), bundled: join(folder, 'dist'), releases })
   const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })
-  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd })
+  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, traffic })
   const secure = Boolean(cert && key)
-  const app = createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure, log })
+  const app = createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure, log, traffic })
   const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)
   const clocks = []
   return {
-    keys, status, engine, docs, update, settings, version, secure, server,
+    keys, status, traffic, engine, docs, update, settings, version, secure, server,
     async start(port, host, { tick = 3000 } = {}) {
       engine.start()
       clocks.push(setInterval(() => docs.tick().catch(e => log(e.message)), tick))

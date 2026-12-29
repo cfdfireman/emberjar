@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ago, embers, headline, presetsBy, shown, snippet, TOOLS, until, visible } from '../public/view.js'
+import { ago, amount, embers, flows, flowWords, headline, presetsBy, shown, snippet, TOOLS, until, visible } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -31,4 +31,13 @@ test('each tool gets the address and the key in its own form', () => {
   assert.deepEqual(JSON.parse(snippet('antigravity', 'u', 'k')).mcpServers.emberjar, { serverUrl: 'u', headers: { Authorization: 'Bearer k' } }); assert.match(TOOLS.antigravity.about, /\.gemini\/config\/mcp_config\.json/)
   // Android Studio takes `url` for the older way of connecting.
   assert.deepEqual(JSON.parse(snippet('studio', 'u', 'k')).mcpServers.emberjar, { httpUrl: 'u', headers: { Authorization: 'Bearer k' } })
+})
+test('amounts of data in words', () => assert.deepEqual([0, 999, 1500, 999_400, 999_600, 12_340_000, 2.5e9].map(amount), ['0 B', '999 B', '2 KB', '999 KB', '1 MB', '12.3 MB', '2.5 GB']))
+test('which way data flows, the newest first and the constant reports last', () => {
+  const l = (link, way, what, at, on, bytes = 0, isPart = false) => ({ link, way, what, at, on, bytes, isPart }), pcs = [{ id: 'a', name: 'PC' }]
+  const f = flows([l('a', 'up', 'live status', 9, true, 1200), l('net', 'down', 'react docs', 5, true, 0, true), l('a', 'down', 'zod docs', 7, false, 5000), l('web a', 'down', 'Claude: web page', 6, true, 2000, true), l('other', 'up', 'list of docs', 1, false, 10)], pcs)
+  assert.deepEqual(f.lines.map(x => `${x.from}>${x.to} ${x.what} ${x.much}`.trim()), ['Internet>PC Claude: web page 2 KB or more', 'Internet>Emberjar react docs', 'Emberjar>PC zod docs 5 KB', 'another AI tool>Emberjar list of docs 10 B', 'PC>Emberjar live status 1 KB'])
+  assert.deepEqual(f.on, { net: { down: true, up: false }, pc: { down: false, up: true }, web: { down: true, up: false } })
+  assert.equal(flowWords(f), 'Data is flowing: Internet to PC, Claude: web page; Internet to Emberjar, react docs; PC to Emberjar, live status')
+  assert.deepEqual([flows([], []).isIdle, flowWords(flows([], []))], [true, 'No data is flowing right now'])
 })

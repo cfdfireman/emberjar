@@ -57,3 +57,22 @@ export function snippet(tool, url, key) {
     default: return json({ mcpServers: { emberjar: { url, headers } } })
   }
 }
+
+/** An amount of data in words. */
+export const amount = n => n < 1000 ? `${n} B` : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999.5e6 ? `${+(n / 1e6).toFixed(1)} MB` : `${+(n / 1e9).toFixed(1)} GB`
+const STATUS = 'live status'
+/** The three ways data goes, each in both directions, and a line for each that was used. `down` is towards the computers. */
+export function flows(lanes, computers) {
+  const nameOf = id => computers.find(c => c.id === id)?.name ?? 'another AI tool'
+  const all = lanes.map(l => {
+    const [kind, pc] = l.link === 'net' ? ['net'] : l.link.startsWith('web ') ? ['web', l.link.slice(4)] : ['pc', l.link]
+    const [far, near] = { net: ['Internet', 'Emberjar'], pc: ['Emberjar', nameOf(pc)], web: ['Internet', nameOf(pc)] }[kind]
+    return { ...l, kind, from: l.way === 'down' ? far : near, to: l.way === 'down' ? near : far, much: l.bytes ? `${amount(l.bytes)}${l.isPart ? ' or more' : ''}` : '' }
+  })
+  const isOn = (kind, way) => all.some(l => l.on && l.kind === kind && l.way === way)
+  // That a computer tells how it is goes on all the time: it stands last.
+  const lines = all.sort((a, b) => (a.what === STATUS) - (b.what === STATUS) || b.on - a.on || b.at - a.at)
+  return { on: Object.fromEntries(['net', 'pc', 'web'].map(k => [k, { down: isOn(k, 'down'), up: isOn(k, 'up') }])), lines, isIdle: !lines.some(l => l.on) }
+}
+/** What the picture shows, for who can't see it. */
+export const flowWords = f => f.isIdle ? 'No data is flowing right now' : `Data is flowing: ${f.lines.filter(l => l.on).map(l => `${l.from} to ${l.to}, ${l.what}`).join('; ')}`

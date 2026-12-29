@@ -1,5 +1,5 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
-import { ago, embers, headline, presetsBy, snippet, shown, TOOLS, until, visible } from './view.js'
+import { ago, embers, flows, flowWords, headline, presetsBy, snippet, shown, TOOLS, until, visible } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -72,12 +72,31 @@ function toolOf(pc, t) {
     lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
       l.key ? h('button', { ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && h('time', {}, l.time)))))
 }
+/** Two lines for each way, one for each direction. Those in use are in color, and what is on them moves. */
+function flowPicture(f) {
+  const line = (kind, way, d, tip, turn) => s('g', { class: `lane ${way}${f.on[kind][way] ? ' on' : ''}` }, s('path', { d }), f.on[kind][way] && s('path', { class: 'run', d }), s('path', { class: 'tip', d: 'M-9-5 0 0-9 5Z', transform: `translate(${tip}) rotate(${turn})` }))
+  const node = (x, name) => s('g', {}, s('rect', { x: x - 48, y: 12, width: 96, height: 36, rx: 10 }), s('text', { x, y: 35 }, name))
+  return s('svg', { class: 'flow', viewBox: '0 0 480 96', role: 'img', 'aria-label': flowWords(f) },
+    line('net', 'down', 'M104 24H176', '182 24', 0), line('net', 'up', 'M182 37H110', '104 37', 180),
+    line('pc', 'down', 'M298 24H370', '376 24', 0), line('pc', 'up', 'M376 37H304', '298 37', 180),
+    line('web', 'down', 'M42 52V70Q42 84 56 84H424Q438 84 438 70V60', '438 53', -90), line('web', 'up', 'M418 52V60Q418 70 408 70H72Q62 70 62 60', '62 53', -90),
+    node(52, 'Internet'), node(240, 'Emberjar'), node(428, state.computers.length === 1 ? 'Computer' : 'Computers'))
+}
+const traffic = () => {
+  const f = flows(state.traffic, state.computers), isOpen = opened.has('traffic'), some = f.lines.filter((l, i) => isOpen || i < 4)
+  return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, 'Data on its way'), h('span', { className: 'soft' }, f.isIdle ? 'nothing right now' : 'flowing')),
+    flowPicture(f),
+    some.length > 0 && h('ul', { className: 'lanes' }, some.map(l => h('li', { className: `${l.way}${l.on ? ' on' : ''}` }, h('i', { ariaHidden: 'true' }, l.way === 'down' ? '↓' : '↑'), h('span', { className: 'grow' }, h('strong', {}, `${l.from} → ${l.to}`), h('span', { className: 'soft' }, ` ${l.what}`)), h('span', { className: 'soft' }, [l.much, l.on ? 'now' : ago(l.at)].filter(Boolean).join(' · '))))),
+    f.lines.length > 4 && h('div', {}, h('button', { className: 'quiet', ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('traffic')) opened.add('traffic'); draw(true) } }, isOpen ? 'Show less' : `Show all ${f.lines.length}`)),
+    h('p', { className: 'soft' }, 'Amounts count since the hub started. How much is read from websites and repositories is not known.'))
+}
 const live = () => h('div', { className: 'live' }, h('div', { className: 'jar' }, jar()),
   h('div', { className: 'stack' }, h('h1', {}, headline(state.computers)),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect' }, 'Add a computer')),
     state.computers.map(pc => { const tools = shown(pc)
       return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, pc.name), h('span', { className: 'soft' }, pc.online ? pc.app : pc.seen ? `offline, seen ${ago(pc.seen)}` : 'offline')),
-        pc.online && tools.length === 0 && h('p', { className: 'soft' }, 'No AI tool was found on it yet.'), pc.online && tools.map(t => toolOf(pc, t))) })))
+        pc.online && tools.length === 0 && h('p', { className: 'soft' }, 'No AI tool was found on it yet.'), pc.online && tools.map(t => toolOf(pc, t))) }),
+    (state.computers.length > 0 || state.traffic.length > 0) && traffic()))
 
 // --- docs ---
 const EVERY = [[1, 'Refresh daily'], [7, 'Refresh weekly'], [30, 'Refresh monthly'], [0, 'Never refresh']]

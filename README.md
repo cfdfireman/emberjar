@@ -18,6 +18,7 @@ No account, no cloud, no telemetry.
 - **Fewer tokens.** Agents get the passages that fit, only as long as they ask for, and none they have seen before.
 - **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI.
 - **No watching of windows.** One page, also on your phone, says which agent works, which is done and which waits for you.
+- **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much.
 - **Agents know of each other.** One can ask what the others are doing, on all computers.
 - **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
 - **It looks after itself:** docs are read again every week, and the hub and its programs update themselves, checked first.
@@ -93,6 +94,8 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 ## What leaves a computer
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Never what was said, no code, no commands, no paths. It goes to your hub and nowhere else.
+
+Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. How much it reads from websites and repositories is not known, and neither is what an agent fetches with a command or its talk with its own model.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
 

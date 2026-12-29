@@ -40,7 +40,7 @@ export function wrong(schema, args) {
 const AT_ONCE = 3
 
 export class Mcp {
-  constructor({ docs, engine, status, computers, version, mayAdd = () => false, now = Date.now }) { Object.assign(this, { docs, engine, status, computers, mayAdd, now }); this.info = { name: 'emberjar', title: 'Emberjar', version }; this.log = [] }
+  constructor({ docs, engine, status, computers, version, mayAdd = () => false, now = Date.now, traffic = null }) { Object.assign(this, { docs, engine, status, computers, mayAdd, now, traffic }); this.info = { name: 'emberjar', title: 'Emberjar', version }; this.log = [] }
 
   /** For the page: what was looked up, the last first. */
   note(entry) { this.log.unshift(entry); this.log.length = Math.min(this.log.length, 200) }
@@ -70,7 +70,10 @@ export class Mcp {
       case 'add_docs': { const d = await this.docs.add({ source: a.source, library: a.library, version: a.version }); return `Reading ${d.library}${d.version ? ` ${d.version}` : ''} from ${d.url || d.kind}. list_docs tells when it is ready.` }
       case 'fetch_page': {
         if (!/^https?:\/\//i.test(a.url)) throw new Error('Only web addresses can be fetched.')
-        return this.engine.call('fetch_url', { url: a.url })
+        this.traffic?.trade('net', a.url, undefined, 'web page')
+        const page = await this.engine.call('fetch_url', { url: a.url })
+        this.traffic?.add('net', 'down', Buffer.byteLength(page), 'web page')
+        return page
       }
       default: return this.status.words(a, this.computers())
     }

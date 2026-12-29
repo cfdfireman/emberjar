@@ -54,6 +54,9 @@ public sealed class GeminiCliReader : ISessionReader
     // By message, so that one written twice counts once.
     readonly Dictionary<string, Tokens> _used = [];
     public void Cut() => _isCut = true;
+    public WebUse? Web { get; private set; }
+    // A message is written anew with each answer in it.
+    readonly HashSet<string> _asked = [], _got = [];
     public Tokens? Used => _isCut || _used.Count == 0 ? null : _used.Values.Aggregate((x, y) => x + y);
 
     public void Add(JsonElement line)
@@ -78,6 +81,13 @@ public sealed class GeminiCliReader : ISessionReader
                 if (m.Get("tokens") is { ValueKind: JsonValueKind.Object } n)
                     _used[m.Text("id") is { Length: > 0 } id ? id : $"{_used.Count}"] = new(Math.Max(0, n.Count("input") - n.Count("cached")) + n.Count("tool"), n.Count("output") + n.Count("thoughts"), n.Count("cached"));
                 var calls = m.Items("toolCalls").ToList();
+                foreach (var c in calls)
+                {
+                    if (c.Text("name") is not ("google_web_search" or "web_fetch") || c.Text("id") is not { Length: > 0 } call) continue;
+                    var at = Json.Later(Json.Later(null, m.Text("timestamp")), c.Text("timestamp"));
+                    if (_asked.Add(call)) Web = WebUse.Ask(Web, at, c.Text("name") == "web_fetch" ? WebUse.Page : WebUse.Search);
+                    if (c.Text("status") == "success" && _got.Add(call)) Web = WebUse.Answer(Web, at, 0);
+                }
                 Turn = calls.Count > 0 && !calls.All(c => c.Text("status") == "cancelled") ? Turn.Running : Turn.Done;
                 break;
         }
@@ -122,6 +132,6 @@ public sealed partial class GeminiSource(string folder)
         // Those a person talks in; an agent's own only where there is nothing else.
         var shown = read.Any(x => x.Reader.IsMain) ? read.Where(x => x.Reader.IsMain) : read;
         return new(isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)
-            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
+            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Web = (x.Reader as GeminiCliReader)?.Web, Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
     }
 }

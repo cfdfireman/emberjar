@@ -28,6 +28,7 @@ public sealed class CodexReader : ISessionReader
     /// <summary>The whole path of its folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens? Used { get; private set; }
+    public WebUse? Web { get; private set; }
     public IReadOnlyList<Limit> Limits { get; private set; } = [];
     public DateTimeOffset? LimitsAt { get; private set; }
     public string Source { get; private set; } = "Codex";
@@ -99,6 +100,8 @@ public sealed class CodexReader : ISessionReader
     void Item(JsonElement p, DateTimeOffset? at)
     {
         var (id, type, name) = (p.Text("call_id"), p.Text("type"), p.Text("name"));
+        // Written down once it is over, without a word on how much came.
+        if (type == "web_search_call") Web = WebUse.Answer(WebUse.Ask(Web, at, WebUse.Search), at, 0);
         if (id == "") return;
         if (type.EndsWith("_call_output")) { _asked.Remove(id); _open.Remove(id); return; }
         if (type is not ("function_call" or "custom_tool_call")) return;
@@ -156,7 +159,7 @@ public sealed class CodexSource(string home)
         {
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
-            Tokens = r.Used, Way = Way.Of(r.At),
+            Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Way = Way.Of(r.At),
         };
 
         IEnumerable<Sub> Under(string id, int depth)

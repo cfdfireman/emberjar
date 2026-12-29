@@ -58,6 +58,9 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     /// <summary>Commands that go on in the background and have not told their end.</summary>
     public IReadOnlyCollection<(string About, DateTimeOffset? At)> Background => _background.Values;
 
+    public WebUse? Web { get; private set; }
+    readonly HashSet<string> _web = [];
+
     public bool Wants(string line) => line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("-title\"") || line.Contains("task-notification");
 
     [GeneratedRegex(@"<task-id>([^<]+)</task-id>(?:(?!</task-notification>).)*<status>", RegexOptions.Singleline)] private static partial Regex Ended();
@@ -121,6 +124,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             else if (tool is "Agent" or "Task") Started.Add(id);
             else if (part.Get("input") is { } input)
             {
+                if (tool is "WebSearch" or "WebFetch") { _web.Add(id); Web = WebUse.Ask(Web, at, tool == "WebSearch" ? WebUse.Search : WebUse.Page); }
                 List.Called(tool, id, input, at);
                 if (About(tool, input) is { Length: > 0 } about) Doing = about;
                 if (tool is "Bash" or "PowerShell") _commands[id] = Doing;
@@ -146,6 +150,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             if (part.Text("type") == "tool_result")
             {
                 _open.Remove(part.Text("tool_use_id"));
+                if (_web.Remove(part.Text("tool_use_id"))) Web = WebUse.Answer(Web, at, SizeOf(part, line.Get("toolUseResult")));
                 if (_commands.Remove(part.Text("tool_use_id"), out var command) && line.Get("toolUseResult")?.Text("backgroundTaskId") is { Length: > 0 } task) _background[task] = (command, at);
                 List.Answered(part.Text("tool_use_id"), line.Get("toolUseResult"));
             }
@@ -166,6 +171,11 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         _turn = _isHandedIn ? Turn.Done : Turn.Running;
         return true;
     }
+
+    // How much a page was, or else the words that came of it.
+    static long SizeOf(JsonElement part, JsonElement? result) =>
+        result?.Get("bytes") is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var bytes) && bytes >= 0 ? bytes
+        : System.Text.Encoding.UTF8.GetByteCount(part.Text("content")) + part.Items("content").Sum(p => (long)System.Text.Encoding.UTF8.GetByteCount(p.Text("text")));
 
     void End(Turn how) { _open.Clear(); _turn = how; Doing = ""; }
 
@@ -336,7 +346,7 @@ public sealed class ClaudeSource(string home)
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
-            Tokens = used.In + used.Out > 0 ? used : null,
+            Tokens = used.In + used.Out > 0 ? used : null, Web = WebUse.Sum(all.Select(a => a.Web)),
             // The last ones, each once.
             Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
             Way = Way.Of(main.At),

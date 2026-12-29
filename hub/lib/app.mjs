@@ -3,6 +3,7 @@ import { createReadStream, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanName } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
+import { asked } from './traffic.mjs'
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
@@ -31,7 +32,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {} }) {
+export function createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic }) {
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   const scripts = { ps1: readFileSync(join(folder, 'install', 'install.ps1'), 'utf8'), sh: readFileSync(join(folder, 'install', 'install.sh'), 'utf8') }
   const computers = () => keys.list().filter(k => k.role === 'computer')
@@ -70,7 +71,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
   }
 
   const state = () => ({
-    version, computers: status.view(computers()), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100),
+    version, computers: status.view(computers()), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -98,7 +99,8 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const file = await programs.get(at.slice(4))
       if (!file) throw new Refused(404, 'There is no such program.')
       r.writeHead(200, { ...SAFE, 'content-type': 'application/octet-stream', 'content-length': file.size, 'cache-control': 'no-store' })
-      return createReadStream(file.path).on('error', () => r.destroy()).pipe(r)
+      const to = traffic.whose(q), name = at.slice(4)
+      return createReadStream(file.path).on('error', () => r.destroy()).on('data', d => traffic.add(to, 'down', d.length, name)).pipe(r)
     }
     near(q)
     if (at === '/mcp') {
@@ -106,14 +108,17 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       if (q.method !== 'POST') return send(r, 405, undefined, { allow: 'POST' })
       let message
       try { message = await json(q) } catch (e) { return send(r, e.status ?? 400, { jsonrpc: '2.0', error: { code: -32700, message: e.message } }) }
+      const from = traffic.whose(q), what = asked(message)
+      traffic.trade(from, message, undefined, what)
       const { status: code, body } = await mcp.handle(q.headers, message, key)
+      if (body) traffic.add(from, 'down', Buffer.byteLength(JSON.stringify(body)), what)
       return send(r, code, body)
     }
     if (is('POST', '/api/pair')) {
       const { code, name, os } = await json(q, 10_000)
       const made = keys.pair(code, name, os)
       if (!made) throw new Refused(403, 'This code is used up or too old.')
-      for (const m of status.view()) if (!keys.has(m.id)) status.forget(m.id)
+      for (const m of status.view()) if (!keys.has(m.id)) { status.forget(m.id); traffic.forget(m.id) }
       status.tell()
       return send(r, 200, { token: made.token, name: made.name })
     }
@@ -125,14 +130,23 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     }
     if (is('POST', '/api/report')) {
       const key = who(q, 'computer')
-      if (!status.report(key, await json(q))) throw new Refused(400, 'That is not a report.')
+      const said = await json(q), before = status.all.get(key.id)
+      if (!status.report(key, said)) throw new Refused(400, 'That is not a report.')
+      traffic.lives(key.id, q)
+      traffic.trade(key.id, said, undefined, 'live status')
+      traffic.direct(key.id, before, status.all.get(key.id))
       return send(r, 204)
     }
+    // Asked for often while somebody looks at it, so it is not itself counted.
+    if (is('GET', '/api/traffic')) return send(r, 200, { lanes: traffic.near(who(q, 'computer').id) })
     if (is('POST', '/api/lookup')) {
       const key = who(q, 'computer'), began = Date.now()
-      const { text, libraries, coming } = await lookUp(docs, await json(q, 100_000), { mayAdd: settings.value.autoAdd, log })
+      const wanted = await json(q, 100_000)
+      traffic.trade(key.id, wanted, undefined, 'docs for a prompt')
+      const { text, libraries, coming } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log })
       // Which libraries, but nothing of what the person wrote.
       if (text) mcp.note({ at: began, who: key.name, tool: 'automatic lookup', about: coming.length ? `reading ${coming.join(', ')}` : '', library: libraries.join(', '), ms: Date.now() - began, ok: true })
+      traffic.add(key.id, 'down', Buffer.byteLength(text), libraries.length ? `${libraries.join(', ')} docs` : 'no docs fit')
       return send(r, 200, { text })
     }
     if (is('POST', '/api/login')) {
@@ -164,7 +178,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     if (is('POST', '/api/update')) { update.check().catch(e => log(e.message)); return send(r, 202, { ok: true }) }
     const [, kind, id, what] = /^\/api\/(keys|docs)\/([0-9a-f]+)(?:\/(refresh))?$/.exec(at) ?? []
     let isDone = null
-    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { status.forget(id); status.tell() } }
+    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { status.forget(id); traffic.forget(id); status.tell() } }
     if (kind === 'docs' && q.method === 'DELETE' && !what) isDone = await docs.remove(id)
     if (kind === 'docs' && q.method === 'POST' && what) isDone = docs.refresh(id)
     if (kind === 'docs' && q.method === 'PATCH') isDone = docs.setEvery(id, (await json(q)).every)
@@ -181,8 +195,8 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }
-    const deaf = status.listen(tell), clock = setInterval(tell, 2000)
-    r.on('close', () => { deaf(); clearInterval(clock) })
+    const deaf = [status.listen(tell), traffic.listen(tell)], clock = setInterval(tell, 2000)
+    r.on('close', () => { for (const d of deaf) d(); clearInterval(clock) })
     tell()
   }
 

@@ -10,7 +10,7 @@ namespace LiveStatus;
 
 /// <summary>
 /// Hands what the watcher found to an Emberjar hub, where the person paired this computer with one. Sent is what the list shows:
-/// each tool's state and model, and the names of its sessions, projects and steps. Nothing is sent before that.
+/// each tool's state and model, and the names of its sessions, projects and steps, and when it used the web by itself. Nothing is sent before that.
 /// </summary>
 public sealed class Hub(Settings settings, string app, HttpMessageHandler? via = null, Finder? finder = null)
 {
@@ -31,6 +31,12 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     DateTimeOffset _sentAt, _notBefore, _notLookedBefore;
     TimeSpan _pause = First;
 
+    /// <summary>Which way data went last, as the hub told. It is asked only while somebody looks.</summary>
+    public IReadOnlyList<Lane> Lanes { get; private set; } = [];
+    public Func<bool> IsWatched { get; set; } = () => false;
+    public Action Flowed { get; set; } = () => { };
+    DateTimeOffset _notAskedBefore;
+
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
     public bool IsConnected => Word == Good;
@@ -49,7 +55,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
 
     public async Task Run(CancellationToken stop)
     {
-        try { for (; ; await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(false)) await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); }
+        try { for (; ; await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(false)) { await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); } }
         catch (OperationCanceledException) { }
     }
 
@@ -84,6 +90,29 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         return false;
     }
 
+    /// <summary>Asks the hub which way data flows. Tells whether it answered.</summary>
+    public async Task<bool> Look(DateTimeOffset now, CancellationToken stop)
+    {
+        if (!IsConnected || !IsWatched() || now < _notAskedBefore) return false;
+        try
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Get, settings.HubUrl + "/api/traffic");
+            ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.HubToken);
+            using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
+            if (answer.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false));
+                Lanes = Flow.Read(doc.RootElement, now);
+                Flowed();
+                return true;
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !stop.IsCancellationRequested) { }
+        // A hub from before 0.1.6 does not know the question.
+        _notAskedBefore = now + Longest;
+        return false;
+    }
+
     // The hub got another address, as routers do it: the key stays the same.
     async Task Follow(string url, string token, DateTimeOffset now, CancellationToken stop)
     {
@@ -103,6 +132,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         tools = cards.Select(c => new
         {
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
+            // Marks that only grow when something new was asked or came.
+            web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
             lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);
