@@ -39,13 +39,13 @@ try {
 
   const line = (mark, depth, text, more = {}) => ({ mark, depth, text, ...more })
   const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
-  const setup = tools => ({ may: true, docs: true, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on })) })
+  const setup = (tools, others = []) => ({ may: true, docs: true, first: true, others, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on, first: on })) })
   const report = async () => {
     const now = Date.now()
-    await ask('POST', '/api/report', { v: 1, app: 'tray 0.12.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.13.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
       tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), line('now', 1, 'Technician: write the prices', { time: '40s' }), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
       tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
-    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.8', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.9', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
       tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
   }
   const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()
@@ -82,7 +82,7 @@ try {
     await open('live'); await webp(await page.screenshot(), `live${end}`)
     for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: `state ${i}`, library: 'react' })
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
-    await webp(await page.locator('section.pc').last().screenshot(), `flow${end}`)
+    await webp(await page.locator('[data-id=flow]').screenshot(), `flow${end}`)
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
     await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)

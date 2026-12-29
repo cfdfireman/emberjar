@@ -41,6 +41,22 @@ export const TOOLS = {
   kilo: { name: 'Kilo Code', about: 'Put this into ~/.config/kilo/kilo.jsonc. If the file is there already, add only the emberjar part.' },
   studio: { name: 'Android Studio', about: 'Open Settings, Tools, AI, MCP Servers, then Add via JSON. After that, type /mcp in the agent\'s chat to see the tools.' },
   hermes: { name: 'Hermes', about: 'Add this to ~/.hermes/config.yaml.' },
+  jetbrains: { name: 'JetBrains AI Assistant', about: 'For IntelliJ IDEA, PyCharm, WebStorm and the others: open Settings, Tools, AI Assistant, Model Context Protocol (MCP), press Add and paste this as JSON. In the column Level, choose Global, so that it counts in all projects.' },
+  junie: { name: 'Junie CLI', about: 'Put this into .junie/mcp/mcp.json in your user folder.' },
+  zed: { name: 'Zed', about: 'Open its settings file with the command “zed: open settings file” and add this part to it.' },
+  goose: { name: 'Goose', about: 'Add this to its config.yaml, below “extensions:” if that is there already. The file is in %APPDATA%\\Block\\goose\\config on Windows and in ~/.config/goose on Linux.' },
+  lmstudio: { name: 'LM Studio', about: 'Open the Program tab on the right, press Install, then Edit mcp.json, and put this into it. LM Studio asks before each search, unless you allow the tool for good.' },
+  continue: { name: 'Continue', about: 'Add this to .continue/config.yaml in your user folder. Continue uses such tools only in its Agent mode.' },
+  qwen: { name: 'Qwen Code', about: 'Add this to .qwen/settings.json in your user folder.' }, droid: { name: 'Factory Droid', about: 'Put this into .factory/mcp.json in your user folder.' },
+  devin: { name: 'Devin Desktop (Windsurf)', about: 'Put this into mcp_config.json. The file is in %APPDATA%\\devin on Windows and in ~/.config/devin on Linux.' },
+  amp: { name: 'Amp', about: 'Add this to .config/amp/settings.json in your user folder.' }, warp: { name: 'Warp', about: 'Put this into .warp/.mcp.json in your user folder.' },
+  desktop: { name: 'Claude Desktop, Kiro', about: 'These can only start a program on their own computer, so the tray app or the background program has to be there and carries their questions here. Put this into claude_desktop_config.json (in Claude Desktop: Settings, Developer, Edit Config) or into .kiro/settings/mcp.json. Write the path of the program as it is on that computer.' },
+  other: { name: 'Any other tool', about: 'Look in its settings for “MCP”. Choose a remote server, also called HTTP or Streamable HTTP, and give it this address and this header. If it takes JSON, this form suits most tools. The tool has to run on a computer in your own network: web sites and phone apps can’t reach this server.' },
+}
+/** Found on a computer, but not to be set up from here: which steps fit, or why there are none. */
+export const OTHERS = {
+  'android-studio': { name: 'Android Studio', tool: 'studio' }, jetbrains: { name: 'JetBrains AI Assistant', tool: 'jetbrains' }, lmstudio: { name: 'LM Studio', tool: 'lmstudio' }, continue: { name: 'Continue', tool: 'continue' },
+  chatgpt: { name: 'ChatGPT desktop app', why: 'It uses the settings of Codex. Where Codex is connected, it is connected too. Its ordinary chats run on OpenAI’s servers, which can’t reach this one.' },
 }
 export function snippet(tool, url, key) {
   const headers = { Authorization: `Bearer ${key}` }
@@ -53,7 +69,15 @@ export function snippet(tool, url, key) {
     case 'cline': return json({ mcpServers: { emberjar: { type: 'streamableHttp', url, headers } } })
     case 'roo': return json({ mcpServers: { emberjar: { type: 'streamable-http', url, headers } } })
     case 'antigravity': return json({ mcpServers: { emberjar: { serverUrl: url, headers } } })
-    case 'studio': return json({ mcpServers: { emberjar: { httpUrl: url, headers } } })
+    case 'droid': return json({ mcpServers: { emberjar: { type: 'http', url, headers } } })
+    case 'devin': return json({ mcpServers: { emberjar: { url, transport: 'http', headers } } })
+    case 'zed': return json({ context_servers: { emberjar: { url, headers } } })
+    case 'amp': return json({ 'amp.mcpServers': { emberjar: { url, headers } } })
+    case 'desktop': return json({ mcpServers: { emberjar: { command: 'C:\\Users\\YOU\\AppData\\Local\\Programs\\LiveStatusTray\\LiveStatusTray.exe', args: ['--emberjar-mcp'], env: { EMBERJAR_URL: url, EMBERJAR_KEY: key } } } })
+    case 'goose': return `extensions:\n  emberjar:\n    name: emberjar\n    type: streamable_http\n    timeout: 300\n    uri: "${url}"\n    headers:\n      Authorization: "Bearer ${key}"\n    enabled: true`
+    case 'continue': return `mcpServers:\n  - name: emberjar\n    type: streamable-http\n    url: "${url}"\n    requestOptions:\n      headers:\n        Authorization: "Bearer ${key}"`
+    case 'other': return `Address: ${url}\nHeader:  Authorization: Bearer ${key}\n\n${json({ mcpServers: { emberjar: { type: 'http', url, headers } } })}`
+    case 'qwen': case 'studio': return json({ mcpServers: { emberjar: { httpUrl: url, headers } } })
     case 'hermes': return `mcp_servers:\n  emberjar:\n    url: "${url}"\n    headers:\n      Authorization: "Bearer ${key}"`
     default: return json({ mcpServers: { emberjar: { url, headers } } })
   }
@@ -63,10 +87,10 @@ export function snippet(tool, url, key) {
 export const PARTS = {
   heads: ['Add a computer', 'Connect an AI tool', 'Docs without asking'],
   rows: [
-    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs and earlier conversations, add missing docs and ask what your other tools are doing', 'Sends docs that fit along with your prompt, before the AI tool starts'],
+    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs and earlier conversations, whichever tool they were held with, add missing docs and ask what your other tools are doing', 'Sends docs and earlier conversations that fit along with your prompt, before the AI tool starts'],
     ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
-    ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to', 'When your prompt names a library that your project uses or that is on this hub'],
-    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and also Antigravity and Android Studio', 'Claude Code, Codex and Gemini CLI'],
+    ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to. Look in Emberjar first makes that likely', 'When your prompt names a library that your project uses or that is on this hub, or shares telling words with an earlier conversation'],
+    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and most others that know MCP: Antigravity, Claude Desktop, Android Studio, JetBrains, Zed, Goose, LM Studio and more', 'Claude Code, Codex and Gemini CLI'],
     ['Set it up', 'Once on each computer, with one line', 'With the button above, or by hand for each AI tool', 'With the button above. With the tray app it is on by itself'],
     ['Needs', 'Nothing else', 'Nothing else', 'The computer added first'],
   ],
@@ -79,17 +103,18 @@ export const WAYS = {
 }
 /** What the page can set up on a computer: its AI tools, which of them are ticked, and what the button says; or why it can't. */
 export function setupOf(c, skipped = new Set()) {
-  const no = why => ({ why, items: [], button: '' })
+  const no = why => ({ why, items: [], others: [], button: '' })
   if (!c.online) return no('Offline. It can be set up once it is on again.')
   if (!c.setup) return no('Its program is older than this hub. It updates by itself within a few hours.')
   if (!c.setup.may) return no('Its own settings do not let this page set it up.')
-  const items = [...c.setup.tools, ...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs }])].map(t => ({ ...t, isTicked: !skipped.has(t.id) }))
-  if (items.length === 0) return no('No AI tool was found there.')
+  const items = [...c.setup.tools, ...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs, isSwitch: true }]), ...(typeof c.setup.first === 'boolean' ? [{ id: 'first', name: 'Look in Emberjar first', on: c.setup.first, isSwitch: true }] : [])].map(t => ({ ...t, isTicked: !skipped.has(t.id) }))
+  const others = (c.setup.others ?? []).filter(o => OTHERS[o]).map(o => OTHERS[o])
+  if (items.every(t => t.isSwitch && !t.on) && c.setup.tools.length === 0) return { ...no(others.length ? 'No AI tool was found there that can be connected from here.' : 'No AI tool was found there.'), others }
   const ticked = items.filter(t => t.isTicked)
-  return { why: '', items, isAll: items.every(t => t.on), button: c.isAsked ? 'Setting up…' : ticked.length === items.length ? 'Connect everything' : `Connect ${ticked.length} of ${items.length}` }
+  return { why: '', items, others, isAll: items.every(t => t.on), button: c.isAsked ? 'Setting up…' : ticked.length === items.length ? 'Connect everything' : `Connect ${ticked.length} of ${items.length}` }
 }
 /** What to ask for, from what is ticked. */
-export const wantedOf = (items, off = false) => ({ tools: items.filter(t => t.isTicked && t.id !== 'docs').map(t => t.id), docs: items.some(t => t.isTicked && t.id === 'docs'), off })
+export const wantedOf = (items, off = false) => ({ tools: items.filter(t => t.isTicked && !t.isSwitch).map(t => t.id), docs: items.some(t => t.isTicked && t.id === 'docs'), off, ...(items.some(t => t.isTicked && t.id === 'first') && { first: !off }) })
 
 /** How a computer's conversations go to the history: what it can be set to, and what it is now, or why it can't be. */
 export const KEEPS = { off: 'Off', new: 'From now on', all: 'Earlier ones too' }
@@ -102,9 +127,11 @@ export function keepOf(c) {
 export const DAYS = [[0, 'For ever'], [365, 'For a year'], [90, 'For 90 days'], [30, 'For 30 days'], [7, 'For 7 days']]
 export const daysOf = now => DAYS.some(d => d[0] === now) ? DAYS : [[now, `For ${now} days`], ...DAYS]
 
+const LATER = ['jetbrains', 'junie', 'zed', 'goose', 'lmstudio', 'continue', 'qwen', 'droid', 'devin', 'amp', 'warp', 'desktop']
 /** What else this hub can do for an AI tool, besides letting it search. */
 export function reach(tool) {
   if (tool === 'studio') return 'Its built-in Gemini can’t be shown on the Live page. Claude Code and Codex in its terminal can.'
+  if (tool === 'other' || LATER.includes(tool)) return 'It can’t be shown on the Live page yet, and docs can’t go along with its prompts. Searching works all the same.'
   if (tool === 'antigravity') return 'It can’t be shown on the Live page yet, and docs can’t go along with its prompts.'
   return ['claude', 'codex', 'gemini'].includes(tool) ? 'Docs without asking works here as well. With both, docs that fit are there from the start, and the AI can search for more while it works.'
     : 'Docs without asking doesn’t work here, so this connection is how it gets your docs.'
@@ -230,7 +257,7 @@ export function reportOf(raw) {
     ...(t.lines ?? []).map(l => `${'– '.repeat(l.depth)}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)].filter(Boolean) })
   const none = (r.tools ?? []).filter(t => !t.there).map(t => t.name)
   if (none.length) out.push({ title: 'Not found there', points: [none.join(', ')] })
-  if (r.setup) out.push({ title: 'How it is set up', points: [`Connected here: ${(r.setup.tools ?? []).filter(t => t.on).map(t => t.name).join(', ') || 'none'}`, `Not connected: ${(r.setup.tools ?? []).filter(t => !t.on).map(t => t.name).join(', ') || 'none'}`, `Conversation history: ${r.setup.history === 'off' || !r.setup.history ? 'off' : 'on'}`] })
+  if (r.setup) out.push({ title: 'How it is set up', points: [`Connected here: ${(r.setup.tools ?? []).filter(t => t.on).map(t => t.name).join(', ') || 'none'}`, `Not connected: ${(r.setup.tools ?? []).filter(t => !t.on).map(t => t.name).join(', ') || 'none'}`, `Conversation history: ${r.setup.history === 'off' || !r.setup.history ? 'off' : 'on'}`, ...(typeof r.setup.first === 'boolean' ? [`Told to look in Emberjar first: ${r.setup.first ? (r.setup.tools ?? []).filter(t => t.first).map(t => t.name).join(', ') || 'none' : 'switched off'}`] : [])] })
   return out
 }
 /** What the traffic was, for a page that lists only lookups. */

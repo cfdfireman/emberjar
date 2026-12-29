@@ -345,18 +345,20 @@ const which = () => h('section', { className: 'stack' }, h('h2', {}, 'Which of t
     h('li', {}, b('You only want better answers: '), 'connect the AI tool.'),
     h('li', {}, b('You use Claude Code, Codex or Gemini CLI: '), 'set up all three. Docs come along with the prompt, and the AI can search for more.'),
     h('li', {}, b('You use Cursor, Copilot or another tool: '), 'set up the first two.')))
+/** What was found on a computer but has to be connected there. */
+const byHand = others => others.length > 0 && h('div', { className: 'stack' }, h('p', { className: 'soft' }, 'Also found there, to be connected by hand:'), h('ul', { className: 'plain' }, others.map(o => h('li', {}, b(o.name), o.why ? `: ${o.why}` : [' ', h('button', { className: 'quiet', tip: TIPS.handSteps, onclick: () => { local.tool = o.tool; draw(true); $('#tool').scrollIntoView({ block: 'center' }); $('#tool').focus() } }, 'Show the steps')]))))
 const oneTouch = () => h('section', { className: 'stack' }, h('h2', {}, 'Set up everything'),
   h('p', {}, 'One press connects every AI tool on a computer with this hub: the program there finds them and gives each its own key. All else in their settings stays, and a copy of each file is kept.'),
   state.computers.length === 0 ? h('p', {}, b('No computer is here yet. '), 'Add one below. The line there does all of this in one go.')
     : h('ul', { className: 'list setups' }, state.computers.map(c => { const skipped = local.skipped[c.id] ??= new Set(), v = setupOf(c, skipped)
       const press = off => act(async () => { await ask('POST', '/api/setup', { id: c.id, ...wantedOf(v.items, off) }) })
-      return h('li', {}, h('div', { className: 'stack' }, h('h3', {}, c.name), v.why ? h('p', { className: 'soft' }, v.why) : [
-        h('div', { className: 'ticks' }, v.items.map(t => h('label', { className: 'check', tip: t.id === 'docs' ? TIPS.noAsking : TIPS.tick }, h('input', { type: 'checkbox', checked: t.isTicked, onchange: () => { if (!skipped.delete(t.id)) skipped.add(t.id); draw(true) } }), h('span', {}, t.name, h('span', { className: t.on ? 'soft on' : 'soft' }, t.id === 'docs' ? t.on ? ' on' : ' off' : t.on ? ' connected' : ' not connected'))))),
+      return h('li', {}, h('div', { className: 'stack' }, h('h3', {}, c.name), v.why ? [h('p', { className: 'soft' }, v.why), byHand(v.others)] : [
+        h('div', { className: 'ticks' }, v.items.map(t => h('label', { className: 'check', tip: t.id === 'docs' ? TIPS.noAsking : t.id === 'first' ? TIPS.first : TIPS.tick }, h('input', { type: 'checkbox', checked: t.isTicked, onchange: () => { if (!skipped.delete(t.id)) skipped.add(t.id); draw(true) } }), h('span', {}, t.name, h('span', { className: t.on ? 'soft on' : 'soft' }, t.isSwitch ? t.on ? ' on' : ' off' : t.on ? ' connected' : ' not connected'))))),
         c.setup.done.some(d => !d.ok) && h('ul', { className: 'plain' }, c.setup.done.filter(d => !d.ok).map(d => h('li', {}, b(`${d.name}: `), d.word))),
         c.setup.done.length > 0 && c.setup.done.every(d => d.ok) && h('p', { className: 'soft' }, 'Done. Start a new chat in these tools. In Codex, type /hooks once to allow docs without asking.'),
         h('div', { className: 'pick' }, h('button', { tip: TIPS.setUp, className: v.isAll ? '' : 'main', disabled: c.isAsked || !v.items.some(t => t.isTicked), onclick: press(false) }, v.button),
-          v.items.some(t => t.on && t.isTicked) && h('button', { className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: e => confirm(`Take this hub out of the ticked tools on ${c.name}?`) && press(true)(e) }, 'Disconnect'))])) })),
-  h('p', { className: 'soft' }, 'Android Studio has to be connected by hand, under “Connect an AI tool”. This does not send your conversations. That is switched on for each computer under ', h('a', { href: '#history', tip: TIPS.history }, 'History'), '.'))
+          v.items.some(t => t.on && t.isTicked) && h('button', { className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: e => confirm(`Take this hub out of the ticked tools on ${c.name}?`) && press(true)(e) }, 'Disconnect')), byHand(v.others)])) })),
+  h('p', { className: 'soft' }, '“Look in Emberjar first” adds a few marked lines to each connected tool’s own instructions: search the conversation history and the docs here before anything else. An AI still decides itself what it does. This does not send your conversations. That is switched on for each computer under ', h('a', { href: '#history', tip: TIPS.history }, 'History'), '.'))
 const addComputer = () => { const way = WAYS[local.way]; return h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'),
   h('p', {}, 'Puts a small program on that computer. It reads what the AI tools there are doing and tells this hub, so that you see it on the Live page. A computer needs only one of these programs:'),
   h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { tip: w.what, ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w.name))),
@@ -368,14 +370,14 @@ const addComputer = () => { const way = WAYS[local.way]; return h('section', { c
   state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))) }
 const connectTool = () => { const tool = TOOLS[local.tool]; return h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'),
   h('p', {}, 'Gives an AI tool the address of this hub and a key, by MCP, the common way to give AI tools more abilities. It can then search your docs and the conversation history, have missing docs added and ask what your other tools are doing. It then works in all your projects on that computer. “Set up everything” does this for you; here you do it by hand, for one tool, or where this hub’s program does not run.'),
-  h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { tip: t.about, ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
+  h('label', { className: 'field', tip: TIPS.whichTool }, h('span', {}, 'AI tool'), h('select', { id: 'tool', onchange: e => { local.tool = e.target.value; draw(true) } }, Object.entries(TOOLS).map(([k, t]) => h('option', { value: k, selected: local.tool === k }, t.name)))),
   h('p', { className: 'soft' }, reach(local.tool)),
-  steps('Press “Make a key”. The text below then holds it.', `Copy the text. ${tool.about}`, `Start a new chat in ${tool.name} and ask: “Search the docs for how React handles form actions.” The search then shows on the Activity page.`),
+  steps('Press “Make a key”. The text below then holds it.', `Copy the text. ${tool.about}`, `Start a new chat in ${local.tool === 'other' ? 'the tool' : tool.name} and ask: “Search the docs for how React handles form actions.” The search then shows on the Activity page.`),
   local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', tip: TIPS.makeKey, onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key')),
   copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
   h('p', { className: 'soft' }, 'To take a key back, remove it under Settings.')) }
 const withoutAsking = () => h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
-  h('p', {}, 'A connected AI tool decides for itself when to search, and sometimes it doesn’t. With this on, the computer asks this hub each time you send a prompt. If the prompt names a library, the passages that fit go along with it. If your project uses one that is not here yet, its docs are read in for later prompts.'),
+  h('p', {}, 'A connected AI tool decides for itself when to search, and sometimes it doesn’t. With this on, the computer asks this hub each time you send a prompt. If the prompt names a library, the passages that fit go along with it. Where the computer sends its conversations here, up to two passages of earlier ones that fit go along too, from all your tools. If your project uses one that is not here yet, its docs are read in for later prompts.'),
   h('p', {}, b('The easy way: '), 'tick “Docs without asking” under “Set up everything”.'),
   h('p', {}, b('With the tray app: '), 'nothing to do. From version 0.9.0 on it switches this on once it is connected. “Look up docs for each prompt” in its settings switches it off.'),
   h('p', {}, b('Windows, no tray: '), 'run this in PowerShell on that computer.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
@@ -387,7 +389,7 @@ const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'More a
   h('ul', { className: 'plain' },
     h('li', {}, b('Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code. You get the code when you press “Make the install line” above.'),
     h('li', {}, b('Instead of “Windows, no tray”: '), 'run the tray app’s line on that computer. It takes the place of the background program.'),
-    h('li', {}, b('If this hub’s address changes: '), 'the tray app and the background program find it again by themselves, on the same network. AI tools can’t, so give this hub a fixed address.')),
+    h('li', {}, b('If this hub’s address changes: '), 'the tray app and the background program find it again by themselves, on the same network, and set it right in the AI tools they connected. Tools connected by hand can’t follow, so a fixed address is still better.')),
   h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer', tip: TIPS.trayLink }, 'All it can do')))
 const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTouch(), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
 

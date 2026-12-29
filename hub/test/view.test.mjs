@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
-import { ago, amount, arrange, besides, contactOf, embers, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, reach, reportOf, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { ago, amount, arrange, besides, contactOf, embers, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -25,7 +25,7 @@ test('ready-made docs: each name once, or all versions of what is looked for', (
   assert.deepEqual(presetsBy(all, ' ').map(p => p.name + p.version), ['Angular', 'CSS']); assert.equal(presetsBy(all, 'angular').length, 2); assert.equal(presetsBy(all, 'ANGULAR 20')[0].version, '20')
 })
 test('each tool gets the address and the key in its own form', () => {
-  for (const k of Object.keys(TOOLS)) { const s = snippet(k, 'http://jar/mcp', 'KEY'); assert.ok(s.includes('http://jar/mcp') && s.includes('Bearer KEY'), k); if (s.startsWith('{')) JSON.parse(s) }
+  for (const k of Object.keys(TOOLS)) { const s = snippet(k, 'http://jar/mcp', 'KEY'); assert.ok(s.includes('http://jar/mcp') && s.includes(k === 'desktop' ? '"KEY"' : 'Bearer KEY'), k); assert.ok(!s.includes('undefined') && TOOLS[k].about.length > 20, k); if (s.startsWith('{')) JSON.parse(s) }
   assert.equal(JSON.parse(snippet('cursor', 'u', 'k')).mcpServers.emberjar.url, 'u')
   // VS Code reads its own mcp.json only until February 2027: this is the file of its Copilot, and of the Copilot CLI.
   assert.deepEqual(JSON.parse(snippet('copilot', 'u', 'k')).mcpServers.emberjar, { type: 'http', url: 'u', headers: { Authorization: 'Bearer k' }, tools: ['*'] }); assert.match(TOOLS.copilot.about, /\.copilot\/mcp-config\.json/)
@@ -59,9 +59,9 @@ test('the Connect page says for each part and each tool what it is for', () => {
   assert.ok(Object.values(WAYS).every(w => w.name && w.where && w.what.endsWith('.') && w.when.endsWith('.')))
   // Docs with each prompt: only where a tool lets a program add something to one.
   assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).startsWith('Docs without asking works')), ['claude', 'codex', 'gemini'])
-  assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).includes('Live page')), ['antigravity', 'studio'])
+  assert.deepEqual(Object.keys(TOOLS).filter(t => !reach(t).includes('Live page')), ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'cline', 'roo', 'kilo', 'hermes'])
   const last = PARTS.rows.find(r => r[0] === 'Works with')
-  assert.equal(last[3], 'Claude Code, Codex and Gemini CLI'); assert.match(last[2], /Antigravity and Android Studio/)
+  assert.equal(last[3], 'Claude Code, Codex and Gemini CLI'); assert.match(last[2], /most others that know MCP: Antigravity.+Android Studio/)
 })
 
 test('one-touch setup: what the page offers for a computer, and why it can not', () => {
@@ -71,6 +71,11 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
   assert.deepEqual(wantedOf(all.items), { tools: ['claude', 'codex'], docs: true, off: false })
   const some = setupOf(c, new Set(['claude', 'docs'])); assert.equal(some.button, 'Connect 1 of 3'); assert.deepEqual(wantedOf(some.items, true), { tools: ['codex'], docs: false, off: true })
   assert.equal(setupOf({ ...c, isAsked: true }).button, 'Setting up…')
+  // Looking here first is a switch of its own, and what has to be done by hand is named.
+  const n = { ...c, setup: { ...setup, first: true, others: ['android-studio', 'chatgpt', 'unknown'] } }, v = setupOf(n); assert.deepEqual(v.items.at(-1), { id: 'first', name: 'Look in Emberjar first', on: true, isSwitch: true, isTicked: true })
+  assert.deepEqual(wantedOf(v.items), { tools: ['claude', 'codex'], docs: true, off: false, first: true }); const only = setupOf(n, new Set(['claude', 'codex', 'docs'])); assert.deepEqual(wantedOf(only.items, true), { tools: [], docs: false, off: true, first: false })
+  assert.deepEqual(v.others.map(o => [o.name, !!TOOLS[o.tool], !!o.why]), [['Android Studio', true, false], ['ChatGPT desktop app', false, true]]); for (const o of Object.values(OTHERS)) assert.ok(TOOLS[o.tool] ? !o.why : o.why, o.name)
+  const bare = setupOf({ ...n, setup: { ...n.setup, tools: [], docs: false, first: false } }); assert.match(bare.why, /can be connected from here/); assert.equal(bare.others.length, 2)
   assert.equal(setupOf({ ...c, setup: { ...setup, docs: null, tools: [setup.tools[0]] } }).isAll, true)
 })
 

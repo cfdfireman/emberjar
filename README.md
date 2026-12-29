@@ -4,7 +4,7 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 
 - **shows what every AI tool is doing on every computer**: working, waiting for you, stopped with an error, done. Each tool is an ember in the jar. For Claude, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Kilo Code, Cline, Roo Code and Hermes Agent.
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
-- **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search.
+- **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search, whichever tool a conversation was held with.
 - **keeps itself up to date**, and the programs on your computers too.
 
 No account, no cloud, no telemetry.
@@ -21,9 +21,11 @@ The server explains itself: **About** shows what it does, with pictures, **How-t
 - **The version you use.** Docs can be kept for several versions of a library side by side.
 - **Your own knowledge too:** private repositories, PDFs, Office files and the web sites in your network.
 - **Fewer tokens.** Agents get the passages that fit, only as long as they ask for, and none they have seen before.
-- **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI.
+- **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI. So do passages of earlier conversations that fit, if you keep them.
+- **Your AI tools look here first.** Each connected tool gets a few marked lines in its own instructions: search the history and the docs in Emberjar before anything else.
 - **No watching of windows.** One page, also on your phone, says which agent works, which is done and which waits for you.
-- **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much. The hub counts what really goes over its own connections. What an AI tool sends to its model shows only as a direction, because no tool tells how much it is.
+- **A Live page of your own.** It is made of widgets: move them, take them off, or add usage limits, time left, recent lookups, memory and more.
+- **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much. The hub counts what really goes over its own connections. What an AI tool sends to its model shows only as a direction, because no tool tells how much it is. For each computer you can read how often it reports, why, and the last report itself.
 - **What was worked out once can be found again.** What you decided or fixed in one tool, every other one can look up, on every computer.
 - **Agents know of each other.** One can ask what the others are doing, on all computers.
 - **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
@@ -65,9 +67,15 @@ app has a button for it too, and a switch that forbids the page to do this; with
 
 The tray app can also find the hub itself: **Settings**, then **Find it on my network**. If your router gives the hub another address,
 the tray app and `emberjar-node` find it again by themselves, on the same network. The hub has to prove that it is the one they were
-paired with, before they send anything there. AI tools can't follow it, so a fixed address for the container is still a good idea.
+paired with, before they send anything there. From tray app 0.13.0 or `emberjar-node` 0.1.9 on, they
+then also set it right in the AI tools they connected. Tools connected by hand can't follow, so a fixed address for the container is still a good idea.
 
-**An AI tool by hand:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Antigravity, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
+**Which AI tools:** the programs connect Claude Code, Codex (and with it the ChatGPT desktop app, which uses the same settings), Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline and Hermes; from tray app 0.13.0 or
+`emberjar-node` 0.1.9 on also Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Android Studio, JetBrains AI Assistant, LM Studio and Continue are found, but have to be
+connected by hand. **Connect** has the steps for each of them, and a text for any other tool that knows MCP. Web sites and phone apps are outside of this: they run on their makers' servers, which can't reach a hub in your network.
+
+**Look in Emberjar first:** the same programs add a few lines to the instructions a connected tool reads in every project, between two marks or in a file `emberjar.md` of their own, with a copy of the file as it was. Under **Set up everything**, in the tray app's
+settings or with `emberjar-node first off` you take them out again. An AI decides itself which tool it calls: the lines make it likely, not certain. Cursor, Amp, Warp, Claude Desktop and Android Studio take such lines only in their own windows.
 
 ## The docs
 
@@ -111,7 +119,7 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Not what was said, unless you switch on the conversation history (below), no commands, no paths. It goes to your hub and nowhere else.
 
-Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
+Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. The Activity list, its last 1000 lookups without the prompts, is kept on its disk. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
 

@@ -52,7 +52,7 @@ test('the installers know every setting that is named, and have the values that 
 })
 test("the programs' commands and places are the real ones", () => {
   const node = read('node/src/Node.cs'), windows = read('hub/install/install.ps1'), linux = read('hub/install/install.sh')
-  for (const what of ['tools on', 'docs off', 'history on']) assert.ok(codes.some(c => c.code.includes(`emberjar-node ${what}`)) && node.includes(what), what)
+  for (const what of ['tools on', 'docs off', 'history on', 'first off']) assert.ok(codes.some(c => c.code.includes(`emberjar-node ${what}`)) && node.includes(what), what)
   assert.ok(windows.includes('$programs\\EmberjarNode') && windows.includes("-Name 'EmberjarNode'") && windows.includes('Live Status Tray.lnk') && windows.includes('$programs\\LiveStatusTray'))
   assert.ok(linux.includes('$HOME/.local/bin') && linux.includes('emberjar-node.service'))
 })
