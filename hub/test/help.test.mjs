@@ -79,6 +79,10 @@ test('every tooltip that is asked for is there, and none is left over', () => {
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })
+test('what happens when the address changes is told the same way everywhere', () => {
+  const told = JSON.stringify(tasks.find(i => i.id === 'address').more), hub = read('node/providers/Hub.cs')
+  assert.match(hub, /Setup\?\.Follow\(url, found\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/); assert.match(read('hub/public/app.js'), /set it right in the AI tools they connected/)
+})
 test('a task is found by words from anywhere in it', () => {
   assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['meaning'])
   assert.ok(findTasks(HOWTO, 'PRIVATE repositories').flatMap(g => g.items).some(i => i.id === 'private-repo')); assert.deepEqual(findTasks(HOWTO, 'no-such-word'), [])
