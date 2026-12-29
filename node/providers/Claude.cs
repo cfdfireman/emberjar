@@ -39,6 +39,8 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     /// <summary>When this turn began, and when the person last asked for something. An agent can be woken again long after it was done.</summary>
     public DateTimeOffset? Began { get; private set; }
     public DateTimeOffset? AskedAt { get; private set; }
+    /// <summary>How long its turns took.</summary>
+    public List<TimeSpan> Took { get; } = [];
     /// <summary>The whole path of that folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens Used { get; private set; } = new(0, 0);
@@ -59,6 +61,8 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     public IReadOnlyCollection<(string About, DateTimeOffset? At)> Background => _background.Values;
 
     public WebUse? Web { get; private set; }
+    /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
+    public WebUse? Ai { get; private set; }
     readonly HashSet<string> _web = [];
 
     public bool Wants(string line) => line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("-title\"") || line.Contains("task-notification");
@@ -100,8 +104,8 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
 
     void Answered(JsonElement line, JsonElement message, DateTimeOffset? at)
     {
-        if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed); return; }
-        if (message.Text("model") is { Length: > 0 } model && model[0] != '<') Model = model;
+        if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed, at); return; }
+        if (message.Text("model") is { Length: > 0 } model && model[0] != '<') (Model, Ai) = (model, WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0));
         if (message.Get("usage") is { } usage && message.Text("id") is { Length: > 0 } answer)
         {
             var count = new Tokens(usage.Count("input_tokens") + usage.Count("cache_creation_input_tokens"), usage.Count("output_tokens"), usage.Count("cache_read_input_tokens"));
@@ -132,7 +136,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             }
         }
         // While it is still being written there is no reason yet.
-        if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done);
+        if (message.Text("stop_reason") is not ("" or "tool_use" or "pause_turn") || _isHandedIn) End(Turn.Done, at);
         else _turn = Turn.Running;
     }
 
@@ -157,7 +161,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             else if (said.Length == 0) said = part.Text("text");
         }
         Over(said);
-        if (said.StartsWith("[Request interrupted by user", StringComparison.Ordinal)) { End(Turn.Done); return true; }
+        if (said.StartsWith("[Request interrupted by user", StringComparison.Ordinal)) { End(Turn.Done, at); return true; }
         if (Local.Any(x => said.StartsWith(x, StringComparison.Ordinal))) return false;
         if (said.Length > 0)
         {
@@ -169,6 +173,8 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; AskedAt = at; }
         }
         _turn = _isHandedIn ? Turn.Done : Turn.Running;
+        // What was said, or what a tool brought, goes to the model.
+        if (_turn == Turn.Running) Ai = WebUse.Ask(Ai, at, WebUse.Model);
         return true;
     }
 
@@ -177,7 +183,11 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         result?.Get("bytes") is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var bytes) && bytes >= 0 ? bytes
         : System.Text.Encoding.UTF8.GetByteCount(part.Text("content")) + part.Items("content").Sum(p => (long)System.Text.Encoding.UTF8.GetByteCount(p.Text("text")));
 
-    void End(Turn how) { _open.Clear(); _turn = how; Doing = ""; }
+    void End(Turn how, DateTimeOffset? at)
+    {
+        if (_turn == Turn.Running && how == Turn.Done && at - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
+        _open.Clear(); _turn = how; Doing = "";
+    }
 
     // The words Claude itself puts beside a command, or a file's name. Never the command: it may hold a password.
     static string About(string tool, JsonElement input)
@@ -248,7 +258,7 @@ public sealed class ClaudeSource(string home)
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         var (limits, limitsAt) = Limits.OfClaude(home);
-        return new(true, sessions) { Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
+        return new(true, sessions) { Past = [.. paths.Reverse<string>().Where(read.ContainsKey).SelectMany(p => read[p].Took).TakeLast(200)], Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
@@ -344,9 +354,11 @@ public sealed class ClaudeSource(string home)
             Bar = new string('d', steps.Count(s => s.Item1 == Mark.Done) + team.Count(a => !atWork.Contains(a) && a.Log.Turn != Turn.Failed)) + new string('x', team.Count(a => a.Log.Turn == Turn.Failed))
                 + new string('n', steps.Count(s => s.Item1 == Mark.Now) + atWork.Count) + new string('o', steps.Count(s => s.Item1 == Mark.Open)),
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
+            Began = main.Began,
+            Left = PaceOf(main) is { } rest && steps.Any(s => s.Item1 != Mark.Done) ? rest.Left(steps.Count(s => s.Item1 == Mark.Open)) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
-            Tokens = used.In + used.Out > 0 ? used : null, Web = WebUse.Sum(all.Select(a => a.Web)),
+            Tokens = used.In + used.Out > 0 ? used : null, Web = WebUse.Sum(all.Select(a => a.Web)), Ai = WebUse.Sum(all.Select(a => a.Ai)),
             // The last ones, each once.
             Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
             Way = Way.Of(main.At),

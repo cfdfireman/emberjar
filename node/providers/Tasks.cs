@@ -56,6 +56,9 @@ public sealed record Pace(TimeSpan? Each, TimeSpan? Spent, DateTimeOffset Now)
         return Now + left + each * after;
     }
 
+    /// <summary>The same as a time that is left, or empty.</summary>
+    public string Left(int after) => Due(after) is { } due ? Trades.LeftText(due - Now) : "";
+
     /// <summary>A guess as a time of day, no finer than it is good for. Short of a minute it is not worth a word.</summary>
     public string Text(DateTimeOffset? due)
     {
@@ -66,6 +69,43 @@ public sealed record Pace(TimeSpan? Each, TimeSpan? Spent, DateTimeOffset Now)
         local = new((local.Ticks + ticks - 1) / ticks * ticks);
         return "~" + (local.Date == Now.ToLocalTime().Date ? "" : $"{local:ddd} ") + local.ToString("t");
     }
+}
+
+/// <summary>
+/// How long a tool's turns take, for a guess where no steps tell: of the turns that went on for as long as this one already does,
+/// half were over within that time. Often it is off by a factor of three, so it is always called a rough guess.
+/// </summary>
+public sealed class Turns
+{
+    const int Most = 200, Enough = 8;
+    static readonly TimeSpan Shortest = TimeSpan.FromSeconds(5);
+    // As turns went on a developer's computer; they count until there are enough of its own.
+    static readonly TimeSpan[] Usual = [.. new[] { 20, 45, 90, 150, 240, 420, 720, 1200 }.Select(s => TimeSpan.FromSeconds(s))];
+    readonly Dictionary<string, DateTimeOffset> _since = [];
+    readonly List<TimeSpan> _took = [];
+
+    public static TimeSpan Left(IReadOnlyList<TimeSpan> past, TimeSpan spent)
+    {
+        var longer = (past.Count >= Enough ? past : past.Concat(Usual)).Where(t => t > spent).Order().ToList();
+        // Hardly any was as long: then half as long again.
+        return longer.Count >= 2 ? longer[longer.Count / 2] - spent : TimeSpan.FromTicks(Math.Max(spent.Ticks / 2, TimeSpan.FromSeconds(20).Ticks));
+    }
+
+    /// <summary>The sessions of one look, each at work with a guess. `past` is what the tool's own logs tell of earlier turns.</summary>
+    public IReadOnlyList<Told> Guess(IReadOnlyList<Told> sessions, IReadOnlyList<TimeSpan> past, DateTimeOffset now) => [.. sessions.Select(t =>
+    {
+        var key = t.Id != "" ? t.Id : $"{t.App}|{t.Folder}|{t.Source}";
+        // A question to the person does not end it.
+        if (t.Turn is Turn.Asking or Turn.Unsure) return t;
+        if (t.Turn != Turn.Running)
+        {
+            if (_since.Remove(key, out var from) && t.Turn == Turn.Done && now - from is var took && took >= Shortest) _took.Add(took);
+            if (_took.Count > Most) _took.RemoveAt(0);
+            return t;
+        }
+        if (!_since.TryGetValue(key, out var since)) _since[key] = since = now;
+        return t.Left != "" ? t : t with { Left = Trades.LeftText(Left(past.Count > 0 ? past : _took, now - (t.Began ?? since))), IsRough = true };
+    })];
 }
 
 /// <summary>
@@ -179,8 +219,8 @@ public sealed class StepList
         _restedAt = null;
     }
 
-    /// <summary>From two finished steps on there is something to go by.</summary>
-    public Pace PaceAt(DateTimeOffset now) => new(_took.Count < 2 ? null : TimeSpan.FromTicks((long)_took.Average(t => t.Ticks)),
+    /// <summary>From the first finished step on there is something to go by.</summary>
+    public Pace PaceAt(DateTimeOffset now) => new(_took.Count == 0 ? null : TimeSpan.FromTicks((long)_took.Average(t => t.Ticks)),
         now - Steps.Where(s => s.Mark == Mark.Now).Min(s => s.Since) is { } spent && spent > TimeSpan.Zero ? spent : null, now);
     public static Mark MarkOf(string status) => status switch { "completed" => Mark.Done, "in_progress" or "in-progress" => Mark.Now, _ => Mark.Open };
     static string? Id(JsonElement? e) => e?.ValueKind switch { JsonValueKind.String => e.Value.GetString(), JsonValueKind.Number => e.Value.GetRawText(), _ => null };
@@ -203,7 +243,7 @@ public sealed class StepList
             yield return new(Mark.Done, $"{done.Count} step{(done.Count == 1 ? "" : "s")} done", depth) { Key = before };
             foreach (var s in done) yield return new(Mark.Done, s.Text, depth + 1) { In = before };
         }
-        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth) { Time = Cards.Span(pace?.Spent) };
+        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth) { Time = string.Join(" · ", new[] { Cards.Span(pace?.Spent), pace?.Left(0) }.Where(x => !string.IsNullOrEmpty(x))) };
         foreach (var s in atWork) yield return s;
         // Each of those to come with a guess at when it may be done.
         string Due(int i) => pace?.Text(pace.Due(i + 1)) ?? "";

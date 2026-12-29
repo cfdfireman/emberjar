@@ -5,7 +5,7 @@ namespace LiveStatus;
 /// <summary>What a tool fetched from the internet by itself, by its own log: when it last asked and got an answer, and how much came. Never what it asked for.</summary>
 public sealed record WebUse(DateTimeOffset? AskedAt, DateTimeOffset? GotAt, long Bytes, string What)
 {
-    public const string Search = "web search", Page = "web page";
+    public const string Search = "web search", Page = "web page", Model = "AI model";
     public static WebUse operator +(WebUse a, WebUse b) => new(Later(a.AskedAt, b.AskedAt), Later(a.GotAt, b.GotAt), a.Bytes + b.Bytes, (a.AskedAt ?? DateTimeOffset.MinValue) >= (b.AskedAt ?? DateTimeOffset.MinValue) ? a.What : b.What);
     public static WebUse? Sum(IEnumerable<WebUse?> all) => all.OfType<WebUse>().Aggregate((WebUse?)null, (sum, x) => sum is null ? x : sum + x);
     public static WebUse Ask(WebUse? before, DateTimeOffset? at, string what) => new(Later(before?.AskedAt, at), before?.GotAt, before?.Bytes ?? 0, what);
@@ -45,9 +45,11 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
         List<Lane> all = hasHub ? [.. hub] : [];
         foreach (var c in cards)
         {
-            if (c.Web is not { } web) continue;
-            if (web.AskedAt is { } asked) all.Add(new(Web, false, $"{c.Name}, {web.What}", asked));
-            if (web.GotAt is { } got) all.Add(new(Web, true, $"{c.Name}, {web.What}", got));
+            foreach (var web in new[] { c.Web, c.Ai }.OfType<WebUse>())
+            {
+                if (web.AskedAt is { } asked) all.Add(new(Web, false, $"{c.Name}, {web.What}", asked));
+                if (web.GotAt is { } got) all.Add(new(Web, true, $"{c.Name}, {web.What}", got));
+            }
         }
         if (!hasHub && !all.Any(l => now - l.At < Kept)) return null;
         var flow = new Flow(all, hasHub);

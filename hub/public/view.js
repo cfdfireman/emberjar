@@ -37,7 +37,8 @@ export const TOOLS = {
   claude: { name: 'Claude Code', about: 'Run this in a terminal.' }, codex: { name: 'Codex', about: 'Add this to ~/.codex/config.toml.' }, gemini: { name: 'Gemini CLI', about: 'Run this in a terminal.' },
   antigravity: { name: 'Antigravity', about: 'Put this into .gemini/config/mcp_config.json in your user folder. The Antigravity app, its command line and its VS Code extension all read it. If other servers are in the file already, add only the emberjar part.' },
   copilot: { name: 'VS Code, Copilot', about: 'Put this into .copilot/mcp-config.json in your user folder. Copilot in VS Code and the Copilot CLI both read it. If the file is there already, add only the emberjar part.' }, cursor: { name: 'Cursor', about: 'Put this into ~/.cursor/mcp.json.' },
-  opencode: { name: 'OpenCode', about: 'Put this into ~/.config/opencode/opencode.json.' }, cline: { name: 'Cline', about: 'In Cline, open MCP Servers, then Configure.' }, roo: { name: 'Roo and Kilo Code', about: 'Open MCP Servers there, then edit the global settings.' },
+  opencode: { name: 'OpenCode', about: 'Put this into ~/.config/opencode/opencode.json.' }, cline: { name: 'Cline', about: 'In Cline, open MCP Servers, then Configure.' }, roo: { name: 'Roo Code', about: 'Open MCP Servers there, then edit the global settings.' },
+  kilo: { name: 'Kilo Code', about: 'Put this into ~/.config/kilo/kilo.jsonc. If the file is there already, add only the emberjar part.' },
   studio: { name: 'Android Studio', about: 'Open Settings, Tools, AI, MCP Servers, then Add via JSON. After that, type /mcp in the agent\'s chat to see the tools.' },
   hermes: { name: 'Hermes', about: 'Add this to ~/.hermes/config.yaml.' },
 }
@@ -48,7 +49,7 @@ export function snippet(tool, url, key) {
     case 'gemini': return `gemini mcp add --scope user --transport http emberjar ${url} --header "Authorization: Bearer ${key}"`
     case 'codex': return `[mcp_servers.emberjar]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${key}" }`
     case 'copilot': return json({ mcpServers: { emberjar: { type: 'http', url, headers, tools: ['*'] } } })
-    case 'opencode': return json({ mcp: { emberjar: { type: 'remote', url, headers, enabled: true } } })
+    case 'opencode': case 'kilo': return json({ mcp: { emberjar: { type: 'remote', url, headers, enabled: true } } })
     case 'cline': return json({ mcpServers: { emberjar: { type: 'streamableHttp', url, headers } } })
     case 'roo': return json({ mcpServers: { emberjar: { type: 'streamable-http', url, headers } } })
     case 'antigravity': return json({ mcpServers: { emberjar: { serverUrl: url, headers } } })
@@ -66,7 +67,7 @@ export const PARTS = {
     ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
     ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to', 'When your prompt names a library that your project uses or that is on this hub'],
     ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and also Antigravity and Android Studio', 'Claude Code, Codex and Gemini CLI'],
-    ['Set it up', 'Once on each computer', 'Once for each AI tool, on each computer', 'On by itself with the tray app, otherwise with one line'],
+    ['Set it up', 'Once on each computer, with one line', 'With the button above, or by hand for each AI tool', 'With the button above. With the tray app it is on by itself'],
     ['Needs', 'Nothing else', 'Nothing else', 'The computer added first'],
   ],
 }
@@ -76,6 +77,20 @@ export const WAYS = {
   node: { name: 'Windows, no tray', where: 'PowerShell', what: 'A small program in the background, with no icon and no window. It only sends the status here.', when: 'nobody watches that screen, or you want nothing by the clock and the Live page is enough.' },
   linux: { name: 'Linux', where: 'a terminal', what: 'The same background program, as a service of your user. There is no tray app for Linux.', when: 'the AI tools run on Linux.' },
 }
+/** What the page can set up on a computer: its AI tools, which of them are ticked, and what the button says; or why it can't. */
+export function setupOf(c, skipped = new Set()) {
+  const no = why => ({ why, items: [], button: '' })
+  if (!c.online) return no('Offline. It can be set up once it is on again.')
+  if (!c.setup) return no('Its program is older than this hub. It updates by itself within a few hours.')
+  if (!c.setup.may) return no('Its own settings do not let this page connect AI tools.')
+  const items = [...c.setup.tools, ...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs }])].map(t => ({ ...t, isTicked: !skipped.has(t.id) }))
+  if (items.length === 0) return no('No AI tool was found there.')
+  const ticked = items.filter(t => t.isTicked)
+  return { why: '', items, isAll: items.every(t => t.on), button: c.isAsked ? 'Setting up…' : ticked.length === items.length ? 'Connect everything' : `Connect ${ticked.length} of ${items.length}` }
+}
+/** What to ask for, from what is ticked. */
+export const wantedOf = (items, off = false) => ({ tools: items.filter(t => t.isTicked && t.id !== 'docs').map(t => t.id), docs: items.some(t => t.isTicked && t.id === 'docs'), off })
+
 /** What else this hub can do for an AI tool, besides letting it search. */
 export function reach(tool) {
   if (tool === 'studio') return 'Its built-in Gemini can’t be shown on the Live page. Claude Code and Codex in its terminal can.'

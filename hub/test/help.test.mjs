@@ -1,0 +1,85 @@
+// Holds the About and How-to pages against the program: what they name has to be there, by that very name.
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { command } from '../lib/commands.mjs'
+import { FILES, sourceOf } from '../lib/docs.mjs'
+import { TOOLS as CALLS } from '../lib/mcp.mjs'
+import { GONE } from '../lib/status.mjs'
+import { ABOUT, findTasks, HOWTO, pieces, TIPS } from '../public/help.js'
+
+const root = join(import.meta.dirname, '../..'), read = f => readFileSync(join(root, f), 'utf8')
+const tasks = HOWTO.flatMap(g => g.items), page = read('hub/public/app.js') + read('hub/public/view.js') + read('hub/public/index.html')
+const texts = [...tasks.flatMap(i => [i.about, ...i.steps, ...(i.more ?? []), ...(i.table ?? []).flat()]), ...ABOUT.parts.flatMap(p => p.points), ...ABOUT.privacy.points, ...ABOUT.limits.points].filter(x => typeof x === 'string')
+const all = texts.flatMap(pieces), codes = tasks.flatMap(i => [...i.steps, ...(i.more ?? [])]).filter(x => typeof x === 'object')
+const slug = t => t.toLowerCase().replace(/[^a-z]+/g, '-')
+
+test('a text falls into its pieces', () => {
+  assert.deepEqual(pieces('Press **Add**, or [[Quit]]. `x` [here](#docs)'), [{ text: 'Press ' }, { label: 'Add' }, { text: ', or ' }, { label: 'Quit', isTray: true }, { text: '. ' }, { code: 'x' }, { text: ' ' }, { text: 'here', link: '#docs' }])
+})
+test('every label the steps name stands on the page', () => {
+  const labels = [...new Set(all.filter(p => p.label && !p.isTray).map(p => p.label))]
+  assert.ok(labels.length > 40)
+  // The Start menu's own entry is the tray app's.
+  assert.deepEqual(labels.filter(l => l !== 'Live Status Tray' && !page.includes(l)), [])
+})
+test('every label of the tray app stands in it', t => {
+  const at = join(root, '../Claude-Live-Status/tray/src')
+  if (!existsSync(at)) return t.skip('its source is in another repository')
+  const source = readdirSync(at).filter(f => f.endsWith('.cs')).map(f => readFileSync(join(at, f), 'utf8')).join('')
+  assert.deepEqual([...new Set(all.filter(p => p.isTray).map(p => p.label))].filter(l => !source.includes(`"${l}"`)), [])
+})
+test('every way within the page leads somewhere', () => {
+  const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
+  const known = new Set([...['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
+  assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
+  for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)
+  for (const p of all.filter(p => p.link && p.link[0] !== '#')) assert.match(p.link, /^https:\/\//)
+})
+test("the container's commands are taken as they stand", () => {
+  const keys = { make: () => ({ token: 't' }), makeCode: () => ({ code: 'c' }), list: () => [], revoke: () => true }
+  const lines = [...codes.map(c => c.code), ...all.map(p => p.code ?? '')].flatMap(c => [...c.matchAll(/\/bin\/emberjar ([^;&]+)/g)].map(m => m[1].trim()))
+  assert.ok(lines.length >= 4); for (const l of lines) assert.equal(command(keys, l.split(' '), () => {}), 0, l)
+  assert.match(read('install/container.sh'), /cat > \/usr\/local\/bin\/emberjar /)
+})
+test('the installers know every setting that is named, and have the values that are told', () => {
+  const host = read('install/proxmox.sh'), box = read('install/container.sh'), more = JSON.stringify(tasks.find(i => i.id === 'install').more)
+  for (const v of ['CTID', 'STORAGE', 'TEMPLATES', 'BRIDGE', 'IP', 'GATEWAY', 'DISK', 'MEMORY', 'CORES', 'NAME']) { assert.ok(host.includes(`\${${v}:-`), v); assert.ok(more.includes(`\`${v}\``), v) }
+  for (const part of ['CORES:-2}', 'MEMORY:-2048}', 'DISK:-12}', 'BRIDGE:-vmbr0}', 'IP:-dhcp}', 'debian-13', '--unprivileged 1']) assert.ok(host.includes(part), part)
+  for (const part of ['EMBERJAR_PORT:-8420}', 'DATA=/var/lib/emberjar', 'APP=/opt/emberjar', '/etc/emberjar.env', 'EMBERJAR_CERT and EMBERJAR_KEY']) assert.ok(box.includes(part), part)
+})
+test("the programs' commands and places are the real ones", () => {
+  const node = read('node/src/Node.cs'), windows = read('hub/install/install.ps1'), linux = read('hub/install/install.sh')
+  for (const what of ['tools on', 'docs off']) assert.ok(codes.some(c => c.code.includes(`emberjar-node ${what}`)) && node.includes(what), what)
+  assert.ok(windows.includes('$programs\\EmberjarNode') && windows.includes("-Name 'EmberjarNode'") && windows.includes('Live Status Tray.lnk') && windows.includes('$programs\\LiveStatusTray'))
+  assert.ok(linux.includes('$HOME/.local/bin') && linux.includes('emberjar-node.service'))
+})
+test('what can be typed for docs is what is known, and the numbers are right', () => {
+  const kinds = { react: 'name', 'owner/repo': 'github', 'npm:zod': 'npm', 'pypi:httpx': 'pypi', 'https://docs.example.com/': 'web', 'devdocs:python~3.14': 'devdocs' }
+  const table = JSON.stringify(tasks.find(i => i.id === 'add-docs').table)
+  for (const [typed, kind] of Object.entries(kinds)) { assert.equal(sourceOf(typed).kind, kind); assert.ok(table.includes(`\`${typed}\``), typed) }
+  const app = read('hub/lib/app.mjs'), docs = read('hub/lib/docs.mjs')
+  assert.match(app, /'\/api\/search'.+limit: 8/); assert.match(docs, /LARGEST = 160 \* 1024/); assert.match(docs, /maxPages = 1000/); assert.match(docs, /every = 7/); assert.equal(GONE, 45_000)
+  assert.match(read('hub/lib/mcp.mjs'), /Math\.min\(this\.log\.length, 200\)/); assert.match(read('hub/lib/mcp.mjs'), /AT_ONCE = 3/); assert.match(read('hub/lib/lookup.mjs'), /LIBRARIES = 2, EACH = 2/); assert.match(read('hub/lib/hub.mjs'), /6 \* 3_600_000/); assert.match(app, /Max-Age=31536000/)
+  for (const f of ['a.zip', 'a.pdf', 'a.docx', 'a.epub', 'a.md']) assert.match(f, FILES)
+})
+test('the functions for AI tools are told, all of them', () => assert.deepEqual(ABOUT.tools.rows.map(r => r[0]).sort(), CALLS.map(t => t.name).sort()))
+test('every picture is there, light and dark, in the size that is told', () => {
+  for (const p of ABOUT.parts) for (const name of p.isTray ? [p.shot] : [p.shot, `${p.shot}-dark`]) {
+    const b = readFileSync(join(root, 'hub/public/shots', `${name}.webp`))
+    assert.equal(b.toString('latin1', 8, 16), 'WEBPVP8X', name); assert.deepEqual([b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1], p.size, name); assert.ok(p.alt.length > 30)
+  }
+})
+test('every tooltip that is asked for is there, and none is left over', () => {
+  const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
+  assert.deepEqual(direct.filter(k => !TIPS[k]), [])
+  const byName = ['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd']
+  assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
+  for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
+})
+test('a task is found by words from anywhere in it', () => {
+  assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['meaning'])
+  assert.ok(findTasks(HOWTO, 'PRIVATE repositories').flatMap(g => g.items).some(i => i.id === 'private-repo')); assert.deepEqual(findTasks(HOWTO, 'no-such-word'), [])
+})

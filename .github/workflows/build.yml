@@ -46,9 +46,31 @@ jobs:
           export LIVE_STATUS_SETTINGS="$RUNNER_TEMP/node.json"
           out/emberjar-node-linux-x64 --pair http://127.0.0.1:8420 "$code"
           sudo emberjar list | grep computer
+          # AI tools get the hub into their own settings, and the key works.
+          mkdir -p ~/.cursor ~/.codex; printf 'model = "x"\n' > ~/.codex/config.toml
+          out/emberjar-node-linux-x64 tools on
+          grep -q 'model = "x"' ~/.codex/config.toml && grep -q 'mcp_servers.emberjar' ~/.codex/config.toml
+          [ "$(stat -c %a ~/.cursor/mcp.json)" = 600 ]
+          key="$(grep -oE 'ej_[A-Za-z0-9_-]+' ~/.cursor/mcp.json)"
+          curl -fsS -X POST http://127.0.0.1:8420/mcp -H "authorization: Bearer $key" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q search_docs
+          out/emberjar-node-linux-x64 tools off
+          ! grep -q emberjar ~/.cursor/mcp.json
           # Set up again over itself: everything is still there.
           sudo bash install/container.sh out/emberjar-hub.tar.gz | sed 's/ej_[A-Za-z0-9_-]*/KEY/'
           sudo emberjar list | grep computer
+      # What the How-to page tells people to run in the container, word for word.
+      - name: Run the lines of the How-to page
+        run: |
+          node tools/howto.mjs backup log | sudo bash -euo pipefail > howto.log || { cat howto.log; exit 1; }
+          for i in $(seq 30); do curl -fs http://127.0.0.1:8420/healthz && break; sleep 1; done
+          node tools/howto.mjs fix-page | sudo bash -euo pipefail | grep '"ok":true'
+          sudo /usr/local/bin/emberjar list | grep computer
+          sudo test -s /root/emberjar-backup.tar.gz
+          # The version before, as the page says it: here the one that runs.
+          version="$(node -p 'require("./hub/package.json").version')"
+          node tools/howto.mjs previous | sed "s/0\.1\.6/$version/g" | sudo bash -euo pipefail
+          for i in $(seq 30); do curl -fs http://127.0.0.1:8420/healthz && break; sleep 1; done
+          systemctl is-active emberjar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: release, path: out/, if-no-files-found: error, retention-days: 7 }
   release:

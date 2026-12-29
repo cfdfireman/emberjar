@@ -55,6 +55,8 @@ public sealed class GeminiCliReader : ISessionReader
     readonly Dictionary<string, Tokens> _used = [];
     public void Cut() => _isCut = true;
     public WebUse? Web { get; private set; }
+    /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
+    public WebUse? Ai { get; private set; }
     // A message is written anew with each answer in it.
     readonly HashSet<string> _asked = [], _got = [];
     public Tokens? Used => _isCut || _used.Count == 0 ? null : _used.Values.Aggregate((x, y) => x + y);
@@ -73,13 +75,14 @@ public sealed class GeminiCliReader : ISessionReader
         LastAt = Json.Later(LastAt, m.Text("timestamp"));
         switch (m.Text("type"))
         {
-            case "user": Turn = Turn.Running; break;
+            case "user": Turn = Turn.Running; Ai = WebUse.Ask(Ai, Json.Later(null, m.Text("timestamp")), WebUse.Model); break;
             case "error": Turn = Turn.Failed; break;
             case "gemini":
                 if (m.Text("model") is { Length: > 0 } model) Model = model;
                 // Here the input holds what came from the cache, and what was thought is not in the output.
                 if (m.Get("tokens") is { ValueKind: JsonValueKind.Object } n)
                     _used[m.Text("id") is { Length: > 0 } id ? id : $"{_used.Count}"] = new(Math.Max(0, n.Count("input") - n.Count("cached")) + n.Count("tool"), n.Count("output") + n.Count("thoughts"), n.Count("cached"));
+                Ai = WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), Json.Later(null, m.Text("timestamp")), 0);
                 var calls = m.Items("toolCalls").ToList();
                 foreach (var c in calls)
                 {
@@ -132,6 +135,6 @@ public sealed partial class GeminiSource(string folder)
         // Those a person talks in; an agent's own only where there is nothing else.
         var shown = read.Any(x => x.Reader.IsMain) ? read.Where(x => x.Reader.IsMain) : read;
         return new(isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)
-            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Web = (x.Reader as GeminiCliReader)?.Web, Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
+            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Web = (x.Reader as GeminiCliReader)?.Web, Ai = (x.Reader as GeminiCliReader)?.Ai, Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
     }
 }

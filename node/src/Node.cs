@@ -17,7 +17,7 @@ public static class Node
         NativeLibrary.TryLoad(LibraryOf(name, OperatingSystem.IsLinux()), assembly, path, out var found) ? found : IntPtr.Zero);
 
     /// <summary>Returns the exit code. The words go to `say`.</summary>
-    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null, IReadOnlyList<DocsHook.Place>? places = null)
+    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null, IReadOnlyList<DocsHook.Place>? places = null, IReadOnlyList<ToolSetup.Place>? toolPlaces = null)
     {
         switch (args)
         {
@@ -42,13 +42,18 @@ public static class Node
                 say(on.Length > 0 ? $"Docs are looked up for each prompt in: {string.Join(", ", on)}.{(on.Contains("Codex") ? " In Codex, type /hooks once to allow it." : "")}"
                     : args[1] == "on" ? "Neither Claude Code nor Codex nor Gemini CLI was found here." : "Docs are not looked up for prompts any more.");
                 return 0;
+            case ["tools", "on" or "off"]:
+                if (settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                var done = await ToolSetup.Connect(toolPlaces ?? ToolSetup.Places(), settings, null, args[1] == "on", via).ConfigureAwait(false);
+                say(ToolSetup.Words(done));
+                return done.All(d => d.IsGood) ? 0 : 1;
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
-                var hub = new Hub(settings, Name, via);
+                var hub = new Hub(settings, Name, via) { Setup = Settings.IsOwn ? new(settings, toolPlaces ?? ToolSetup.Places(), places ?? DocsHook.Places(), Environment.ProcessPath!, via) : null };
                 await Task.WhenAll(hub.Run(stop), new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | docs on | docs off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | docs on | docs off | --pair <address> <code> | --version]");
                 return 2;
         }
     }

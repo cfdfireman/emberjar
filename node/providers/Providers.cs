@@ -7,12 +7,15 @@ public sealed record Found(bool IsThere, IReadOnlyList<Told> Sessions, string? P
     public IReadOnlyList<Limit> Limits { get; init; } = [];
     public DateTimeOffset? LimitsAt { get; init; }
 
+    /// <summary>How long earlier turns took, the last one last, where the logs tell.</summary>
+    public IReadOnlyList<TimeSpan> Past { get; init; } = [];
+
     /// <summary>What stands in their place while they are not known.</summary>
     public IReadOnlyList<Sub> LimitsHint { get; init; } = [];
 
     public Card Card(string name, DateTimeOffset now)
     {
-        var card = Cards.Of(name, IsThere, Sessions, now, Problem) with { Web = WebUse.Sum(Sessions.Select(s => s.Web)) };
+        var card = Cards.Of(name, IsThere, Sessions, now, Problem) with { Web = WebUse.Sum(Sessions.Select(s => s.Web)), Ai = WebUse.Sum(Sessions.Select(s => s.Ai)) };
         var rows = LiveStatus.Limits.Rows(Limits, LimitsAt, now);
         if (rows.Count == 0) rows = [.. LimitsHint];
         return rows.Count == 0 ? card : card with { All = [.. rows, .. card.All], Subs = [.. rows, .. card.Subs] };

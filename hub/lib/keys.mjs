@@ -48,15 +48,25 @@ export class Keys {
     const all = this.list()
     if (all.find(k => k.id === id).role === 'admin' && all.filter(k => k.role === 'admin').length === 1) throw new Error('This is the last sign-in key. Make another one first.')
     remove(join(this.keys, id + '.json'))
+    // The keys its AI tools got by way of a computer go with it.
+    for (const k of all) if (k.of === id) remove(join(this.keys, k.id + '.json'))
     return true
   }
 
+  /** A key for an AI tool on a computer. The one it has stays where it is still good; else a new one takes the place of the last. */
+  connect(computer, { tool, name, key, off } = {}) {
+    if (typeof tool !== 'string' || !/^[a-z-]{1,30}$/.test(tool)) return null
+    if (!off && this.check(key)?.role === 'tools') return key
+    for (const k of this.list()) if (k.of === computer.id && k.tool === tool) this.revoke(k.id)
+    return off ? '' : this.make('tools', `${computer.name}: ${cleanName(name) || tool}`, { of: computer.id, tool }).token
+  }
+
   /** A code to type or paste on another computer. It works once, for a quarter of an hour. */
-  makeCode() {
+  makeCode(more = {}) {
     for (const c of listJson(this.codes)) if (c.until < this.now()) remove(join(this.codes, c.id + '.json'))
     const code = Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
     const id = hash(code)
-    writeJson(join(this.codes, id + '.json'), { id, until: this.now() + CODE_LIVES })
+    writeJson(join(this.codes, id + '.json'), { ...more, id, until: this.now() + CODE_LIVES })
     return { code: code.replace(/(.{4})(?=.)/g, '$1-'), until: this.now() + CODE_LIVES }
   }
 
@@ -67,7 +77,12 @@ export class Keys {
     remove(join(this.codes, id + '.json'))
     // The same computer paired anew takes the place of the old one.
     const own = cleanName(name) || 'Computer'
-    for (const k of this.list()) if (k.role === 'computer' && k.name === own) this.revoke(k.id)
-    return this.make('computer', own, { os: os === 'linux' ? 'linux' : 'windows' })
+    const made = this.make('computer', own, { os: os === 'linux' ? 'linux' : 'windows' }), all = this.list()
+    for (const old of all.filter(k => k.role === 'computer' && k.name === own && k.id !== made.id)) {
+      // Its AI tools keep their keys.
+      for (const k of all) if (k.of === old.id) { const at = join(this.keys, k.id + '.json'); writeJson(at, { ...readJson(at), of: made.id }) }
+      this.revoke(old.id)
+    }
+    return { ...made, all: known.all === true }
   }
 }

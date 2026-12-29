@@ -69,6 +69,23 @@ Test("docs for each prompt: on and off by a word, and only where this computer i
     }
     finally { Directory.Delete(home, true); }
 });
+Test("AI tools: connected and taken out again by a word, and only where this computer is paired", () =>
+{
+    var home = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(home);
+    try
+    {
+        var file = Path.Combine(home, "mcp.json"); var key = $"ej_{new string('a', 12)}_{new string('b', 32)}";
+        ToolSetup.Place[] places = [ToolSetup.Places().Single(p => p.Id == "cursor") with { Path = file, IsThere = () => true }];
+        int Go(string word, Settings s) { said.Clear(); return Node.Start(["tools", word], s, one, said.Add, () => { }, default, new FakeWeb { Answer = $"{{\"key\":\"{key}\"}}" }, null, places).GetAwaiter().GetResult(); }
+        var paired = new Settings { HubUrl = "http://jar", HubToken = "t" };
+        Same((3, false), (Go("on", new()), File.Exists(file)));
+        Same((0, "Cursor: connected."), (Go("on", paired), said[0])); Same(("http://jar/mcp", key), ToolSetup.Told(places[0]));
+        Same((0, "Cursor: disconnected."), (Go("off", paired), said[0]));
+        File.WriteAllText(file, "no"); Same((1, true), (Go("on", paired), said[0].Contains("nothing was changed")));
+        Same(2, Go("what", paired));
+    }
+    finally { Directory.Delete(home, true); }
+});
 Test("version and usage", () =>
 {
     Same((0, Updater.Current.ToString()), (Run(new(), null, 5000, "--version"), said[0]));

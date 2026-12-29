@@ -6,12 +6,19 @@ const text = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, 
 const count = v => Number.isSafeInteger(v) && v > 0 ? v : 0
 const state = v => URGENCY.includes(v) ? v : 'none'
 
+/** The AI tools a computer has, and how the last thing the page asked for went. */
+const setup = s => s && typeof s === 'object' ? {
+  may: s.may === true, docs: typeof s.docs === 'boolean' ? s.docs : null, did: text(s.did, 20),
+  tools: (Array.isArray(s.tools) ? s.tools : []).slice(0, 30).map(t => ({ id: text(t?.id, 30), name: text(t?.name, 60), on: t?.on === true })),
+  done: (Array.isArray(s.done) ? s.done : []).slice(0, 31).map(d => ({ name: text(d?.name, 60), ok: d?.ok === true, word: text(d?.word, 300) })),
+} : null
+
 /** Takes only what is known, each cut to a sane size: a computer's key must not be a way to fill the hub or the page. */
 export function clean(body) {
   if (body?.v !== 1 || !Array.isArray(body.tools)) return null
   let room = 3000
   return {
-    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows',
+    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows', setup: setup(body.setup),
     tools: body.tools.slice(0, 30).map(t => ({
       id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
       at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
@@ -42,7 +49,7 @@ export class Status {
   view(computers = []) {
     const now = this.now()
     const known = [...this.all.values()].map(m => ({ ...m, online: now - m.seen < GONE }))
-    for (const c of computers) if (!this.all.has(c.id)) known.push({ id: c.id, name: c.name, os: c.os, app: '', tools: [], seen: null, online: false })
+    for (const c of computers) if (!this.all.has(c.id)) known.push({ id: c.id, name: c.name, os: c.os, app: '', setup: null, tools: [], seen: null, online: false })
     return known.sort((a, b) => a.name.localeCompare(b.name))
   }
 

@@ -84,6 +84,12 @@ test('a reading that is over at once is ready', async t => {
   const { docs } = make(t, { does: { scrape_docs: () => 'nothing to do' } })
   const { id } = await docs.add({ source: 'a/b' }); await Promise.all(docs.busy); assert.equal(docs.get(id).state, 'ready')
 })
+test('a name with a version: that version, never the newest under its label', async t => {
+  const { docs } = make(t)
+  assert.deepEqual(await docs.lookUp('vue', '3'), { kind: 'devdocs', slug: 'vue~3', library: 'vue', version: '3' })
+  const other = make(t, { answers: { 'https://registry.npmjs.org/vue': { homepage: 'https://vuejs.org/' } } }).docs
+  assert.deepEqual(await other.lookUp('vue', '2.7.16'), { kind: 'npm', library: 'vue', url: 'https://www.npmjs.com/package/vue' })
+})
 test('DevDocs: fetched once, laid down in its own folder only, fetched anew when it changed', async t => {
   const { docs, calls, asked, at, done } = make(t)
   const d = await docs.add({ source: 'React' }); await done()

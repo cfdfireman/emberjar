@@ -68,17 +68,21 @@ export class Docs {
   }
 
   /** A bare name: DevDocs has the best kept docs, else the home page npm knows, else PyPI. */
-  async lookUp(name) {
+  async lookUp(name, version = '') {
     const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/js$/, '')
     const all = await this.presets().catch(() => [])
     const found = all.filter(d => flat(d.slug.split('~')[0]) === flat(name) || flat(d.name) === flat(name))
-    if (found.length) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: name, version: '' } }
+    // Asked for a certain version: DevDocs' set of it, else the package itself. A home page tells of the newest only.
+    const exact = version && found.find(x => [x.slug.split('~')[1], x.version, x.release].includes(version))
+    if (exact) return { kind: 'devdocs', slug: exact.slug, library: name, version }
+    if (found.length && !version) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: name, version: '' } }
     const answer = await this.fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { signal: AbortSignal.timeout(30_000) })
     if (!answer.ok) {
       if (!/^[\w.-]+$/.test(name)) return null
       const python = await this.fetch(`https://pypi.org/pypi/${name}/json`, { signal: AbortSignal.timeout(30_000) })
       return python.ok ? { kind: 'pypi', library: name, url: `https://pypi.org/project/${name}/` } : null
     }
+    if (version) return { kind: 'npm', library: name, url: `https://www.npmjs.com/package/${name}` }
     const { homepage, repository } = await answer.json()
     const repo = /github\.com[/:]([\w-]+\/[\w.-]+?)(?:\.git)?(?:[#/]|$)/.exec(repository?.url ?? homepage ?? '')?.[1]
     if (homepage && /^https?:\/\//.test(homepage) && !/github\.com|npmjs\.com/.test(homepage)) return { kind: 'web', library: name, url: homepage }
@@ -88,7 +92,7 @@ export class Docs {
   async add({ source, library, version = '', every = 7, maxPages = 1000 }) {
     let from = sourceOf(source)
     if (!from) throw new Error('Not a source I know. Give a web address, owner/repo, npm:name, pypi:name, devdocs:name, or just the name of a library.')
-    if (from.kind === 'name') from = await this.lookUp(from.library)
+    if (from.kind === 'name') from = await this.lookUp(from.library, String(version).trim())
     if (!from) throw new Error(`Nothing was found by the name ${source}. Give the address of its docs.`)
     const name = String(library || from.library).trim().toLowerCase()
     const number = String(version || from.version || '').trim()

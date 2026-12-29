@@ -53,7 +53,7 @@ test('signing in and out; the cookie is of no use to other pages', async t => {
 })
 test('the page is served with nothing foreign allowed in it', async t => {
   const h = await hub(t)
-  for (const p of ['/', '/app.js', '/view.js', '/style.css', '/icon.svg', '/manifest.json']) { const r = await h.ask('GET', p, undefined, { token: null }); assert.equal(r.status, 200, p); assert.match(r.headers.get('content-security-policy'), /default-src 'none'/) }
+  for (const p of ['/', '/app.js', '/view.js', '/help.js', '/shots/live.webp', '/style.css', '/icon.svg', '/manifest.json']) { const r = await h.ask('GET', p, undefined, { token: null }); assert.equal(r.status, 200, p); assert.match(r.headers.get('content-security-policy'), /default-src 'none'/) }
   assert.deepEqual((await h.ask('GET', '/healthz', undefined, { token: null })).json, { ok: true, version: h.version, engine: 'ready' })
   for (const p of ['/package.json', '/../package.json', '/api/nothing', '/api/keys/abc']) assert.equal((await h.ask('GET', p)).status, 404, p)
 })

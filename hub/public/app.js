@@ -1,5 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
-import { ago, embers, flows, flowWords, headline, PARTS, presetsBy, snippet, reach, shown, speed, TOOLS, until, visible, WAYS } from './view.js'
+import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
+import { ago, embers, flows, flowWords, headline, PARTS, presetsBy, snippet, reach, setupOf, shown, speed, TOOLS, until, visible, wantedOf, WAYS } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -8,18 +9,55 @@ function make(node, props, kids) {
     if (v === undefined || v === null || v === false) continue
     // The page's own rules forbid styles written into it, not those set one by one.
     if (k === 'style') Object.assign(node.style, v)
+    else if (k === 'tip') continue
+    // As it was drawn, so that what a person changed can be told from it.
+    else if (node instanceof HTMLInputElement && (k === 'value' || k === 'checked')) node[k === 'value' ? 'defaultValue' : 'defaultChecked'] = v
     else if (k.startsWith('on')) node.addEventListener(k.slice(2), v)
     else if (k in node && !(node instanceof SVGElement)) node[k] = v
     else node.setAttribute(k, v === true ? '' : v)
   }
   node.append(...kids.flat(3).filter(x => x !== null && x !== undefined && x !== false))
+  return props?.tip ? told(node, props.tip) : node
+}
+/** Gives a thing its tooltip, and says it to a screen reader too. */
+function told(node, words) {
+  node.dataset.tip = words
+  ;(node.matches('input,select,button,a,summary') ? node : node.querySelector('input,select') ?? node).setAttribute('aria-description', words)
   return node
 }
+// --- tooltips: one bubble for the whole page, for the pointer and for the keyboard ---
+const bubble = $('#tip'), pointer = { x: 0, y: 0 }
+let tipped = null, tipClock
+function hideTip() { clearTimeout(tipClock); tipped = null; bubble.className = '' }
+function showTip(node, wait = 0) {
+  if (node === tipped) return
+  hideTip()
+  if (!node) return
+  tipped = node
+  tipClock = setTimeout(() => {
+    if (!node.isConnected) return hideTip()
+    bubble.textContent = node.dataset.tip
+    // Under the thing, or above it where there is no room.
+    const at = node.getBoundingClientRect(), own = bubble.getBoundingClientRect(), wide = document.documentElement.clientWidth
+    const x = Math.max(8, Math.min(wide - own.width - 8, (at.width > 420 && pointer.x ? pointer.x : at.left + at.width / 2) - own.width / 2)), under = at.bottom + 8
+    Object.assign(bubble.style, { left: `${x}px`, top: `${under + own.height > innerHeight - 8 ? Math.max(8, at.top - own.height - 8) : under}px` })
+    bubble.className = 'on'
+  }, wait)
+}
+const tipAt = node => node?.closest?.('[data-tip]') ?? null
+addEventListener('pointerover', e => { if (e.pointerType !== 'touch') { Object.assign(pointer, { x: e.clientX, y: e.clientY }); showTip(tipAt(e.target), 350) } })
+addEventListener('pointerdown', hideTip)
+addEventListener('scroll', hideTip, { passive: true, capture: true })
+addEventListener('keydown', e => { if (e.key === 'Escape') hideTip() })
+addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) { pointer.x = 0; showTip(tipAt(e.target)) } })
+addEventListener('focusout', hideTip)
+/** After a new drawing the pointer may stand on the same thing, made anew. */
+function keepTip() { if (!tipped || tipped.isConnected) return; const isOn = bubble.className === 'on', words = tipped.dataset.tip, next = pointer.x ? tipAt(document.elementFromPoint(pointer.x, pointer.y)) : tipAt(document.activeElement); if (isOn && next?.dataset.tip === words) tipped = next; else hideTip() }
 const h = (name, props, ...kids) => make(document.createElement(name), props, kids)
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, find: '' }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, find: '', all: true, skipped: {}, task: '' }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -44,8 +82,10 @@ async function copy(words) {
   catch { const t = h('textarea', { value: words }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove() }
   toast('Copied')
 }
-const copied = words => h('div', { className: 'stack' }, h('pre', {}, words), h('div', {}, h('button', { onclick: () => copy(words) }, 'Copy')))
-const field = (label, id, props) => h('div', { className: 'field' }, h('label', { htmlFor: id }, label), h('input', { id, ...props }))
+const copied = (words, where) => h('div', { className: 'stack line' }, where && h('p', { className: 'soft' }, where), h('pre', {}, words), h('div', {}, h('button', { onclick: () => copy(words), tip: TIPS.copy }, 'Copy')))
+/** The top of a page: what it is, and the way to its steps. */
+const top = (words, id) => h('div', { className: 'row' }, h('h1', { className: 'grow' }, words), h('a', { href: `#howto/${id}`, tip: TIPS.help }, 'How to'))
+const field = (label, id, { tip, ...props }) => h('div', { className: 'field', tip }, h('label', { htmlFor: id }, label), h('input', { id, ...props }))
 
 // --- live ---
 function jar() {
@@ -60,7 +100,7 @@ function jar() {
     s('path', { d: 'M112 62h176c0 38 66 48 66 106v234c0 34-22 54-56 54H102c-34 0-56-20-56-54V168c0-58 66-68 66-106Z', fill: 'url(#glass)' }),
     s('path', { d: 'M46 396h308v6c0 34-22 54-56 54H102c-34 0-56-20-56-54Z', fill: '#1d0f15', opacity: .75 }),
     all.slice(0, spots.length).map((e, i) => { const [x, y] = spots[i], isLit = !['idle', 'quiet', 'none'].includes(e.state), r = isLit ? 27 : 19
-      return s('g', { class: 'e-' + e.state }, isLit && s('circle', { class: 'halo', cx: x, cy: y, r: 44, fill: colours[e.state][1], opacity: .28 }), s('circle', { class: 'core', cx: x, cy: y, r, fill: `url(#c-${e.state})` }), s('text', { x, y: y + r + 19 }, e.name)) }),
+      return s('g', { class: 'e-' + e.state, tip: `${e.name}: ${TIPS[e.state] ?? TIPS.idle}` }, isLit && s('circle', { class: 'halo', cx: x, cy: y, r: 44, fill: colours[e.state][1], opacity: .28 }), s('circle', { class: 'core', cx: x, cy: y, r, fill: `url(#c-${e.state})` }), s('text', { x, y: y + r + 19 }, e.name)) }),
     s('path', { d: 'M74 190c4-38 36-50 52-78', stroke: '#fff', 'stroke-opacity': .34, 'stroke-width': 12, 'stroke-linecap': 'round', fill: 'none' }),
     s('path', { d: 'M72 236v96', stroke: '#fff', 'stroke-opacity': .16, 'stroke-width': 10, 'stroke-linecap': 'round' }),
     s('rect', { x: 98, y: 22, width: 204, height: 44, rx: 10, fill: 'url(#lid)' }), s('rect', { x: 98, y: 50, width: 204, height: 16, rx: 8, fill: '#7f4c39' }))
@@ -70,9 +110,9 @@ function toolOf(pc, t) {
   const key = l => `${pc.id}${t.id}${l}`
   const lines = visible(t.lines, k => opened.has(key(k)))
   return h('div', { className: `tool ${t.state}` },
-    h('div', { className: 'row' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state' }, t.word || 'idle'), h('span', { className: 'soft' }, [t.model, t.source].filter(Boolean).join(' · ')), t.at && h('span', { className: 'soft' }, ago(t.at))),
+    h('div', { className: 'row' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state', tip: TIPS[t.state] ?? TIPS.idle }, t.word || 'idle'), h('span', { className: 'soft', tip: 'Its model, and the program it runs in' }, [t.model, t.source].filter(Boolean).join(' · ')), t.at && h('span', { className: 'soft', tip: 'When it last did something' }, ago(t.at))),
     lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
-      l.key ? h('button', { ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && h('time', {}, l.time)))))
+      l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && h('time', { tip: TIPS.time }, l.time)))))
 }
 /**
  * The internet, Emberjar and each computer, with a cable for each way. In a cable each direction has its own lane, and light runs along it
@@ -99,31 +139,31 @@ function flowPicture(f) {
       s('radialGradient', { id: 'lit', cx: .5, cy: .68, r: .6 }, s('stop', { 'stop-color': '#ffd9a0' }), s('stop', { offset: .45, 'stop-color': '#f2602f' }), s('stop', { offset: 1, 'stop-color': '#3a1c25' }))),
     direct.map((p, k) => cable(around(yOf(pcs.indexOf(p)), k), p.web)),
     cable(bend(x1 + 32, mid, x2 - 28, mid), net), pcs.map((p, i) => cable(bend(x2 + 28, mid, x3 - 42, yOf(i)), p.pc)),
-    s('g', { class: 'node', transform: `translate(${x1} ${mid})` }, s('circle', { r: 32 }), s('path', { d: 'M-32 0H32M0-32C-20-14-20 14 0 32M0-32C20-14 20 14 0 32M-27-17H27M-27 17H27' }), s('text', { y: 53 }, 'Internet')),
+    s('g', { class: 'node', tip: TIPS.internet, transform: `translate(${x1} ${mid})` }, s('circle', { r: 32 }), s('path', { d: 'M-32 0H32M0-32C-20-14-20 14 0 32M0-32C20-14 20 14 0 32M-27-17H27M-27 17H27' }), s('text', { y: 53 }, 'Internet')),
     s('g', { transform: `translate(${(x1 + x2) / 2} ${mid})` }, fast(-16, { down: net.down, up: { on: false } }), fast(27, { up: net.up, down: { on: false } })),
-    s('g', { class: `node jar${f.isIdle ? '' : ' on'}`, transform: `translate(${x2} ${mid})` }, s('path', { class: 'glass', d: 'M-16-26H16C16-16 28-14 28 0V20C28 30 22 35 13 35H-13C-22 35-28 30-28 20V0C-28-14-16-16-16-26Z' }), s('rect', { class: 'lid', x: -20, y: -36, width: 40, height: 11, rx: 4 }),
+    s('g', { class: `node jar${f.isIdle ? '' : ' on'}`, tip: TIPS.emberjar, transform: `translate(${x2} ${mid})` }, s('path', { class: 'glass', d: 'M-16-26H16C16-16 28-14 28 0V20C28 30 22 35 13 35H-13C-22 35-28 30-28 20V0C-28-14-16-16-16-26Z' }), s('rect', { class: 'lid', x: -20, y: -36, width: 40, height: 11, rx: 4 }),
       s('circle', { class: 'ember', cx: -9, cy: 20, r: 7 }), s('circle', { class: 'ember', cx: 9, cy: 18, r: 8 }), s('circle', { class: 'ember', cx: 1, cy: 5, r: 6 }), s('text', { y: 55 }, 'Emberjar')),
-    pcs.map((p, i) => s('g', { class: `node${p.online ? '' : ' off'}`, transform: `translate(${x3} ${yOf(i)})` }, s('rect', { x: -42, y: -30, width: 84, height: 52, rx: 8 }), s('path', { d: 'M-10 22L-13 32H13L10 22M-22 32H22' }), s('path', { class: 'screen', d: 'M-30-16H-6M-30-5H14M-30 6H2' }), s('text', { y: 51 }, short(p.name)), fast(69, p.pc))))
+    pcs.map((p, i) => s('g', { class: `node${p.online ? '' : ' off'}`, tip: p.online ? p.name : `${p.name}. ${TIPS.offline}`, transform: `translate(${x3} ${yOf(i)})` }, s('rect', { x: -42, y: -30, width: 84, height: 52, rx: 8 }), s('path', { d: 'M-10 22L-13 32H13L10 22M-22 32H22' }), s('path', { class: 'screen', d: 'M-30-16H-6M-30-5H14M-30 6H2' }), s('text', { y: 51 }, short(p.name)), fast(69, p.pc))))
 }
 const traffic = () => {
   const f = flows(state.traffic, state.computers), isOpen = opened.has('traffic'), some = f.lines.filter((l, i) => isOpen || i < 4)
   return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, 'Data on its way'), h('span', { className: 'soft' }, f.isIdle ? 'nothing right now' : 'moving now')),
     flowPicture(f),
-    h('div', { className: 'row key' }, h('span', { className: 'down' }, 'To your computers'), h('span', { className: 'up' }, 'To the internet')),
+    h('div', { className: 'row key' }, h('span', { className: 'down', tip: TIPS.down }, 'To your computers'), h('span', { className: 'up', tip: TIPS.up }, 'To the internet')),
     some.length > 0 && h('ul', { className: 'lanes' }, some.map(l => h('li', { className: `${l.way}${l.on ? ' on' : ''}` }, h('i', { ariaHidden: 'true' }, l.way === 'down' ? '↓' : '↑'), h('span', { className: 'grow' }, h('strong', {}, `${l.from} → ${l.to}`), h('span', { className: 'soft' }, ` ${l.what}`)), h('span', { className: 'soft' }, [l.on && speed(l.rate) || l.much, l.on ? 'now' : ago(l.at)].filter(Boolean).join(' · '))))),
-    f.lines.length > 4 && h('div', {}, h('button', { className: 'quiet', ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('traffic')) opened.add('traffic'); draw(true) } }, isOpen ? 'Show less' : `Show all ${f.lines.length}`)),
-    h('details', { className: 'soft', open: opened.has('how'), ontoggle: e => { if (e.currentTarget.open) opened.add('how'); else opened.delete('how') } }, h('summary', {}, 'How this is measured'),
+    f.lines.length > 4 && h('div', {}, h('button', { className: 'quiet', tip: TIPS.lanes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('traffic')) opened.add('traffic'); draw(true) } }, isOpen ? 'Show less' : `Show all ${f.lines.length}`)),
+    h('details', { className: 'soft', open: opened.has('how'), ontoggle: e => { if (e.currentTarget.open) opened.add('how'); else opened.delete('how') } }, h('summary', { tip: TIPS.measured }, 'How this is measured'),
       h('ul', { className: 'plain' },
         h('li', {}, b('Internet and Emberjar: '), 'counted on the connections themselves, as sent, so packed data counts as packed.'),
         h('li', {}, b('Emberjar and your computers: '), 'the size of each question, answer and status report. This page itself is not counted.'),
         h('li', {}, b('Internet and your computers: '), 'from what the AI tools write in their own logs. It tells when they asked and got an answer, and for some web pages how much. How much goes to an AI model is not known. Claude, Codex and Gemini CLI tell it, the others do not.'),
         h('li', {}, 'Totals count since the hub started.'))))
 }
-const live = () => h('div', { className: 'live' }, h('div', { className: 'jar' }, jar()),
-  h('div', { className: 'stack' }, h('h1', {}, headline(state.computers)),
-    state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect' }, 'Add a computer')),
+const live = () => h('div', { className: 'live' }, h('div', { className: 'jar', tip: TIPS.jar }, jar()),
+  h('div', { className: 'stack' }, top(headline(state.computers), 'live'),
+    state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
     state.computers.map(pc => { const tools = shown(pc)
-      return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, pc.name), h('span', { className: 'soft' }, pc.online ? pc.app : pc.seen ? `offline, seen ${ago(pc.seen)}` : 'offline')),
+      return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, pc.name), h('span', { className: 'soft', tip: pc.online ? TIPS.reporter : TIPS.offline }, pc.online ? pc.app : pc.seen ? `offline, seen ${ago(pc.seen)}` : 'offline')),
         pc.online && tools.length === 0 && h('p', { className: 'soft' }, 'No AI tool was found on it yet.'), pc.online && tools.map(t => toolOf(pc, t))) }),
     (state.computers.length > 0 || state.traffic.length > 0) && traffic()))
 
@@ -132,29 +172,29 @@ const EVERY = [[1, 'Refresh daily'], [7, 'Refresh weekly'], [30, 'Refresh monthl
 const add = async (source, more = {}) => { const d = await ask('POST', '/api/docs', { source, ...more }); toast(`Reading ${d.library}`) }
 function presetList() {
   const all = presetsBy(local.presets ?? [], local.find)
-  return h('div', { className: 'presets', id: 'presets' }, all.map(p => h('button', { type: 'button', onclick: act(() => add(`devdocs:${p.slug}`)) }, `${p.name}${p.version ? ` ${p.version}` : ''}`)), all.length === 0 && h('p', { className: 'soft' }, 'None by that name.'))
+  return h('div', { className: 'presets', id: 'presets' }, all.map(p => h('button', { type: 'button', tip: `Adds the docs of ${p.name}${p.version ? ` ${p.version}` : ''} from DevDocs`, onclick: act(() => add(`devdocs:${p.slug}`)) }, `${p.name}${p.version ? ` ${p.version}` : ''}`)), all.length === 0 && h('p', { className: 'soft' }, 'None by that name.'))
 }
 const docs = () => [
-  h('div', { className: 'stack' }, h('h1', {}, 'Docs for all your AI tools'),
-    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(); if (!q) return; local.hits = { q, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent($('#in').value)}`) }; draw(true) }) },
-      h('input', { id: 'q', className: 'grow', type: 'search', placeholder: 'Search the docs', ariaLabel: 'Search the docs' }),
-      h('select', { id: 'in', ariaLabel: 'Library' }, h('option', { value: '' }, 'All libraries'), [...new Set(state.docs.map(d => d.library))].map(l => h('option', { value: l }, l))), h('button', { className: 'main' }, 'Search')),
+  h('div', { className: 'stack' }, top('Docs for all your AI tools', 'add-docs'),
+    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(); if (!q) return; local.hits = { q, in: $('#in').value, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent($('#in').value)}`) }; draw(true) }) },
+      h('input', { id: 'q', className: 'grow', type: 'search', placeholder: 'Search the docs', ariaLabel: 'Search the docs', tip: TIPS.query }),
+      h('select', { id: 'in', ariaLabel: 'Library', tip: TIPS.library }, h('option', { value: '' }, 'All libraries'), [...new Set(state.docs.map(d => d.library))].map(l => h('option', { value: l, selected: l === local.hits?.in }, l))), h('button', { className: 'main', tip: TIPS.search }, 'Search')),
     state.engine !== 'ready' && h('p', { className: 'soft', role: 'status' }, 'The docs engine is starting. This takes a few seconds.')),
-  local.hits && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Results for ${local.hits.q}`), h('button', { className: 'quiet', onclick: () => { local.hits = null; draw(true) } }, 'Clear')),
+  local.hits && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Results for ${local.hits.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.hits = null; draw(true) } }, 'Clear')),
     local.hits.all.length === 0 && h('p', {}, 'Nothing was found. Try other words.'),
-    local.hits.all.map(r => h('article', { className: 'hit' }, h('h3', {}, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/')), h('pre', {}, r.text)))),
+    local.hits.all.map(r => h('article', { className: 'hit' }, h('h3', {}, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page this passage is from' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/')), h('pre', {}, r.text)))),
   h('div', { className: 'cols' },
     h('section', { className: 'stack' }, h('h2', {}, 'Library'), state.docs.length === 0 && h('p', { className: 'soft' }, 'Nothing here yet. Add docs, or let an AI tool add what it needs.'),
       h('ul', { className: 'list' }, state.docs.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${d.library}${d.version ? ` ${d.version}` : ''}`),
         h('span', { className: d.state === 'failed' ? 'bad' : 'soft' }, d.state === 'reading' ? 'Being read...' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}, from ${{ devdocs: 'DevDocs', github: 'GitHub', npm: 'npm', pypi: 'PyPI', upload: 'a file' }[d.kind] ?? 'the web'}`)),
-        h('select', { ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, EVERY.map(([n, w]) => h('option', { value: n, selected: n === d.every }, w))),
-        h('button', { disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
-        h('button', { className: 'quiet', onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'))))),
+        h('select', { tip: TIPS.every, ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, EVERY.map(([n, w]) => h('option', { value: n, selected: n === d.every }, w))),
+        h('button', { tip: TIPS.refresh, disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
+        h('button', { className: 'quiet', tip: TIPS.removeDocs, onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'))))),
     h('section', { className: 'stack' }, h('h2', {}, 'Add docs'),
       h('form', { className: 'stack', onsubmit: act(async e => { await add($('#source').value.trim(), { version: $('#version').value.trim() }); e.target.reset() }) },
-        field('Name or address', 'source', { required: true, placeholder: 'react, owner/repo, npm:zod, pypi:httpx, https://...' }), field('Version, if you need a certain one', 'version', { placeholder: 'Newest' }), h('div', {}, h('button', { className: 'main' }, 'Add'))),
-      h('div', { className: 'field' }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) })),
-      h('div', { className: 'field' }, h('label', { htmlFor: 'find' }, 'Or a ready-made set from DevDocs'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
+        field('Name or address', 'source', { tip: TIPS.source, required: true, placeholder: 'react, owner/repo, npm:zod, pypi:httpx, https://...' }), field('Version, if you need a certain one', 'version', { tip: TIPS.version, placeholder: 'Newest' }), h('div', {}, h('button', { className: 'main', tip: TIPS.add }, 'Add'))),
+      h('div', { className: 'field', tip: TIPS.file }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) })),
+      h('div', { className: 'field', tip: TIPS.preset }, h('label', { htmlFor: 'find' }, 'Or a ready-made set from DevDocs'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
 
 // --- connect ---
 const TRAY = 'https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray'
@@ -169,24 +209,38 @@ const which = () => h('section', { className: 'stack' }, h('h2', {}, 'Which of t
     h('li', {}, b('You only want better answers: '), 'connect the AI tool.'),
     h('li', {}, b('You use Claude Code, Codex or Gemini CLI: '), 'set up all three. Docs come along with the prompt, and the AI can search for more.'),
     h('li', {}, b('You use Cursor, Copilot or another tool: '), 'set up the first two.')))
+const oneTouch = () => h('section', { className: 'stack' }, h('h2', {}, 'Set up everything'),
+  h('p', {}, 'One press connects every AI tool on a computer with this hub: the program there finds them and gives each its own key. All else in their settings stays, and a copy of each file is kept.'),
+  state.computers.length === 0 ? h('p', {}, b('No computer is here yet. '), 'Add one below. The line there does all of this in one go.')
+    : h('ul', { className: 'list setups' }, state.computers.map(c => { const skipped = local.skipped[c.id] ??= new Set(), v = setupOf(c, skipped)
+      const press = off => act(async () => { await ask('POST', '/api/setup', { id: c.id, ...wantedOf(v.items, off) }) })
+      return h('li', {}, h('div', { className: 'stack' }, h('h3', {}, c.name), v.why ? h('p', { className: 'soft' }, v.why) : [
+        h('div', { className: 'ticks' }, v.items.map(t => h('label', { className: 'check', tip: t.id === 'docs' ? TIPS.noAsking : TIPS.tick }, h('input', { type: 'checkbox', checked: t.isTicked, onchange: () => { if (!skipped.delete(t.id)) skipped.add(t.id); draw(true) } }), h('span', {}, t.name, h('span', { className: t.on ? 'soft on' : 'soft' }, t.id === 'docs' ? t.on ? ' on' : ' off' : t.on ? ' connected' : ' not connected'))))),
+        c.setup.done.some(d => !d.ok) && h('ul', { className: 'plain' }, c.setup.done.filter(d => !d.ok).map(d => h('li', {}, b(`${d.name}: `), d.word))),
+        c.setup.done.length > 0 && c.setup.done.every(d => d.ok) && h('p', { className: 'soft' }, 'Done. Start a new chat in these tools. In Codex, type /hooks once to allow docs without asking.'),
+        h('div', { className: 'pick' }, h('button', { tip: TIPS.setUp, className: v.isAll ? '' : 'main', disabled: c.isAsked || !v.items.some(t => t.isTicked), onclick: press(false) }, v.button),
+          v.items.some(t => t.on && t.isTicked) && h('button', { className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: e => confirm(`Take this hub out of the ticked tools on ${c.name}?`) && press(true)(e) }, 'Disconnect'))])) })),
+  h('p', { className: 'soft' }, 'Android Studio has to be connected by hand, under “Connect an AI tool”.'))
 const addComputer = () => { const way = WAYS[local.way]; return h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'),
   h('p', {}, 'Puts a small program on that computer. It reads what the AI tools there are doing and tells this hub, so that you see it on the Live page. A computer needs only one of these programs:'),
-  h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w.name))),
+  h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { tip: w.what, ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w.name))),
   h('p', {}, b('What it is: '), way.what), h('p', {}, b('Choose it when '), way.when),
+  h('label', { className: 'check', tip: TIPS.all }, h('input', { type: 'checkbox', checked: local.all, onchange: () => { local.all = !local.all; local.code = null; draw(true) } }), h('span', {}, 'Also connect every AI tool found there, and switch on docs without asking')),
   steps('Press the button below. The line it makes is for one computer.', `On that computer, open ${way.where}, paste the line and press Enter.`, 'After a few seconds the computer shows on the Live page.'),
   local.code && local.code.until > Date.now() ? [copied(local.code.lines[local.way]), h('p', { className: 'soft' }, `Works once, for ${until(local.code.until)}. In the tray app's settings you can type the address ${local.code.at} and the code ${local.code.code} instead.`)] : null,
-  h('div', {}, h('button', { className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', {}); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line')),
-  state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))) }
+  h('div', {}, h('button', { tip: TIPS.makeLine, className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', { all: local.all }); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line')),
+  state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))) }
 const connectTool = () => { const tool = TOOLS[local.tool]; return h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'),
-  h('p', {}, 'Gives an AI tool the address of this hub and a key, by MCP, the common way to give AI tools more abilities. It can then search your docs, have missing ones added and ask what your other tools are doing. Do this in each AI tool you use, on each computer. It then works in all your projects there.'),
-  h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
+  h('p', {}, 'Gives an AI tool the address of this hub and a key, by MCP, the common way to give AI tools more abilities. It can then search your docs, have missing ones added and ask what your other tools are doing. It then works in all your projects on that computer. “Set up everything” does this for you; here you do it by hand, for one tool, or where this hub’s program does not run.'),
+  h('div', { className: 'pick' }, Object.entries(TOOLS).map(([k, t]) => h('button', { tip: t.about, ariaPressed: String(local.tool === k), onclick: () => { local.tool = k; draw(true) } }, t.name))),
   h('p', { className: 'soft' }, reach(local.tool)),
   steps('Press “Make a key”. The text below then holds it.', `Copy the text. ${tool.about}`, `Start a new chat in ${tool.name} and ask: “Search the docs for how React handles form actions.” The search then shows on the Activity page.`),
-  local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key')),
+  local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', tip: TIPS.makeKey, onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: 'AI tools' }); draw(true) }) }, 'Make a key')),
   copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
   h('p', { className: 'soft' }, 'To take a key back, remove it under Settings.')) }
 const withoutAsking = () => h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
   h('p', {}, 'A connected AI tool decides for itself when to search, and sometimes it doesn’t. With this on, the computer asks this hub each time you send a prompt. If the prompt names a library, the passages that fit go along with it. If your project uses one that is not here yet, its docs are read in for later prompts.'),
+  h('p', {}, b('The easy way: '), 'tick “Docs without asking” under “Set up everything”.'),
   h('p', {}, b('With the tray app: '), 'nothing to do. From version 0.9.0 on it switches this on once it is connected. “Look up docs for each prompt” in its settings switches it off.'),
   h('p', {}, b('Windows, no tray: '), 'run this in PowerShell on that computer.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
   h('p', {}, b('Linux: '), 'run this in a terminal on that computer.'), copied('~/.local/bin/emberjar-node docs on'),
@@ -198,51 +252,88 @@ const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'More a
     h('li', {}, b('Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code. You get the code when you press “Make the install line” above.'),
     h('li', {}, b('Instead of “Windows, no tray”: '), 'run the tray app’s line on that computer. It takes the place of the background program.'),
     h('li', {}, b('If this hub’s address changes: '), 'the tray app and the background program find it again by themselves, on the same network. AI tools can’t, so give this hub a fixed address.')),
-  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer' }, 'All it can do')))
-const connect = () => [h('h1', {}, 'Connect computers and AI tools'), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
+  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer', tip: TIPS.trayLink }, 'All it can do')))
+const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTouch(), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
 
 // --- activity ---
-const activity = () => [h('h1', {}, 'What your AI tools looked up'), state.log.length === 0 ? h('div', { className: 'empty' }, h('p', {}, 'Nothing since the hub started. Searches and pages your tools ask for show here.'), h('a', { href: '#connect' }, 'Connect an AI tool'))
-  : h('ul', { className: 'list' }, state.log.map(l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft' }, `${l.who}, ${ago(l.at)}, ${l.ms} ms`))))]
+const activity = () => [top('What your AI tools looked up', 'activity'), state.log.length === 0 ? h('div', { className: 'empty' }, h('p', {}, 'Nothing since the hub started. Searches and pages your tools ask for show here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
+  : h('ul', { className: 'list' }, state.log.map(l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}, ${l.ms} ms`))))]
 
 // --- settings ---
 const save = values => act(async () => { state = await ask('PUT', '/api/settings', values()); toast('Saved'); draw(true) })
-const check = (label, id, on) => h('label', { className: 'check' }, h('input', { type: 'checkbox', id, checked: on }), label)
+const check = (label, id, on) => h('label', { className: 'check', tip: TIPS[id] }, h('input', { type: 'checkbox', id, checked: on }), label)
 function settings() {
-  const c = state.settings, secret = (id, isSet) => ({ id, type: 'password', autocomplete: 'off', placeholder: isSet ? 'Set. Type to replace it' : 'None' })
+  const c = state.settings, secret = (id, isSet) => ({ id, tip: TIPS[id], type: 'password', autocomplete: 'off', placeholder: isSet ? 'Set. Type to replace it' : 'None' })
   const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
-  return [h('h1', {}, 'Settings'), h('div', { className: 'cols' },
+  return [top('Settings', 'update'), h('div', { className: 'cols' },
     h('section', { className: 'stack' }, h('h2', {}, 'Updates'), h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
-      h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('div', {}, h('button', { disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
-    h('form', { className: 'stack', onsubmit: save(() => ({ publicUrl: $('#publicUrl').value.trim() })) }, h('h2', {}, 'Address'), field('Address of this hub, for install lines and AI tools', 'publicUrl', { value: c.publicUrl, placeholder: location.origin }), h('div', {}, h('button', {}, 'Save'))),
+      h('label', { className: 'check', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('div', {}, h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
+    h('form', { className: 'stack', onsubmit: save(() => ({ publicUrl: $('#publicUrl').value.trim() })) }, h('h2', {}, 'Address'), field('Address of this hub, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') })) }, h('h2', {}, 'Search by meaning'), h('p', { className: 'soft' }, 'Finds passages that use other words than you do. Needs Ollama or another server that speaks the OpenAI way. Docs you already have are read again for it, one after the other.'),
-      field('Address', 'embedUrl', { value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', {}, 'Save'))),
+      field('Address', 'embedUrl', { tip: TIPS.embedUrl, value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { tip: TIPS.embedModel, value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, autoAdd: $('#autoAdd').checked, ...typed('githubToken') })) }, h('h2', {}, 'What may be read'), h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them here.'),
-      field('Hosts to allow', 'allowedHosts', { value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken)), h('div', {}, h('button', {}, 'Save'))),
-    h('section', { className: 'stack' }, h('h2', {}, 'Keys'), h('ul', { className: 'list' }, state.keys.map(k => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, k.name), h('span', { className: 'soft' }, `${k.role === 'admin' ? 'For signing in' : 'For AI tools'}, ${k.seen ? `used ${ago(k.seen)}` : 'not used since the hub started'}`)), h('button', { className: 'quiet', onclick: act(async () => { if (confirm(`Take away the key ${k.name}? What uses it stops working.`)) await ask('DELETE', `/api/keys/${k.id}`) }) }, 'Remove')))),
-      h('div', {}, h('button', { onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))))]
+      field('Hosts to allow', 'allowedHosts', { tip: TIPS.allowedHosts, value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
+    h('section', { className: 'stack' }, h('h2', {}, 'Keys'), h('ul', { className: 'list' }, state.keys.map(k => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, k.name), h('span', { className: 'soft' }, `${k.role === 'admin' ? 'For signing in' : 'For AI tools'}, ${k.seen ? `used ${ago(k.seen)}` : 'not used since the hub started'}`)), h('button', { className: 'quiet', tip: TIPS.removeKey, onclick: act(async () => { if (confirm(`Take away the key ${k.name}? What uses it stops working.`)) await ask('DELETE', `/api/keys/${k.id}`) }) }, 'Remove')))),
+      h('div', {}, h('button', { tip: TIPS.signOut, onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))))]
 }
 
+// --- how-to ---
+const goTo = link => link.startsWith('#howto/') ? TIPS.steps : TIPS[link.slice(1)]
+const rich = words => pieces(words).map(p => p.code ? h('code', {}, p.code) : p.label ? b(p.label) : !p.link ? p.text
+  : p.link[0] === '#' ? h('a', { href: p.link, tip: goTo(p.link) }, p.text) : h('a', { href: p.link, target: '_blank', rel: 'noreferrer', tip: `Opens ${new URL(p.link).host} in a new tab` }, p.text))
+const said = x => typeof x === 'string' ? rich(x) : copied(x.code, x.where)
+/** Steps in order. A line to copy belongs to the step before it. */
+const inOrder = all => { const items = []; for (const x of all) if (typeof x === 'string' || items.length === 0) items.push([said(x)]); else items.at(-1).push(said(x)); return h('ol', { className: 'steps' }, items.map(i => h('li', {}, i))) }
+const table = ([heads, ...rows]) => h('table', { className: 'means' }, h('thead', {}, h('tr', {}, heads.map(t => h('th', { scope: 'col' }, t)))), h('tbody', {}, rows.map(([first, ...rest]) => h('tr', {}, h('th', { scope: 'row' }, rich(first)), rest.map(c => h('td', {}, rich(c)))))))
+const slug = title => title.toLowerCase().replace(/[^a-z]+/g, '-')
+const howto = () => { const groups = findTasks(HOWTO, local.task), isOne = local.task.trim() !== '' && groups.flatMap(g => g.items).length === 1
+  return [h('div', { className: 'stack' }, h('h1', {}, 'How to'), h('p', {}, 'Every task on this server and in the tray app, step by step. Press a task to open its steps.'),
+    field('Find a task', 'task', { tip: TIPS.find, type: 'search', placeholder: 'private repository, island, https...', value: local.task, oninput: e => { local.task = e.target.value; draw(true) } })),
+  h('div', { className: 'guide' }, h('ul', { className: 'toc' }, groups.map(g => h('li', {}, h('a', { href: `#howto/${slug(g.title)}`, tip: `Goes to ${g.items.length} ${g.items.length === 1 ? 'task' : 'tasks'}` }, g.title)))),
+    h('div', { className: 'tasks' }, groups.length === 0 && h('p', {}, 'No task has all these words. Try fewer.'), groups.map(g => h('section', { id: `t-${slug(g.title)}` }, h('h2', {}, g.title), g.items.map(i => h('details', { id: `t-${i.id}`, open: isOne || opened.has(`task ${i.id}`), ontoggle: e => { if (e.currentTarget.open) opened.add(`task ${i.id}`); else opened.delete(`task ${i.id}`) } },
+      h('summary', { tip: TIPS.task }, i.title), h('div', { className: 'stack' }, i.about && h('p', {}, rich(i.about)), inOrder(i.steps), i.table && table(i.table), i.more && h('div', { className: 'more' }, i.more.map(x => typeof x === 'string' ? h('p', {}, rich(x)) : said(x))))))))))] }
+/** `#howto/add-docs` opens that task and goes there. */
+function goal() { const id = location.hash.split('/')[1], node = id && document.getElementById(`t-${id}`); if (!node) return; if (node instanceof HTMLDetailsElement) { node.open = true; opened.add(`task ${id}`) } node.scrollIntoView(); (node.querySelector('summary') ?? node).focus({ preventScroll: true }) }
+
+// --- about ---
+const isDark = matchMedia('(prefers-color-scheme: dark)')
+const picture = p => h('a', { className: 'shot', href: `/shots/${p.shot}${isDark.matches && !p.isTray ? '-dark' : ''}.webp`, target: '_blank', tip: TIPS.shot }, h('picture', {}, !p.isTray && h('source', { srcset: `/shots/${p.shot}-dark.webp`, media: '(prefers-color-scheme: dark)' }), h('img', { src: `/shots/${p.shot}.webp`, alt: p.alt, width: p.size[0], height: p.size[1] })))
+const points = all => h('ul', { className: 'points' }, all.map(x => h('li', {}, rich(x))))
+const about = () => [h('div', { className: 'stack' }, h('h1', {}, 'About Emberjar'), h('p', { className: 'lead' }, ABOUT.lead), h('p', { className: 'soft' }, `This server runs version ${state.version}. The pictures show made-up work.`)),
+  ...ABOUT.parts.map(p => h('section', { className: `feature${p.isTray ? ' tall' : ''}` }, picture(p), h('div', { className: 'stack' }, h('h2', {}, p.title), points(p.points), h('p', { className: 'row' }, h('a', { href: `#howto/${p.how}`, tip: TIPS.steps }, 'How to do it'), p.isTray ? h('a', { href: p.page, target: '_blank', rel: 'noreferrer', tip: TIPS.trayLink }, 'See it on GitHub') : h('a', { href: p.page, tip: TIPS.showMe }, 'Open the page'))))),
+  h('div', { className: 'cols' }, h('section', { className: 'stack' }, h('h2', {}, ABOUT.tools.title), table([['Function', 'What it is for'], ...ABOUT.tools.rows.map(([name, words]) => [`\`${name}\``, words])])),
+    [ABOUT.privacy, ABOUT.limits].map(x => h('section', { className: 'stack' }, h('h2', {}, x.title), points(x.points))),
+    h('section', { className: 'stack' }, h('h2', {}, 'Links'), h('ul', { className: 'plain' }, ABOUT.links.map(([words, link]) => h('li', {}, rich(`[${words}](${link})`)))), h('p', { className: 'soft' }, 'Free and open source, under the MIT licence.')))]
+
 // --- all of it ---
-const PAGES = { live, docs, connect, activity, settings }
+const PAGES = { live, docs, connect, activity, settings, howto, about }
+const pageOf = hash => { const at = hash.slice(1).split('/')[0]; return Object.hasOwn(PAGES, at) ? at : 'live' }
+let drawn = '', isPressed = false
+// A button that is being pressed must not be replaced under the finger.
+addEventListener('pointerdown', () => { isPressed = true })
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { isPressed = false; if (state) draw() }))
 /** Drawn anew when something changed. What is typed, and where the cursor stands, stays; an open list or a chosen file is waited for. */
 function draw(isAsked = false) {
-  const main = $('#main'), at = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'live', isOther = at !== page
+  const main = $('#main'), at = pageOf(location.hash), isOther = at !== page
   const waiting = state.computers.filter(c => c.online).flatMap(c => c.tools).filter(t => t.state === 'waiting').length
   document.title = `${waiting ? `(${waiting}) ` : ''}Emberjar`
   if (!isAsked && !isOther && (main.contains(document.activeElement) && document.activeElement.matches('select') || [...main.querySelectorAll('input[type=file]')].some(i => i.files.length))) return
   const now = JSON.stringify([at, state, Math.floor(Date.now() / 60_000)])
-  if (!isAsked && now === before) return
+  if (!isAsked && (now === before || isPressed && !isOther)) return
   before = now; page = at
+  const next = [PAGES[at]()].flat().filter(Boolean), looks = next.map(n => n.outerHTML).join('') + [...state.computers, ...state.docs, ...state.keys].map(x => x.id)
+  if (!isAsked && !isOther && looks === drawn) return
+  drawn = looks
   const kept = isOther ? [] : [...main.querySelectorAll('input[id]:not([type=checkbox]):not([type=file])')].filter(i => i.type === 'search' || !isAsked && i.value !== i.defaultValue).map(i => [i.id, i.value])
   const typing = !isOther && main.contains(document.activeElement) && document.activeElement.matches('input[id]') ? document.activeElement : null, spot = typing?.selectionStart, spotEnd = typing?.selectionEnd
   const focus = document.activeElement?.textContent, had = main.contains(document.activeElement)
-  main.replaceChildren(...[PAGES[at]()].flat().filter(Boolean))
+  main.replaceChildren(...next)
   for (const [id, v] of kept) if ($('#' + id)) $('#' + id).value = v
   if (typing && $('#' + typing.id)) { const i = $('#' + typing.id); i.focus({ preventScroll: true }); if (spot != null) i.setSelectionRange(spot, spotEnd) }
   if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
-  if (isOther) { scrollTo(0, 0); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }
+  keepTip()
+  if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }
 }
 let events = null
 function signIn() { events?.close(); events = null; state = null; $('#hub').hidden = true; $('#login').hidden = false; $('#key').focus() }
@@ -254,7 +345,9 @@ async function open() {
   events.onmessage = e => { state = JSON.parse(e.data); $('#lost').hidden = true; draw() }
   events.onerror = () => { $('#lost').hidden = false; if (events?.readyState === EventSource.CLOSED) setTimeout(() => { if (state) open().catch(() => {}) }, 4000) }
 }
-addEventListener('hashchange', () => { if (state) { local.key = null; draw(true); $('#main').focus({ preventScroll: true }) } })
+for (const a of document.querySelectorAll('nav a')) told(a, TIPS[a.hash.slice(1)])
+told($('.name'), TIPS.home); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
+addEventListener('hashchange', () => { if (state) { const isSame = pageOf(location.hash) === page; if (!isSame) local.key = null; if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary')) $('#main').focus({ preventScroll: true }) } })
 $('#login').addEventListener('submit', async e => {
   e.preventDefault()
   const word = $('#login .word')

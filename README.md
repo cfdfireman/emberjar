@@ -8,6 +8,10 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 
 No account, no cloud, no telemetry.
 
+The server explains itself: **About** shows what it does, with pictures, **How-to** has the steps for every task, and a tooltip says what each control does.
+
+![The Live page: a jar with an ember for each AI tool, and two computers with their tools, steps and agents](hub/public/shots/live.webp)
+
 ## What you get from it
 
 - **Fewer made-up answers.** Your agents can look up how a library works now, instead of going by what they remember.
@@ -18,7 +22,7 @@ No account, no cloud, no telemetry.
 - **Fewer tokens.** Agents get the passages that fit, only as long as they ask for, and none they have seen before.
 - **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI.
 - **No watching of windows.** One page, also on your phone, says which agent works, which is done and which waits for you.
-- **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much.
+- **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much. The hub counts what really goes over its own connections. What an AI tool sends to its model shows only as a direction, because no tool tells how much it is.
 - **Agents know of each other.** One can ask what the others are doing, on all computers.
 - **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
 - **It looks after itself:** docs are read again every week, and the hub and its programs update themselves, checked first.
@@ -50,11 +54,18 @@ At the end it tells the address and your sign-in key.
 | Windows, without it | `emberjar-node`, in the background, with nothing to see |
 | Linux | `emberjar-node` as a service of your user |
 
+**One line for everything:** unless you untick it, that line also connects every AI tool found on the computer and switches on docs without
+asking. For a computer that is here already, press **Connect everything** under **Set up everything**, or tick only the tools you want. The
+program on the computer (tray app 0.11.0 or later, or `emberjar-node` 0.1.7 or later) finds the tools and writes one entry, `emberjar`, into
+each one's own settings, with a key of its own. All else in there stays, and the file as it was is kept beside it, with `.before-emberjar` at
+its end. A file with comments or in an unknown form is left alone, and the page says so. **Disconnect** takes the entries out again. The tray
+app has a button for it too, and a switch that forbids the page to do this; without the tray it is `emberjar-node tools on` and `tools off`.
+
 The tray app can also find the hub itself: **Settings**, then **Find it on my network**. If your router gives the hub another address,
 the tray app and `emberjar-node` find it again by themselves, on the same network. The hub has to prove that it is the one they were
 paired with, before they send anything there. AI tools can't follow it, so a fixed address for the container is still a good idea.
 
-**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Antigravity, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
+**An AI tool by hand:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Antigravity, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
 
 ## The docs
 
@@ -95,7 +106,7 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Never what was said, no code, no commands, no paths. It goes to your hub and nowhere else.
 
-Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. How much it reads from websites and repositories is not known, and neither is what an agent fetches with a command or its talk with its own model.
+Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
 
@@ -130,6 +141,7 @@ All that is kept is in `/var/lib/emberjar`.
 ```
 node build.mjs --test       all tests, with coverage
 node build.mjs              all files of a release, into out/
+node tools/shots.mjs        the pictures of the About page, anew, and a look for missing tooltips
 ```
 
 Needs Node.js 22.14 and the .NET 11 SDK. A tag `v1.2.3` on GitHub builds and tests all of it and publishes the release.

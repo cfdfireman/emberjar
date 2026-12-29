@@ -17,6 +17,11 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public int Pending { get; init; }
     /// <summary>A guess at when all of them may be done, as a time of day, or empty where there is nothing to go by.</summary>
     public string Due { get; init; } = "";
+    /// <summary>The same as a time that is left. Without steps it is guessed from how long earlier turns took, and is rough.</summary>
+    public string Left { get; init; } = "";
+    public bool IsRough { get; init; }
+    /// <summary>When this turn began, where its log tells.</summary>
+    public DateTimeOffset? Began { get; init; }
     /// <summary>Commands that go on in the background, also while it rests.</summary>
     public int Background { get; init; }
     /// <summary>The name of the session, or else of its folder.</summary>
@@ -29,6 +34,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public string Bar { get; init; } = "";
     public Tokens? Tokens { get; init; }
     public WebUse? Web { get; init; }
+    /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
+    public WebUse? Ai { get; init; }
     /// <summary>What agents suggested on the way: where it comes from, and the words. It stays on this computer.</summary>
     public IReadOnlyList<(string From, string Text)> Tips { get; init; } = [];
     /// <summary>The road map of its project. It stays to be seen while the session rests.</summary>
@@ -43,10 +50,14 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public IReadOnlyList<Sub> Subs { get; init; } = [];
     public IReadOnlyList<Sub> All { get; init; } = [];
     public bool IsThere { get; init; } = true;
+    /// <summary>How long the one session at work may still need, or empty.</summary>
+    public string Left { get; init; } = "";
     /// <summary>Which tool it is, for its figure.</summary>
     public string Tool { get; init; } = "";
     /// <summary>What it fetched from the internet by itself.</summary>
     public WebUse? Web { get; init; }
+    /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
+    public WebUse? Ai { get; init; }
     /// <summary>Not a tool, but the row that shows which way data flows.</summary>
     public Flow? Flow { get; init; }
 }
@@ -100,9 +111,11 @@ public static class Cards
                 .ThenBy(x => x.told.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.told.Id, StringComparer.Ordinal))
                 subs.AddRange(Block(name, x.told, x.state, listed.Count > 1));
         if (subs.Count == 0 && now - shown.LastAt < Kept && (shown.Way.Count > 0 || shown.Tips.Count > 0)) subs = Block(name, shown with { Subs = [] }, state, false);
-        // Where a session has no head of its own, its tokens stand with the tool.
+        // Where a session has no head of its own, the time left and its tokens stand with the tool.
+        var left = active.Count == 1 && state == State.Working ? shown.Left : "";
+        if (left != "" && !subs.Any(s => s.Mark == Mark.Head)) word += $" · {left}";
         if (shown.Tokens is { } used && active.Count <= 1 && !subs.Any(s => s.Mark == Mark.Head)) source = source == "" ? used.Text : $"{source} · {used.Text}";
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { All = subs, Subs = Fold(subs, new HashSet<string>()) };
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, All = subs, Subs = Fold(subs, new HashSet<string>()) };
     }
 
     static string WordOf(State state) => state switch
@@ -155,7 +168,7 @@ public static class Cards
         if (line != "") yield return line;
     }
 
-    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : "" }.Where(x => x != ""));
+    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : told.Left == "" ? "" : told.Left + (told.IsRough ? ", rough guess" : "") }.Where(x => x != ""));
 
     /// <summary>Without the lines behind one that is closed.</summary>
     public static List<Sub> Fold(IReadOnlyList<Sub> all, IReadOnlySet<string> opened) =>

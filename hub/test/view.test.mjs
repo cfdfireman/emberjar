@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, shown, snippet, speed, TOOLS, until, visible, WAYS } from '../public/view.js'
+import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, setupOf, shown, snippet, speed, TOOLS, until, visible, wantedOf, WAYS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -60,4 +60,14 @@ test('the Connect page says for each part and each tool what it is for', () => {
   assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).includes('Live page')), ['antigravity', 'studio'])
   const last = PARTS.rows.find(r => r[0] === 'Works with')
   assert.equal(last[3], 'Claude Code, Codex and Gemini CLI'); assert.match(last[2], /Antigravity and Android Studio/)
+})
+
+test('one-touch setup: what the page offers for a computer, and why it can not', () => {
+  const setup = { may: true, docs: false, did: '', done: [], tools: [{ id: 'claude', name: 'Claude Code', on: true }, { id: 'codex', name: 'Codex', on: false }] }, c = { online: true, isAsked: false, setup }
+  for (const [no, why] of [[{ ...c, online: false }, /Offline/], [{ ...c, setup: null }, /older/], [{ ...c, setup: { ...setup, may: false } }, /settings/], [{ ...c, setup: { ...setup, docs: null, tools: [] } }, /No AI tool/]]) { assert.match(setupOf(no).why, why); assert.equal(setupOf(no).items.length, 0) }
+  const all = setupOf(c); assert.equal(all.button, 'Connect everything'); assert.equal(all.isAll, false)
+  assert.deepEqual(wantedOf(all.items), { tools: ['claude', 'codex'], docs: true, off: false })
+  const some = setupOf(c, new Set(['claude', 'docs'])); assert.equal(some.button, 'Connect 1 of 3'); assert.deepEqual(wantedOf(some.items, true), { tools: ['codex'], docs: false, off: true })
+  assert.equal(setupOf({ ...c, isAsked: true }).button, 'Setting up…')
+  assert.equal(setupOf({ ...c, setup: { ...setup, docs: null, tools: [setup.tools[0]] } }).isAll, true)
 })

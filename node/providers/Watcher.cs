@@ -5,6 +5,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
 {
     static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
     readonly SemaphoreSlim _wake = new(0);
+    readonly Dictionary<string, Turns> _turns = [];
     volatile Demo? _demo;
     Demo? _playing;
 
@@ -15,8 +16,10 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
     {
         if (Sample(now) is { } sample) return sample;
         var (offTools, offApps) = (settings.OffTools, settings.OffApps);
-        return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now) with { Tool = p.Id }).ToArray();
+        return providers.Where(p => !offTools.Contains(p.Id)).Select(p => One(p, offApps, now, TurnsOf(p.Id)) with { Tool = p.Id }).ToArray();
     }
+
+    Turns TurnsOf(string tool) => _turns.TryGetValue(tool, out var known) ? known : _turns[tool] = new();
 
     Card[]? Sample(DateTimeOffset now)
     {
@@ -53,7 +56,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
         finally { _playing?.Dispose(); }
     }
 
-    static Card One(Provider p, IReadOnlyCollection<string> offApps, DateTimeOffset now)
+    static Card One(Provider p, IReadOnlyCollection<string> offApps, DateTimeOffset now, Turns? turns = null)
     {
         try
         {
@@ -61,7 +64,7 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
             // One whose program is not known always shows.
             var shown = found.Sessions.Where(s => s.App == "" || !offApps.Contains(s.App)).ToList();
             if (shown.Count == 0 && found.Sessions.Count > 0) return new(p.Name, State.None, "", "Only in apps that are switched off", "", null);
-            return (found with { Sessions = shown }).Card(p.Name, now) with { IsThere = found.IsThere };
+            return (found with { Sessions = turns?.Guess(shown, found.Past, now) ?? shown }).Card(p.Name, now) with { IsThere = found.IsThere };
         }
         // One tool's trouble must not hide the others.
         catch (Exception e) { return new(p.Name, State.None, "", $"Can't be read ({e.GetType().Name})", "", null); }

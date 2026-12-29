@@ -253,16 +253,26 @@ public static class HookFile
         throw new IOException($"{path} has an unknown form, so nothing was changed.");
     }
 
+    public static readonly JsonSerializerOptions Nice = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     public static void Write(string path, Content file)
     {
         if (file.Hooks.Parent is null && file.Hooks.Count > 0) file.Root["hooks"] = file.Hooks;
         else if (file.Hooks.Count == 0) file.Root.Remove("hooks");
+        Save(path, file.Before, file.Root.ToJsonString(Nice), ".before-live-status");
+    }
+
+    /// <summary>Puts the text in place at one stroke, and keeps a copy of the file as it was before the first change.</summary>
+    public static void Save(string path, string? before, string text, string copy)
+    {
         // Copied as a file, so that who may read it stays the same: there may be keys in it.
-        if (file.Before is not null && !File.Exists(path + ".before-live-status")) File.Copy(path, path + ".before-live-status");
+        if (before is not null && !File.Exists(path + copy)) File.Copy(path, path + copy);
         // One that is a link to a file elsewhere stays a link.
-        var to = file.Before is null ? path : File.ResolveLinkTarget(path, true)?.FullName ?? path;
-        File.WriteAllText(to + ".new", file.Root.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-        if (!OperatingSystem.IsWindows() && file.Before is not null) File.SetUnixFileMode(to + ".new", File.GetUnixFileMode(to));
+        var to = before is null ? path : File.ResolveLinkTarget(path, true)?.FullName ?? path;
+        File.WriteAllText(to + ".new", "");
+        // Before anything is in it: there may be keys.
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(to + ".new", before is null ? UnixFileMode.UserRead | UnixFileMode.UserWrite : File.GetUnixFileMode(to));
+        File.WriteAllText(to + ".new", text);
         File.Move(to + ".new", to, overwrite: true);
     }
 }

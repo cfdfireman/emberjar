@@ -1,0 +1,92 @@
+// Takes the pictures of the About page, of a hub with made-up work, and looks whether every control of the page has its tooltip.
+//   node tools/shots.mjs [folder with the tray app's own test pictures]
+// SHOTS_DATA names a folder to keep: the docs in it are not read again the next time.
+// Needs Microsoft Edge or, named by SHOTS_BROWSER, another browser that Playwright knows. It fills a hub of its own in a temporary folder.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Keys } from '../hub/lib/keys.mjs'
+
+const hub = fileURLToPath(new URL('../hub/', import.meta.url)), to = join(hub, 'public/shots'), PORT = 8431, at = `http://127.0.0.1:${PORT}`
+const { chromium } = createRequire(join(hub, 'package.json'))('playwright')
+const pause = ms => new Promise(r => setTimeout(r, ms))
+mkdirSync(to, { recursive: true })
+const kept = process.env.SHOTS_DATA, data = kept || mkdtempSync(join(tmpdir(), 'emberjar-shots-'))
+if (kept) for (const old of ['keys', 'codes']) rmSync(join(kept, old), { recursive: true, force: true })
+const admin = new Keys(data).make('admin', 'Sign-in').token
+// As the installer sets it up.
+mkdirSync(join(data, 'home/releases'), { recursive: true })
+const server = spawn(process.execPath, ['server.mjs'], { cwd: hub, stdio: 'inherit', env: { ...process.env, EMBERJAR_DATA: data, EMBERJAR_HOME: join(data, 'home'), EMBERJAR_PORT: String(PORT), EMBERJAR_HOST: '127.0.0.1', EMBERJAR_ENGINE_PORT: '6299' } })
+const ask = async (method, path, body, token = admin) => {
+  const r = await fetch(at + path, { method, headers: { ...(token && { authorization: `Bearer ${token}` }), 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) }), text = await r.text()
+  if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 200)}`)
+  return text ? JSON.parse(text) : null
+}
+let browser, isOver = false
+try {
+  for (let i = 0; ; i++) { try { if ((await ask('GET', '/healthz')).engine === 'ready') break } catch { /* not yet */ } if (i > 90) throw new Error('The hub did not start'); await pause(1000) }
+  await ask('PUT', '/api/settings', { publicUrl: 'http://emberjar.lan:8420' })
+  const pair = async (name, os) => (await ask('POST', '/api/pair', { code: (await ask('POST', '/api/code', {})).code, name, os }, '')).token
+  const desk = await pair('Desk', 'windows'), laptop = await pair('Laptop', 'linux')
+  const keyOf = async (pc, tool, name) => (await ask('POST', '/api/connect', { tool, name, key: '', off: false }, pc)).key
+  const claude = await keyOf(desk, 'claude', 'Claude Code'), codex = await keyOf(laptop, 'codex', 'Codex')
+  const call = (token, name, args) => ask('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, token)
+  const has = new Set((await ask('GET', '/api/state')).docs.map(d => d.url || d.slug))
+  if (has.size === 0) for (const source of ['react', 'npm:zod', 'pypi:httpx', 'expressjs/express']) await ask('POST', '/api/docs', { source })
+
+  const line = (mark, depth, text, more = {}) => ({ mark, depth, text, ...more })
+  const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
+  const setup = tools => ({ may: true, docs: true, did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on })) })
+  const report = async () => {
+    const now = Date.now()
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.11.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]]), tools: [
+      tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), line('now', 1, 'Technician: write the prices', { time: '40s' }), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
+      tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.7', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+      tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
+  }
+  const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()
+  for (let i = 0; ; i++) { const { docs } = await ask('GET', '/api/state'); if (docs.every(d => d.state !== 'reading')) { console.log(docs.map(d => `${d.library}: ${d.state} ${d.error}`).join('\n')); break } if (i > 280) throw new Error('Reading the docs took too long'); await pause(1000) }
+  await call(claude, 'search_docs', { query: 'use form actions', library: 'react' })
+  await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx' })
+  await call(claude, 'search_docs', { query: 'parse a form safely', library: 'zod' })
+  await call(codex, 'agent_status', {})
+  await call(claude, 'fetch_page', { url: 'https://nodejs.org/en/about' })
+
+  browser = await chromium.launch({ ...(process.env.SHOTS_BROWSER ? { channel: process.env.SHOTS_BROWSER } : { channel: 'msedge' }), args: [`--host-resolver-rules=MAP emberjar.lan:8420 127.0.0.1:${PORT}`] })
+  const maker = await browser.newPage()
+  const webp = async (png, name, most = Infinity) => {
+    const [bytes, w, h] = await maker.evaluate(async ([from, most]) => { const i = new Image(); i.src = 'data:image/png;base64,' + from; await i.decode(); const c = document.createElement('canvas'); [c.width, c.height] = [i.width, Math.min(i.height, most)]; c.getContext('2d').drawImage(i, 0, 0); return [c.toDataURL('image/webp', .84).split(',')[1], c.width, c.height] }, [png.toString('base64'), most])
+    writeFileSync(join(to, `${name}.webp`), Buffer.from(bytes, 'base64')); console.log(`${name}.webp ${w}x${h} ${Math.round(bytes.length * .75 / 1024)} KB`)
+  }
+  const bare = new Set(), wrong = []
+  for (const colorScheme of ['light', 'dark']) {
+    const context = await browser.newContext({ viewport: { width: 1240, height: 800 }, deviceScaleFactor: 1.5, colorScheme, reducedMotion: 'reduce' }), page = await context.newPage()
+    page.on('console', m => { if (m.type() === 'error') wrong.push(m.text()) }); page.on('pageerror', e => wrong.push(e.message))
+    const end = colorScheme === 'dark' ? '-dark' : ''
+    await page.goto('http://emberjar.lan:8420/'); await page.fill('#key', admin); await page.click('#login button'); await page.waitForSelector('.pc'); wrong.length = 0
+    const open = async name => { await page.evaluate(n => { location.hash = n }, name); await pause(900)
+      for (const x of await page.evaluate(() => [...document.querySelectorAll('button,input,select,summary,a')].filter(n => n.checkVisibility() && !n.closest('[data-tip]')).map(n => `${location.hash} ${n.localName} ${n.textContent.slice(0, 40) || n.id}`))) bare.add(x)
+      for (const x of await page.evaluate(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode().catch(() => {}) } return [...(document.body.innerText.match(/\[object \w+\]|\bundefined\b|\bNaN\b/g) ?? []).map(w => `${location.hash} says ${w}`), ...[...document.images].filter(i => !i.naturalWidth).map(i => `${location.hash} lacks ${i.src}`)] })) wrong.push(x) }
+    await open('live'); await webp(await page.screenshot(), `live${end}`)
+    for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: `state ${i}`, library: 'react' })
+    call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
+    await webp(await page.locator('section.pc').last().screenshot(), `flow${end}`)
+    await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
+    for (const name of ['connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
+    await page.evaluate(() => { location.hash = 'howto' }); await pause(400); await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true })); await open('howto'); await open('about')
+    await context.close()
+  }
+  const tray = process.argv[2]
+  if (tray) for (const [from, name] of [['sample.png', 'tray']]) if (existsSync(join(tray, from))) await webp(readFileSync(join(tray, from)), name, 695)
+  console.log(bare.size ? `WITHOUT A TOOLTIP:\n${[...bare].join('\n')}` : 'Every control has its tooltip.'); console.log(wrong.length ? `ERRORS ON THE PAGE:\n${[...new Set(wrong)].join('\n')}` : 'No errors on the page.')
+  isOver = true; await reporting
+  if (bare.size || wrong.length) process.exitCode = 1
+} finally {
+  isOver = true
+  await browser?.close(); server.kill(); await pause(1500)
+  if (!kept) rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+}

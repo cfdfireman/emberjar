@@ -36,6 +36,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     public Func<bool> IsWatched { get; set; } = () => false;
     public Action Flowed { get; set; } = () => { };
     DateTimeOffset _notAskedBefore;
+    /// <summary>The AI tools here, for the hub's page. Without it the page can't connect them.</summary>
+    public Setup? Setup { get; init; }
 
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
@@ -67,7 +69,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         // Paired anew: what went wrong with the last one does not count.
         if (_to != url + token) (_to, _sent, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", default, First, 0, default);
         if (_cards is not { } cards || now < _notBefore) return false;
-        var body = Body(cards, app);
+        var body = Body(cards, app, Setup?.State(now));
         if (body == _sent && now - _sentAt < Beat) return false;
         try
         {
@@ -77,12 +79,19 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (answer.IsSuccessStatusCode)
             {
                 (_sent, _sentAt, _pause, _inVain, Word) = (body, now, First, 0, Good);
+                if (Setup is not null && answer.StatusCode == HttpStatusCode.OK)
+                {
+                    using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false));
+                    // The page waits for how it went.
+                    if (await Setup.Do(doc.RootElement).ConfigureAwait(false)) _sent = "";
+                }
                 return true;
             }
             // Another device may have got the hub's address and answer in its own way.
             _inVain++;
             Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : $"The hub answered with an error ({(int)answer.StatusCode}).";
         }
+        catch (JsonException) { return true; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "The hub can't be reached. It is tried again."; }
         _notBefore = now + _pause;
         _pause = _pause * 2 < Longest ? _pause * 2 : Longest;
@@ -124,16 +133,18 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    public static string Body(IReadOnlyList<Card> cards, string app) => JsonSerializer.Serialize(new
+    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null) => JsonSerializer.Serialize(new
     {
         v = 1,
         app,
         os = OperatingSystem.IsWindows() ? "windows" : "linux",
+        setup,
         tools = cards.Select(c => new
         {
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
             // Marks that only grow when something new was asked or came.
             web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
+            ai = c.Ai is { } m ? new { asked = m.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = m.GotAt?.ToUnixTimeMilliseconds() ?? 0 } : null,
             lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);

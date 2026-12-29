@@ -1,6 +1,6 @@
 {
   "name": "emberjar-hub",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/*.mjs --test-coverage-include=public/view.js --test-coverage-lines=99 --test-coverage-branches=95 --test-coverage-functions=92 test/*.test.mjs"
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/*.mjs --test-coverage-include=public/view.js --test-coverage-include=public/help.js --test-coverage-lines=99 --test-coverage-branches=95 --test-coverage-functions=92 test/*.test.mjs"
   },
   "dependencies": { "@arabold/docs-mcp-server": "3.7.1" }
 }

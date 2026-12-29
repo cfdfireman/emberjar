@@ -43,6 +43,8 @@ public sealed class Settings
     public string HubToken { get; set; } = "";
     /// <summary>Docs for each prompt: as the person chose, or null, which is on as soon as the hub has answered.</summary>
     public bool? Docs { get; set; }
+    /// <summary>The hub's page may connect the AI tools here with itself.</summary>
+    public bool HubConnects { get; set; } = true;
 
     public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
 

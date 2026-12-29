@@ -1,12 +1,14 @@
 // The web server: the page, what it asks for, the computers' reports, the MCP endpoint and the installers.
 import { createReadStream, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { listFiles } from './files.mjs'
 import { cleanName } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
+import { Setups } from './setup.mjs'
 import { asked } from './traffic.mjs'
 
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
-const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
+const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/help.js': 'help.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
 const SAFE = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin',
@@ -33,8 +35,11 @@ export function settingsFrom(before, given) {
 }
 
 export function createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic }) {
+  const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
+  for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
   const scripts = { ps1: readFileSync(join(folder, 'install', 'install.ps1'), 'utf8'), sh: readFileSync(join(folder, 'install', 'install.sh'), 'utf8') }
+  const setups = new Setups()
   const computers = () => keys.list().filter(k => k.role === 'computer')
 
   function addressOf(q) {
@@ -71,7 +76,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
   }
 
   const state = () => ({
-    version, computers: status.view(computers()), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -91,7 +96,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
 
   async function route(q, r) {
     const url = new URL(q.url, 'http://x'), at = url.pathname, is = (method, path) => q.method === method && at === path
-    if (q.method === 'GET' && files.has(at)) { const f = files.get(at); return send(r, 200, f.body, { 'content-type': f.type, 'cache-control': 'no-cache' }) }
+    if (q.method === 'GET' && files.has(at)) { const f = files.get(at); return send(r, 200, f.body, { 'content-type': f.type, 'cache-control': f.keep ?? 'no-cache' }) }
     if (is('GET', '/healthz')) return send(r, 200, { ok: true, version, engine: engine.state })
     if (is('GET', '/install.ps1')) return installer(q, r, url, 'ps1')
     if (is('GET', '/install.sh')) return installer(q, r, url, 'sh')
@@ -108,7 +113,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       if (q.method !== 'POST') return send(r, 405, undefined, { allow: 'POST' })
       let message
       try { message = await json(q) } catch (e) { return send(r, e.status ?? 400, { jsonrpc: '2.0', error: { code: -32700, message: e.message } }) }
-      const from = traffic.whose(q), what = asked(message)
+      const from = key.of ?? traffic.whose(q), what = asked(message)
       traffic.trade(from, message, undefined, what)
       const { status: code, body } = await mcp.handle(q.headers, message, key)
       if (body) traffic.add(from, 'down', Buffer.byteLength(JSON.stringify(body)), what)
@@ -119,6 +124,8 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const made = keys.pair(code, name, os)
       if (!made) throw new Refused(403, 'This code is used up or too old.')
       for (const m of status.view()) if (!keys.has(m.id)) { status.forget(m.id); traffic.forget(m.id) }
+      // The line that does it all: the program connects the AI tools as soon as it reports.
+      if (made.all) setups.ask(made.id, { docs: true }, 15 * 60_000)
       status.tell()
       return send(r, 200, { token: made.token, name: made.name })
     }
@@ -135,7 +142,14 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       traffic.lives(key.id, q)
       traffic.trade(key.id, said, undefined, 'live status')
       traffic.direct(key.id, before, status.all.get(key.id))
-      return send(r, 204)
+      const next = setups.next(key.id, status.all.get(key.id))
+      return next ? send(r, 200, { setup: next }) : send(r, 204)
+    }
+    if (is('POST', '/api/connect')) {
+      const token = keys.connect(who(q, 'computer'), await json(q, 10_000))
+      if (token === null) throw new Refused(400, 'That is not an AI tool.')
+      status.tell()
+      return send(r, 200, { key: token })
     }
     // Asked for often while somebody looks at it, so it is not itself counted.
     if (is('GET', '/api/traffic')) return send(r, 200, { lanes: traffic.near(who(q, 'computer').id) })
@@ -161,11 +175,19 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     if (is('GET', '/api/events')) return events(q, r, admin)
     if (is('GET', '/api/presets')) return send(r, 200, await docs.presets())
     if (is('GET', '/api/search')) return send(r, 200, await docs.search({ query: (url.searchParams.get('q') ?? '').slice(0, 500), library: url.searchParams.get('library') ?? '', limit: 8, maxChars: 20_000 }))
-    if (is('POST', '/api/code')) { const { code, until } = keys.makeCode(); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
+    if (is('POST', '/api/code')) { const { code, until } = keys.makeCode({ all: (await json(q)).all === true }); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
     if (is('POST', '/api/keys')) {
       const { role, name } = await json(q)
       if (!['admin', 'tools'].includes(role)) throw new Refused(400, 'A key is for signing in or for AI tools.')
       return send(r, 200, { ...keys.make(role, cleanName(name) || 'AI tools'), at: addressOf(q) })
+    }
+    if (is('POST', '/api/setup')) {
+      const { id, tools, docs: withDocs, off } = await json(q)
+      const c = status.view().find(c => c.id === id)
+      if (!c?.online) throw new Refused(409, 'That computer is offline.')
+      if (!c.setup) throw new Refused(409, 'The program on that computer is too old for this. It updates by itself within a few hours.')
+      setups.ask(id, { tools, docs: withDocs, off }); status.tell()
+      return send(r, 202, { ok: true })
     }
     if (is('POST', '/api/docs')) { const { source, library, version: v, every, maxPages } = await json(q); return send(r, 200, await docs.add({ source, library, version: v, every, maxPages })) }
     if (is('POST', '/api/upload')) return send(r, 200, { source: await docs.upload(url.searchParams.get('name') ?? '', q) })
@@ -178,7 +200,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     if (is('POST', '/api/update')) { update.check().catch(e => log(e.message)); return send(r, 202, { ok: true }) }
     const [, kind, id, what] = /^\/api\/(keys|docs)\/([0-9a-f]+)(?:\/(refresh))?$/.exec(at) ?? []
     let isDone = null
-    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { status.forget(id); traffic.forget(id); status.tell() } }
+    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { status.forget(id); traffic.forget(id); setups.forget(id); status.tell() } }
     if (kind === 'docs' && q.method === 'DELETE' && !what) isDone = await docs.remove(id)
     if (kind === 'docs' && q.method === 'POST' && what) isDone = docs.refresh(id)
     if (kind === 'docs' && q.method === 'PATCH') isDone = docs.setEvery(id, (await json(q)).every)
