@@ -53,7 +53,7 @@ The tray app can also find the hub itself: **Settings**, then **Find it on my ne
 the tray app and `emberjar-node` find it again by themselves, on the same network. The hub has to prove that it is the one they were
 paired with, before they send anything there. AI tools can't follow it, so a fixed address for the container is still a good idea.
 
-**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
+**Each AI tool:** Connect also has the lines to add the hub to Claude Code, Codex, Gemini CLI, Antigravity, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Android Studio and Hermes, with a key for it.
 
 ## The docs
 
