@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>emberjar-node</AssemblyName>
     <RootNamespace>LiveStatus</RootNamespace>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
