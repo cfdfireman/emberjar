@@ -1,3 +1,3 @@
 https://github.com/cfdfireman/Claude-Live-Status, tray/src
-branch tray-0.9.0, commit 6089f96
+branch tray-0.9.1, commit 3cd72a3
 Do not edit here: change it there and run node/sync.mjs.

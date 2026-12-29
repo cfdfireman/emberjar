@@ -238,7 +238,7 @@ public sealed class ClaudeSource(string home)
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         var (limits, limitsAt) = Limits.OfClaude(home);
-        return new(true, sessions) { Limits = limits, LimitsAt = limitsAt };
+        return new(true, sessions) { Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);

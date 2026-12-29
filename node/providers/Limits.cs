@@ -76,6 +76,32 @@ public static class Limits
         return ([], null);
     }
 
+    static readonly Version Keeps = new(1, 15, 0);
+
+    /// <summary>
+    /// Why Claude's limits are not known: a plugin from before it kept them. A click copies what updates it. Nothing where there is no plugin.
+    /// </summary>
+    public static IReadOnlyList<Sub> Hint(string home)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(home, "plugins", "installed_plugins.json")));
+            if (doc.RootElement.Get("plugins") is not { ValueKind: JsonValueKind.Object } plugins) return [];
+            foreach (var plugin in plugins.EnumerateObject())
+            {
+                // The name goes into a line for a terminal: only what is a plain name.
+                if (System.Text.RegularExpressions.Regex.Match(plugin.Name, @"\Alive-status@([A-Za-z0-9][\w.-]*)\z", System.Text.RegularExpressions.RegexOptions.ECMAScript) is not { Success: true } name) continue;
+                var here = plugins.Items(plugin.Name).Select(p => Version.TryParse(p.Text("version"), out var v) ? v : null).Where(v => v is not null).Max();
+                if (here is null || here >= Keeps) continue;
+                var update = $"claude plugin marketplace update {name.Groups[1].Value}; claude plugin update {plugin.Name}";
+                return [new(Mark.Open, $"Usage limits need the plugin {Keeps}, here is {here}") { Copy = update },
+                    new(Mark.Note, "Click to copy the update, then run it in a terminal", 1) { Copy = update }];
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return [];
+    }
+
     static string NameOf(string kind) => kind switch
     {
         "five_hour" => "5 hours",
