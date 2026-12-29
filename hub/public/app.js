@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, daysOf, embers, flows, flowWords, headline, keepOf, KEEPS, PARTS, presetsBy, snippet, reach, setupOf, shown, speed, TOOLS, until, visible, wantedOf, WAYS } from './view.js'
+import { ago, amount, arrange, besides, COLUMNS, contactOf, daysOf, embers, flows, flowWords, headline, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -57,7 +57,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all' }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -112,7 +112,7 @@ function toolOf(pc, t) {
   return h('div', { className: `tool ${t.state}` },
     h('div', { className: 'row' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state', tip: TIPS[t.state] ?? TIPS.idle }, t.word || 'idle'), h('span', { className: 'soft', tip: 'Its model, and the program it runs in' }, [t.model, t.source].filter(Boolean).join(' · ')), t.at && h('span', { className: 'soft', tip: 'When it last did something' }, ago(t.at))),
     lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
-      l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && h('time', { tip: TIPS.time }, l.time)))))
+      l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && timer(l, pc)))))
 }
 /**
  * The internet, Emberjar and each computer, with a cable for each way. In a cable each direction has its own lane, and light runs along it
@@ -124,7 +124,7 @@ function flowPicture(f) {
   const yOf = i => pcs.length > 1 ? first + i * step : mid
   // The phase goes by the clock, so that a new drawing goes on where the last one was.
   const moves = rate => { const ms = rate > 100_000 ? 900 : rate > 5000 ? 1400 : 2000; return { animationDuration: `${ms}ms`, animationDelay: `-${Math.round(performance.now() % ms)}ms` } }
-  const lane = (d, way, { on, rate }) => s('g', { class: `lane ${way}${on ? ' on' : ''}` }, s('path', { d }), on && ['glow', 'run'].map(c => s('path', { class: c, d, pathLength: 100, style: moves(rate) })))
+  const lane = (d, way, { on, rate, isRoutine }) => s('g', { class: `lane ${way}${on ? ' on' : ''}${isRoutine ? ' routine' : ''}` }, s('path', { d }), on && ['glow', 'run'].map(c => s('path', { class: c, d, pathLength: 100, style: moves(rate) })))
   // A cable is drawn from the internet's side to the computers' side, so `down` runs along it and `up` against it.
   const cable = (path, both) => s('g', {}, s('path', { class: 'tube', d: path(0) }), lane(path(-4), 'down', both.down), lane(path(4), 'up', both.up))
   const bend = (xa, ya, xb, yb) => by => `M${xa} ${ya + by}C${(xa + xb) / 2} ${ya + by} ${(xa + xb) / 2} ${yb + by} ${xb} ${yb + by}`
@@ -145,27 +145,122 @@ function flowPicture(f) {
       s('circle', { class: 'ember', cx: -9, cy: 20, r: 7 }), s('circle', { class: 'ember', cx: 9, cy: 18, r: 8 }), s('circle', { class: 'ember', cx: 1, cy: 5, r: 6 }), s('text', { y: 55 }, 'Emberjar')),
     pcs.map((p, i) => s('g', { class: `node${p.online ? '' : ' off'}`, tip: p.online ? p.name : `${p.name}. ${TIPS.offline}`, transform: `translate(${x3} ${yOf(i)})` }, s('rect', { x: -42, y: -30, width: 84, height: 52, rx: 8 }), s('path', { d: 'M-10 22L-13 32H13L10 22M-22 32H22' }), s('path', { class: 'screen', d: 'M-30-16H-6M-30-5H14M-30 6H2' }), s('text', { y: 51 }, short(p.name)), fast(69, p.pc))))
 }
-const traffic = () => {
-  const f = flows(state.traffic, state.computers), isOpen = opened.has('traffic'), some = f.lines.filter((l, i) => isOpen || i < 4)
-  return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, 'Data on its way'), h('span', { className: 'soft' }, f.isIdle ? 'nothing right now' : 'moving now')),
-    flowPicture(f),
-    h('div', { className: 'row key' }, h('span', { className: 'down', tip: TIPS.down }, 'To your computers'), h('span', { className: 'up', tip: TIPS.up }, 'To the internet')),
-    some.length > 0 && h('ul', { className: 'lanes' }, some.map(l => h('li', { className: `${l.way}${l.on ? ' on' : ''}` }, h('i', { ariaHidden: 'true' }, l.way === 'down' ? '↓' : '↑'), h('span', { className: 'grow' }, h('strong', {}, `${l.from} → ${l.to}`), h('span', { className: 'soft' }, ` ${l.what}`)), h('span', { className: 'soft' }, [l.on && speed(l.rate) || l.much, l.on ? 'now' : ago(l.at)].filter(Boolean).join(' · '))))),
-    f.lines.length > 4 && h('div', {}, h('button', { className: 'quiet', tip: TIPS.lanes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('traffic')) opened.add('traffic'); draw(true) } }, isOpen ? 'Show less' : `Show all ${f.lines.length}`)),
+/** Beside a line of a tool. One that runs is set anew each second, without drawing the page. */
+const timer = (l, pc) => h('time', { tip: TIPS.time, ...(l.runs > 0 && { 'data-runs': l.runs, 'data-seen': pc.seen, 'data-time': l.time }) }, timeOf(l, pc.seen))
+setInterval(() => { for (const t of document.querySelectorAll('time[data-runs]')) t.textContent = timeOf({ runs: +t.dataset.runs, time: t.dataset.time }, +t.dataset.seen) }, 1000)
+const share = used => h('div', { className: `meter${used >= 90 ? ' full' : ''}`, role: 'img', ariaLabel: `${used} percent used` }, h('i', { style: { width: `${Math.min(100, used)}%` } }))
+const none = words => h('p', { className: 'soft' }, words)
+/** The day's memory. Every value the pointer finds stands beneath it as a number too: now, and the most there was. */
+function memoryChart() {
+  const m = state.memory && local.memory && memoryOf(local.memory.all)
+  if (!m) return null
+  const box = h('div', { className: 'chart' }), find = h('p', { className: 'soft', ariaHidden: 'true' }, `The last ${m.hours < 1.5 ? 'hour' : `${Math.round(m.hours)} hours`}`), hair = s('line', { class: 'hair', y1: 0, y2: m.high })
+  const over = e => { const r = pic.getBoundingClientRect(), at = m.at(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); hair.setAttribute('x1', at.x); hair.setAttribute('x2', at.x); hair.classList.add('on')
+    find.textContent = `${new Date(at.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: server ${at.hub} MB${at.engine === null ? '' : `, docs engine ${at.engine} MB`}` }
+  const pic = s('svg', { viewBox: `0 -6 ${m.wide} ${m.high + 12}`, role: 'img', 'aria-label': `Memory over the last ${Math.max(1, Math.round(m.hours))} hours`, onpointermove: over, onpointerleave: () => hair.classList.remove('on') },
+    [0, .5, 1].map(n => s('line', { class: 'grid', x1: 0, x2: m.wide, y1: m.high * n, y2: m.high * n })), s('path', { class: 'engine', d: m.engine }), s('path', { class: 'hub', d: m.hub }), hair)
+  box.append(h('div', { className: 'row key' }, h('span', { className: 'down', tip: TIPS.memoryHub }, 'Server'), m.engine && h('span', { className: 'up', tip: TIPS.memoryEngine }, 'Docs engine')), h('div', { className: 'axis' }, h('span', {}, `${m.top} MB`), h('span', {}, '0')), pic, find)
+  return box
+}
+/** The memory of the last day, asked for anew when there is a new look at it. */
+function remember() {
+  if (!state.memory || local.memory?.at === state.memory.at) return
+  const at = state.memory.at; local.memory = { at, all: local.memory?.all ?? [] }
+  ask('GET', '/api/memory').then(all => { local.memory.all = all; if (page === 'live') { before = ''; draw() } }, () => { local.memory = null })
+}
+const lookupLine = l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}`))
+const showReport = id => act(async () => { local.report = { id, at: Date.now(), ...await ask('GET', `/api/reports/${id}`) }; draw(true) })
+/** What one computer sends, why, and the last of it as it came. */
+function contactWith(c) {
+  const k = contactOf(c.contact), isOpen = opened.has(`contact ${c.id}`), last = local.report?.id === c.id ? local.report : null
+  return h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, c.name), h('span', { className: 'soft' }, k.words)),
+    c.contact?.why.length > 0 && h('p', { tip: TIPS.why }, 'Last change: ', c.contact.why.join(', '), h('span', { className: 'soft' }, `, ${ago(c.contact.at)}`)),
+    isOpen && h('ul', { className: 'list tight' }, k.all.map(x => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, x.title), h('span', { className: 'soft' }, x.about)), h('span', { className: 'soft', tip: TIPS.contactCount }, `${x.minute} in a minute · ${x.count} in all${x.bytes ? `, ${amount(x.bytes)}` : ''}`)))),
+    last && h('div', { className: 'report stack' }, h('div', { className: 'row' }, h('strong', { className: 'grow' }, `The last report, as of ${new Date(last.at).toLocaleTimeString()}`), h('button', { id: `r-raw-${c.id}`, className: 'quiet', tip: TIPS.raw, onclick: () => { local.isRaw = !local.isRaw; draw(true) } }, local.isRaw ? 'In plain words' : 'As it was sent'), h('button', { id: `r-close-${c.id}`, className: 'quiet', tip: TIPS.closeReport, onclick: () => { local.report = null; draw(true) } }, 'Close')),
+      local.isRaw ? h('pre', {}, JSON.stringify(JSON.parse(last.text), null, 1)) : reportOf(last.text).map(p => h('div', {}, h('strong', {}, p.title), h('ul', {}, p.points.map(x => h('li', {}, x)))))),
+    h('div', { className: 'pick' }, k.all.length > 0 && h('button', { id: `c-${c.id}`, className: 'quiet', tip: TIPS.contact, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(`contact ${c.id}`)) opened.add(`contact ${c.id}`); draw(true) } }, isOpen ? 'Hide what and why' : 'Show what and why'),
+      c.online && h('button', { id: `r-${c.id}`, className: 'quiet', tip: TIPS.report, onclick: showReport(c.id) }, last ? 'Get the newest report' : 'Show the last report')))
+}
+const card = (title, note, ...kids) => [h('div', { className: 'row' }, h('h2', {}, title), note && h('span', { className: 'soft' }, note)), ...kids]
+const list = (all, empty) => all.length ? h('ul', { className: 'list tight' }, all) : none(empty)
+const entry = (title, words, side) => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, title), h('span', { className: 'soft' }, words)), side)
+const SHOWN = {
+  jar: () => jar(),
+  pc: c => { const tools = shown(c); return card(c.name, h('span', { tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? c.app : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline'), c.online && tools.length === 0 && none('No AI tool was found on it yet.'), c.online && tools.map(t => toolOf(c, t))) },
+  flow: () => { const f = flows(state.traffic, state.computers); return card('Data on its way', f.isIdle ? 'nothing right now' : f.isRoutine ? 'only status reports' : 'moving now', flowPicture(f),
+    h('div', { className: 'row key' }, h('span', { className: 'down', tip: TIPS.down }, 'To your computers'), h('span', { className: 'up', tip: TIPS.up }, 'To the internet'), h('span', { className: 'routine', tip: TIPS.routine }, 'Status reports'))) },
+  lanes: () => { const f = flows(state.traffic, state.computers), isOpen = opened.has('traffic'), some = f.lines.filter((l, i) => isOpen || i < 5); return card('Traffic list', '',
+    some.length > 0 ? h('ul', { className: 'lanes' }, some.map(l => h('li', { className: `${l.way}${l.on ? ' on' : ''}${l.what === STATUS ? ' routine' : ''}` }, h('i', { ariaHidden: 'true' }, l.way === 'down' ? '↓' : '↑'), h('span', { className: 'grow' }, h('strong', {}, `${l.from} → ${l.to}`), h('span', { className: 'soft' }, ` ${l.what}`)), h('span', { className: 'soft' }, [l.on && speed(l.rate) || l.much, l.on ? 'now' : ago(l.at)].filter(Boolean).join(' · '))))) : none('Nothing since the server started.'),
+    f.lines.length > 5 && h('div', {}, h('button', { id: 'more-lanes', className: 'quiet', tip: TIPS.lanes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('traffic')) opened.add('traffic'); draw(true) } }, isOpen ? 'Show less' : `Show all ${f.lines.length}`)),
     h('details', { className: 'soft', open: opened.has('how'), ontoggle: e => { if (e.currentTarget.open) opened.add('how'); else opened.delete('how') } }, h('summary', { tip: TIPS.measured }, 'How this is measured'),
       h('ul', { className: 'plain' },
         h('li', {}, b('Internet and Emberjar: '), 'counted on the connections themselves, as sent, so packed data counts as packed.'),
-        h('li', {}, b('Emberjar and your computers: '), 'the size of each question, answer and status report. This page itself is not counted.'),
+        h('li', {}, b('Emberjar and your computers: '), 'the size of each question, answer and status report as sent. This page itself is not counted.'),
         h('li', {}, b('Internet and your computers: '), 'from what the AI tools write in their own logs. It tells when they asked and got an answer, and for some web pages how much. How much goes to an AI model is not known. Claude, Codex and Gemini CLI tell it, the others do not.'),
-        h('li', {}, 'Totals count since the hub started.'))))
+        h('li', {}, 'Totals count since the server started.')))) },
+  contact: () => card('What your computers send', '', none('Mostly how your AI tools are doing, so that this page is right at any moment. Real lookups stand under Activity.'), state.computers.length ? state.computers.map(contactWith) : none('No computer is here yet.')),
+  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(lookupLine), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
+  server: () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
+    return card('This server', `version ${state.version}`, h('p', {}, `Running for ${lasted(state.began)}. The docs engine is ${state.engine === 'ready' ? 'ready' : 'starting'}. ${state.update.word || 'Not looked for updates yet'}.`), c,
+      m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) },
+  waiting: () => card('Waiting for you', '', list(waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))), 'No tool waits for you.')),
+  left: () => card('Time left', '', list(leftOf(state.computers).map(t => entry(t.task || t.name, [`${t.name} on ${t.computer}`, t.about].filter(Boolean).join(', '), h('span', { className: 'soft', tip: TIPS.time }, t.time))), 'Nothing is at work.')),
+  limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
+  docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
+  history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under History.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
 }
-const live = () => h('div', { className: 'live' }, h('div', { className: 'jar', tip: TIPS.jar }, jar()),
-  h('div', { className: 'stack' }, top(headline(state.computers), 'live'),
+const layout = () => arrange(local.layout ?? state.settings.live, state.computers)
+let saves = 0
+/** Puts the widgets there at once, and keeps it on the server, so that it is the same wherever this page is opened. */
+function place(next, words) {
+  local.layout = next; const mine = ++saves; draw(true)
+  if (words) toast(words)
+  ask('PUT', '/api/settings', { live: next }).then(s => { if (mine === saves) { state = s; local.layout = null } }, x => { if (mine === saves) { local.layout = null; toast(x.message); draw(true) } })
+}
+function step(id, way) {
+  const now = layout(), next = stepped(now, id, way), at = COLUMNS.find(c => next[c].includes(id))
+  if (JSON.stringify(now) === JSON.stringify(next)) return
+  place(next, `${widgetName(id, state.computers)}: ${at} column, place ${next[at].indexOf(id) + 1} of ${next[at].length}`)
+  const b = document.getElementById(`w-grip-${id}`); b?.focus({ preventScroll: true }); b?.closest('.widget').scrollIntoView({ block: 'nearest' })
+}
+/** A widget follows the finger or the mouse as a line where it would go. */
+function drag(e, id) {
+  if (e.button > 0) return
+  const grip = e.currentTarget, box = grip.closest('.widget'), columns = [...document.querySelectorAll('.column')], mark = h('div', { className: 'mark' }); let last = null, clock
+  const put = () => {
+    const far = c => { const r = c.getBoundingClientRect(); return Math.max(r.left - last.x, 0, last.x - r.right) + Math.max(r.top - last.y, 0, last.y - r.bottom) }
+    const column = columns.reduce((x, y) => far(y) < far(x) ? y : x), others = [...column.querySelectorAll(':scope>.widget')].filter(w => w !== box)
+    const next = others.find(w => { const r = w.getBoundingClientRect(); return last.y < r.top + r.height / 2 })
+    if (next) next.before(mark); else column.append(mark)
+    mark.dataset.at = column.dataset.at; mark.dataset.place = next ? others.indexOf(next) : others.length
+  }
+  const move = e => { last = { x: e.clientX, y: e.clientY }; box.classList.add('held'); put() }
+  const end = e => { for (const [n, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) grip.removeEventListener(n, f); clearInterval(clock); box.classList.remove('held'); const { at, place: n } = mark.dataset; mark.remove(); if (e.type === 'pointerup' && last) setTimeout(() => place(moved(layout(), id, at, +n))) }
+  grip.setPointerCapture(e.pointerId)
+  for (const [n, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) grip.addEventListener(n, f)
+  // Near the edge the page goes along.
+  clock = setInterval(() => { if (!last) return; const by = last.y < 110 ? -14 : last.y > innerHeight - 60 ? 14 : 0; if (by) { scrollBy(0, by); put() } }, 16)
+}
+const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'across', ArrowRight: 'across' }
+function widget(id, column) {
+  const isPc = id.startsWith('pc:'), kids = SHOWN[isPc ? 'pc' : id](isPc ? state.computers.find(c => `pc:${c.id}` === id) : undefined), name = widgetName(id, state.computers)
+  const look = `widget ${id === 'jar' ? 'jar' : 'pc'}`
+  if (!local.isArranging) return h('section', { className: look, 'data-id': id, tip: id === 'jar' && TIPS.jar }, kids)
+  return h('section', { className: `${look} arranging`, 'data-id': id }, h('div', { className: 'tools' },
+    h('button', { id: `w-grip-${id}`, className: 'grip', tip: TIPS.grip, ariaLabel: `Move ${name}`, onpointerdown: e => drag(e, id), onkeydown: e => { const way = ARROWS[e.key]; if (!way || e.key === (column === 'left' ? 'ArrowLeft' : 'ArrowRight')) return; e.preventDefault(); step(id, way) } }, h('span', { ariaHidden: 'true' }, '⠿'), h('span', { className: 'grow' }, name)),
+    [['up', '↑', 'Up'], ['down', '↓', 'Down'], ['across', '⇄', 'To the other column']].map(([way, sign, words]) => h('button', { id: `w-${way}-${id}`, tip: TIPS[way === 'up' ? 'moveUp' : way === 'down' ? 'moveDown' : 'across'], ariaLabel: `${name}: ${words}`, onclick: () => step(id, way) }, sign)),
+    h('button', { id: `w-hide-${id}`, tip: TIPS.hide, ariaLabel: `Hide ${name}`, onclick: () => place(moved(layout(), id, 'off'), `${name} is hidden`) }, 'Hide')),
+  h('div', { className: 'clip', inert: true }, kids))
+}
+function live() {
+  const at = layout()
+  return [h('div', { className: 'row' }, h('h1', { className: 'grow' }, headline(state.computers)), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to')),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
-    state.computers.map(pc => { const tools = shown(pc)
-      return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, pc.name), h('span', { className: 'soft', tip: pc.online ? TIPS.reporter : TIPS.offline }, pc.online ? pc.app : pc.seen ? `offline, seen ${ago(pc.seen)}` : 'offline')),
-        pc.online && tools.length === 0 && h('p', { className: 'soft' }, 'No AI tool was found on it yet.'), pc.online && tools.map(t => toolOf(pc, t))) }),
-    (state.computers.length > 0 || state.traffic.length > 0) && traffic()))
+    local.isArranging && h('section', { className: 'shelf stack' }, h('p', {}, 'Drag a widget by its name, or use its buttons or the arrow keys. It stays that way on every device that opens this page.'),
+      at.off.length > 0 && h('h2', {}, 'Widgets you can add'), at.off.length > 0 && h('div', { className: 'offers' }, at.off.map(id => h('button', { id: `w-show-${id}`, tip: TIPS.showWidget, onclick: () => { const name = widgetName(id, state.computers), to = WIDGETS[id.split(':')[0]].at; place(moved(layout(), id, to === 'off' ? 'right' : to, 0), `${name} is back at the top`) } }, h('strong', {}, `+ ${widgetName(id, state.computers)}`), h('span', { className: 'soft' }, WIDGETS[id.split(':')[0]].about)))),
+      h('div', {}, h('button', { id: 'usual', className: 'quiet', tip: TIPS.usual, onclick: () => place({ left: [], right: [], off: [] }, 'The usual layout is back') }, 'Usual layout'))),
+    h('div', { className: `live${COLUMNS.some(c => at[c].length === 0) && !local.isArranging ? ' one' : ''}` }, COLUMNS.map(c => h('div', { className: 'column', 'data-at': c }, at[c].map(id => widget(id, c)))))]
+}
 
 // --- docs ---
 const EVERY = [[1, 'Refresh daily'], [7, 'Refresh weekly'], [30, 'Refresh monthly'], [0, 'Never refresh']]
@@ -204,7 +299,7 @@ function newest() {
   const now = `${state.history.talks} ${state.history.said}`
   if (local.talks?.now === now) return
   local.talks = { now, all: local.talks?.all ?? null }
-  ask('GET', '/api/history').then(all => { local.talks.all = all; if (page === 'history') { before = ''; draw() } }, () => { local.talks = null })
+  ask('GET', '/api/history').then(all => { local.talks.all = all; if (['history', 'live'].includes(page)) { before = ''; draw() } }, () => { local.talks = null })
 }
 const openTalk = (id, n = 0) => act(async () => { local.talk = await ask('GET', `/api/history/${id}?from=${n}`); draw(true); scrollTo(0, 0) })
 const forget = t => act(async () => { if (!confirm(`Delete “${t.title}” from the history? This can’t be undone.`)) return; await ask('DELETE', `/api/history/${t.id}`); local.talk = null; if (local.past) local.past.all = local.past.all.filter(x => x.id !== t.id); toast('Deleted'); draw(true) })
@@ -297,8 +392,19 @@ const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'More a
 const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTouch(), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
 
 // --- activity ---
-const activity = () => [top('What your AI tools looked up', 'activity'), state.log.length === 0 ? h('div', { className: 'empty' }, h('p', {}, 'Nothing since the hub started. Searches and pages your tools ask for show here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
-  : h('ul', { className: 'list' }, state.log.map(l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}, ${l.ms} ms`))))]
+/** All that is kept, once somebody asked for it, with what came since. */
+const activity = () => {
+  const all = local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log, some = logOf(all, local.kind), others = besides(state.computers)
+  return [h('div', { className: 'stack' }, top('What your AI tools looked up', 'activity'),
+    h('p', {}, 'Every search and page your AI tools ask this server for, and every prompt that was looked up by itself. The last 1000 are kept, also when the server restarts. What a prompt said is never kept.'),
+    others.length > 0 && h('p', { className: 'soft' }, `Not listed here is the steady traffic of your computers, which tells how their AI tools are doing. ${others.join('. ')}. `, h('a', { href: '#live', tip: TIPS.live }, 'What and why'))),
+  state.logged === 0 ? h('div', { className: 'empty' }, h('p', {}, 'No AI tool has looked anything up yet. Traffic can still show, as your computers report how their tools are doing all the time.'), h('p', {}, 'To try it, ask a connected tool: “Search the docs for how React handles form actions.”'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
+    : h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(KINDS).map(([k, w]) => h('button', { id: `k-${k}`, tip: TIPS.kinds, ariaPressed: String(local.kind === k), onclick: () => { local.kind = k; draw(true) } }, w))),
+      some.length === 0 && none('None of these yet.'),
+      h('ul', { className: 'list' }, some.map(l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}, ${l.ms} ms`)))),
+      h('div', { className: 'pick' }, !local.log && state.logged > state.log.length && h('button', { tip: TIPS.allLog, onclick: act(async () => { local.log = await ask('GET', '/api/activity'); draw(true) }) }, `Show all ${state.logged}`),
+        h('button', { className: 'quiet', tip: TIPS.clearLog, onclick: act(async () => { if (!confirm('Delete the whole list? This can’t be undone.')) return; state = await ask('DELETE', '/api/activity'); local.log = null; toast('Deleted'); draw(true) }) }, 'Delete the list')))]
+}
 
 // --- settings ---
 const save = values => act(async () => { state = await ask('PUT', '/api/settings', values()); toast('Saved'); draw(true) })
@@ -367,11 +473,12 @@ function draw(isAsked = false) {
   drawn = looks
   const kept = isOther ? [] : [...main.querySelectorAll('input[id]:not([type=checkbox]):not([type=file])')].filter(i => i.type === 'search' || !isAsked && i.value !== i.defaultValue).map(i => [i.id, i.value])
   const typing = !isOther && main.contains(document.activeElement) && document.activeElement.matches('input[id]') ? document.activeElement : null, spot = typing?.selectionStart, spotEnd = typing?.selectionEnd
-  const focus = document.activeElement?.textContent, had = main.contains(document.activeElement)
+  const focus = document.activeElement?.textContent, focusId = document.activeElement?.id, had = main.contains(document.activeElement)
   main.replaceChildren(...next)
   for (const [id, v] of kept) if ($('#' + id)) $('#' + id).value = v
   if (typing && $('#' + typing.id)) { const i = $('#' + typing.id); i.focus({ preventScroll: true }); if (spot != null) i.setSelectionRange(spot, spotEnd) }
-  if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
+  if (had && !isOther && focusId && $('#' + CSS.escape(focusId))) $('#' + CSS.escape(focusId)).focus({ preventScroll: true })
+  else if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
   keepTip()
   if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }

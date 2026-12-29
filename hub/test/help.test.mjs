@@ -62,7 +62,7 @@ test('what can be typed for docs is what is known, and the numbers are right', (
   for (const [typed, kind] of Object.entries(kinds)) { assert.equal(sourceOf(typed).kind, kind); assert.ok(table.includes(`\`${typed}\``), typed) }
   const app = read('hub/lib/app.mjs'), docs = read('hub/lib/docs.mjs')
   assert.match(app, /'\/api\/search'.+limit: 8/); assert.match(docs, /LARGEST = 160 \* 1024/); assert.match(docs, /maxPages = 1000/); assert.match(docs, /every = 7/); assert.equal(GONE, 45_000)
-  assert.match(read('hub/lib/mcp.mjs'), /Math\.min\(this\.log\.length, 200\)/); assert.match(read('hub/lib/mcp.mjs'), /AT_ONCE = 3/); assert.match(read('hub/lib/lookup.mjs'), /LIBRARIES = 2, EACH = 2/); assert.match(read('hub/lib/hub.mjs'), /6 \* 3_600_000/); assert.match(app, /Max-Age=31536000/)
+  assert.match(read('hub/lib/activity.mjs'), /MOST = 1000/); assert.match(read('hub/lib/mcp.mjs'), /AT_ONCE = 3/); assert.match(read('hub/lib/lookup.mjs'), /LIBRARIES = 2, EACH = 2/); assert.match(read('hub/lib/hub.mjs'), /6 \* 3_600_000/); assert.match(app, /Max-Age=31536000/)
   for (const f of ['a.zip', 'a.pdf', 'a.docx', 'a.epub', 'a.md']) assert.match(f, FILES)
 })
 test('the functions for AI tools are told, all of them', () => assert.deepEqual(ABOUT.tools.rows.map(r => r[0]).sort(), CALLS.map(t => t.name).sort()))
@@ -75,7 +75,7 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd']
+  const byName = ['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'moveUp', 'moveDown', 'across']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })

@@ -9,10 +9,10 @@ export class Setups {
   constructor(now = Date.now) { this.now = now; this.asked = new Map() }
 
   /** No `tools` means all that are found there. */
-  ask(computer, { tools, docs, off, history } = {}, lives = LIVES) {
+  ask(computer, { tools, docs, off, history, first } = {}, lives = LIVES) {
     const id = randomBytes(6).toString('hex')
     const some = Array.isArray(tools) ? tools.filter(t => typeof t === 'string' && /^[a-z-]{1,30}$/.test(t)).slice(0, 30) : null
-    this.asked.set(computer, { until: this.now() + lives, setup: { id, tools: some, docs: docs === true, off: off === true, ...(HISTORY.includes(history) && { history }) } })
+    this.asked.set(computer, { until: this.now() + lives, setup: { id, tools: some, docs: docs === true, off: off === true, ...(HISTORY.includes(history) && { history }), ...(typeof first === 'boolean' && { first }) } })
     return id
   }
   /** What a computer that has just reported still has to do, or null. */

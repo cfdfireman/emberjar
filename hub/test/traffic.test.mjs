@@ -88,7 +88,7 @@ test('what a computer fetched by itself: only what was added since', () => {
 test('a whole hub: reports, lookups, searches, packages and programs each show on their way', async t => {
   const h = await hub(t, { programs: { 'emberjar-node-linux-x64': 'program' }, answers: { 'https://devdocs.io/docs.json': [], 'https://registry.npmjs.org/': 404 } })
   const token = (await h.ask('POST', '/api/pair', { code: (await h.ask('POST', '/api/code', {})).json.code, name: 'PC', os: 'windows' }, { token: null })).json.token, id = /^ej_(\w{12})_/.exec(token)[1]
-  const lanes = async () => (await h.ask('GET', '/api/state')).json.traffic, find = async (link, way) => (await lanes()).find(l => l.link === link && l.way === way)
+  const lanes = async () => (await h.ask('GET', '/api/state')).json.traffic, find = async (link, way) => (await lanes()).filter(l => l.link === link && l.way === way).sort((a, b) => (a.what === 'live status') - (b.what === 'live status'))[0]
   const web = n => { const r = report(); r.tools[0].web = { asked: n, got: n, bytes: n * 100, what: 'web page' }; return r }
   await h.ask('GET', '/dl/emberjar-node-linux-x64', undefined, { token: null }); assert.deepEqual(brief([await find('other', 'down')]), ['other down 7 emberjar-node-linux-x64'], 'nobody knows yet whose')
   await h.ask('POST', '/api/report', web(1), { token }); assert.equal((await find(id, 'up')).what, 'live status'); assert.equal(await find(`web ${id}`, 'up'), undefined)
@@ -104,8 +104,8 @@ test('a whole hub: reports, lookups, searches, packages and programs each show o
   await call('search_docs', { library: 'zod', query: 'my very own words' }); const down = await find(id, 'down'); assert.equal(down.what, 'zod docs'); assert.ok(down.bytes > 500)
   await call('fetch_page', { url: 'https://example.com/a' }); h.h.engine.wire({ host: 'example.com', ip: '1.2.3.4', down: 900, up: 100 }); assert.equal((await find('net', 'down')).what, 'web page')
   await h.ask('POST', '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, { token: tools }); assert.equal((await find(id, 'up')).what, 'connection')
-  await h.ask('POST', '/api/lookup', { prompt: 'zod my very own words', deps: [{ name: 'zod', kind: 'npm' }] }, { token }); assert.match((await find(id, 'down')).what, /^zod docs$|^no docs fit$/)
-  await h.ask('POST', '/api/lookup', { prompt: 'hello' }, { token }); assert.equal((await find(id, 'down')).what, 'no docs fit')
+  await h.ask('POST', '/api/lookup', { prompt: 'zod my very own words', deps: [{ name: 'zod', kind: 'npm' }] }, { token }); assert.match((await find(id, 'down')).what, /^zod docs$|^nothing fits$/)
+  await h.ask('POST', '/api/lookup', { prompt: 'hello' }, { token }); assert.equal((await find(id, 'down')).what, 'nothing fits')
   assert.ok(!JSON.stringify(await lanes()).includes('very own'), 'nothing of what was asked')
   // The computer sees its own ways, and only with its own key.
   const near = await h.ask('GET', '/api/traffic', undefined, { token }); assert.deepEqual([...new Set(near.json.lanes.map(l => l.link))].sort(), ['net', 'pc']); assert.ok(!near.text.includes(id))

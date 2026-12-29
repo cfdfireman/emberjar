@@ -47,9 +47,9 @@ export class Keys {
     // Without an admin nobody could sign in any more.
     const all = this.list()
     if (all.find(k => k.id === id).role === 'admin' && all.filter(k => k.role === 'admin').length === 1) throw new Error('This is the last sign-in key. Make another one first.')
-    remove(join(this.keys, id + '.json'))
+    remove(join(this.keys, id + '.json')); this.seen.delete(id)
     // The keys its AI tools got by way of a computer go with it.
-    for (const k of all) if (k.of === id) remove(join(this.keys, k.id + '.json'))
+    for (const k of all) if (k.of === id) { remove(join(this.keys, k.id + '.json')); this.seen.delete(k.id) }
     return true
   }
 

@@ -21,9 +21,9 @@ test('setup: a wish is handed on until it is done, and not for ever', () => {
 
 test('setup: what a computer tells is cut to size', () => {
   assert.equal(clean(report(null)).setup, null); assert.equal(clean(report('x')).setup, null)
-  assert.deepEqual(clean(report({ tools: 'x', done: 'y', docs: 'z', did: 5 })).setup, { may: false, docs: null, history: null, did: '', tools: [], done: [] })
-  const s = clean(report({ may: true, docs: true, did: 'a'.repeat(99), tools: Array(50).fill({ id: 'x', name: 'n'.repeat(99), on: 1 }), done: [null, { name: 'Codex', ok: true, word: 'connected' }] })).setup
-  assert.equal(s.tools.length, 30); assert.equal(s.tools[0].name.length, 60); assert.equal(s.tools[0].on, false); assert.equal(s.did.length, 20); assert.deepEqual(s.done, [{ name: '', ok: false, word: '' }, { name: 'Codex', ok: true, word: 'connected' }])
+  assert.deepEqual(clean(report({ tools: 'x', done: 'y', docs: 'z', did: 5 })).setup, { may: false, docs: null, history: null, did: '', first: null, others: [], tools: [], done: [] })
+  const s = clean(report({ may: true, docs: true, did: 'a'.repeat(99), first: true, others: ['zed', 5, ''], tools: Array(50).fill({ id: 'x', name: 'n'.repeat(99), on: 1 }), done: [null, { name: 'Codex', ok: true, word: 'connected' }] })).setup
+  assert.deepEqual([s.tools.length, s.first, s.others], [40, true, ['zed']]); assert.equal(s.tools[0].name.length, 60); assert.equal(s.tools[0].on, false); assert.equal(s.did.length, 20); assert.deepEqual(s.done, [{ name: '', ok: false, word: '' }, { name: 'Codex', ok: true, word: 'connected' }])
 })
 
 test('setup: a key for each AI tool of a computer, kept while it is good, and gone with the computer', t => {

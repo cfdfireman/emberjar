@@ -5,6 +5,8 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+// So many MB may it hold on to at most. Beyond that it tidies up harder, and at worst it ends and is started again, where it goes on.
+export const LARGEST = 1024
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
 export function envOf(settings, folder, base = process.env) {
@@ -35,7 +37,7 @@ export class Engine {
     this.state = 'starting'
     const [program, ...args] = this.command ?? [process.execPath, join(createRequire(import.meta.url).resolve('@arabold/docs-mcp-server/package.json'), '../dist/index.js')]
     const counts = pathToFileURL(join(import.meta.dirname, 'meter.mjs')).href
-    const child = this.child = spawn(program, ['--import', counts, ...args, 'server', '--protocol', 'http', '--host', '127.0.0.1', '--port', String(this.port), '--resume', '--no-logo'],
+    const child = this.child = spawn(program, [`--max-old-space-size=${LARGEST}`, '--import', counts, ...args, 'server', '--protocol', 'http', '--host', '127.0.0.1', '--port', String(this.port), '--resume', '--no-logo'],
       { env: envOf(this.settings(), this.folder), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true })
     let last = ''
     for (const s of [child.stdout, child.stderr]) s.on('data', d => { last = (last + d).slice(-2000) })
@@ -58,6 +60,8 @@ export class Engine {
       catch { await wait(this.pause) }
     }
   }
+  /** The process that runs it, or null. */
+  get pid() { return this.child?.pid ?? null }
   async stop() {
     this.isWanted = false
     const { child } = this

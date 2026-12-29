@@ -57,7 +57,7 @@ test('a computer gets docs along with a message, and the message is neither kept
   assert.equal(found.status, 200); assert.match(found.json.text, /## zorb\nhttps:\/\/docs.example.com\/zorb\/one/)
   assert.equal((await look({ prompt: 'nothing of note' })).json.text, '')
   const { log } = (await h.ask('GET', '/api/state')).json
-  assert.deepEqual(log.map(l => [l.who, l.tool, l.library, l.about]), [['PC', 'automatic lookup', 'zorb', '']])
+  assert.deepEqual(log.map(l => [l.who, l.tool, l.library, l.about]), [['PC', 'automatic lookup', '', 'nothing fits this prompt'], ['PC', 'automatic lookup', 'zorb', '']])
   assert.equal(JSON.stringify(log).includes('secret') || h.said.join().includes('secret'), false)
   await look({ prompt: 'use zod', deps: [dep('nowhere-lib')] })
   await h.ask('PUT', '/api/settings', { autoAdd: false })

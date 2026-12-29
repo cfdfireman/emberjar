@@ -1,11 +1,12 @@
 // The web server: the page, what it asks for, the computers' reports, the MCP endpoint and the installers.
 import { createReadStream, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { listFiles } from './files.mjs'
 import { cleanName } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
 import { Setups } from './setup.mjs'
-import { asked } from './traffic.mjs'
+import { asked, STATUS } from './traffic.mjs'
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/help.js': 'help.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
@@ -17,14 +18,17 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, live: { left: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
 const SECRETS = ['githubToken', 'embedKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
   const next = { ...before }
   for (const [k, v] of Object.entries(given ?? {})) {
     if (!Object.hasOwn(DEFAULTS, k)) throw new Refused(400, `There is no setting ${k.slice(0, 40)}.`)
-    if (k === 'allowedHosts') {
+    if (k === 'live') {
+      // Where each part of the Live page stands, or that it is off. What is in none of the lists is in its usual place.
+      if (!v || typeof v !== 'object' || Object.keys(v).sort().join() !== 'left,off,right' || !Object.values(v).every(l => Array.isArray(l) && l.length <= 200 && l.every(id => typeof id === 'string' && /^[a-z]{1,20}(?::[0-9a-f]{12})?$/.test(id)))) throw new Refused(400, 'That is no layout.')
+    } else if (k === 'allowedHosts') {
       if (!Array.isArray(v) || v.length > 200 || !v.every(h => typeof h === 'string' && /^[\w*.-]{1,200}$/.test(h))) throw new Refused(400, 'A host is a name such as docs.example.com or *.example.com.')
     } else if (typeof v !== typeof DEFAULTS[k] || String(v).length > 500) throw new Refused(400, `${k} can not be that.`)
     if (k === 'historyDays' && (!Number.isInteger(v) || v < 0 || v > 3650)) throw new Refused(400, 'The history is kept for ever, or for 1 to 3650 days.')
@@ -35,12 +39,12 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
   const scripts = { ps1: readFileSync(join(folder, 'install', 'install.ps1'), 'utf8'), sh: readFileSync(join(folder, 'install', 'install.sh'), 'utf8') }
-  const setups = new Setups()
+  const setups = new Setups(), began = Date.now()
   const computers = () => keys.list().filter(k => k.role === 'computer')
 
   function addressOf(q) {
@@ -68,7 +72,12 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     // What is too much is let go by, so that the answer still arrives; what never ends is cut off.
     for await (const p of q) { if ((size += p.length) <= most) parts.push(p); else if (size > most * 20) q.destroy() }
     if (size > most) throw new Refused(413, 'That is too much at once.')
-    try { return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}') } catch { throw new Refused(400, 'That is not JSON.') }
+    let body = Buffer.concat(parts)
+    // As it came over the net, for the traffic; and as text, for who wants to see it.
+    q.bytes = size
+    if (q.headers['content-encoding'] === 'gzip') try { body = gunzipSync(body, { maxOutputLength: most }) } catch { throw new Refused(400, 'That can not be unpacked, or is too much.') }
+    q.text = body.toString('utf8')
+    try { return JSON.parse(q.text || '{}') } catch { throw new Refused(400, 'That is not JSON.') }
   }
   const send = (r, code, body, more = {}) => {
     const isText = typeof body === 'string' || Buffer.isBuffer(body)
@@ -77,10 +86,13 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100), history: history.view(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
+
+  /** A computer that is no longer paired leaves nothing behind. */
+  const gone = id => { for (const x of [status, traffic, setups, contacts]) x.forget(id) }
 
   const lines = (at, code) => ({
     tray: `irm '${at}/install.ps1?code=${code}' | iex`, node: `irm '${at}/install.ps1?code=${code}&app=node' | iex`, linux: `curl -fsSL '${at}/install.sh?code=${code}' | sh`,
@@ -124,7 +136,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const { code, name, os } = await json(q, 10_000)
       const made = keys.pair(code, name, os)
       if (!made) throw new Refused(403, 'This code is used up or too old.')
-      for (const m of status.view()) if (!keys.has(m.id)) { status.forget(m.id); traffic.forget(m.id) }
+      for (const m of status.view()) if (!keys.has(m.id)) gone(m.id)
       // The line that does it all: the program connects the AI tools as soon as it reports.
       if (made.all) setups.ask(made.id, { docs: true }, 15 * 60_000)
       status.tell()
@@ -141,34 +153,45 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const said = await json(q), before = status.all.get(key.id)
       if (!status.report(key, said)) throw new Refused(400, 'That is not a report.')
       traffic.lives(key.id, q)
-      traffic.trade(key.id, said, undefined, 'live status')
-      traffic.direct(key.id, before, status.all.get(key.id))
-      const next = setups.next(key.id, status.all.get(key.id))
-      return next ? send(r, 200, { setup: next }) : send(r, 204)
+      const after = status.all.get(key.id)
+      traffic.add(key.id, 'up', q.bytes, STATUS)
+      traffic.direct(key.id, before, after)
+      contacts.report(key.id, q.text, q.bytes, before, after)
+      const next = setups.next(key.id, after)
+      // Reports may come packed from now on.
+      return next ? send(r, 200, { setup: next }, { 'accept-encoding': 'gzip' }) : send(r, 204, undefined, { 'accept-encoding': 'gzip' })
     }
     if (is('POST', '/api/history')) {
       const key = who(q, 'computer'), sent = await json(q, 4 << 20)
-      traffic.trade(key.id, sent, undefined, 'conversation history')
+      traffic.add(key.id, 'up', q.bytes, 'conversation history'); contacts.add(key.id, 'history', q.bytes)
       const kept = history.put(key.name, sent)
       if (kept === null) throw new Refused(400, 'That is no history.')
       return send(r, 200, { kept })
     }
     if (is('POST', '/api/connect')) {
-      const token = keys.connect(who(q, 'computer'), await json(q, 10_000))
+      const key = who(q, 'computer'), token = keys.connect(key, await json(q, 10_000))
+      contacts.add(key.id, 'setup', q.bytes)
       if (token === null) throw new Refused(400, 'That is not an AI tool.')
       status.tell()
       return send(r, 200, { key: token })
     }
-    // Asked for often while somebody looks at it, so it is not itself counted.
-    if (is('GET', '/api/traffic')) return send(r, 200, { lanes: traffic.near(who(q, 'computer').id) })
+    // Asked for often while somebody looks at it, so it is no traffic of its own; how often is told with what the computer does here.
+    if (is('GET', '/api/traffic')) {
+      const { id } = who(q, 'computer')
+      contacts.add(id, 'picture')
+      return send(r, 200, { lanes: traffic.near(id), contact: contacts.view(id) })
+    }
     if (is('POST', '/api/lookup')) {
       const key = who(q, 'computer'), began = Date.now()
       const wanted = await json(q, 100_000)
-      traffic.trade(key.id, wanted, undefined, 'docs for a prompt')
-      const { text, libraries, coming } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log })
-      // Which libraries, but nothing of what the person wrote.
-      if (text) mcp.note({ at: began, who: key.name, tool: 'automatic lookup', about: coming.length ? `reading ${coming.join(', ')}` : '', library: libraries.join(', '), ms: Date.now() - began, ok: true })
-      traffic.add(key.id, 'down', Buffer.byteLength(text), libraries.length ? `${libraries.join(', ')} docs` : 'no docs fit')
+      traffic.add(key.id, 'up', q.bytes, 'lookup for a prompt'); contacts.add(key.id, 'docs', q.bytes)
+      // Earlier conversations go along only on a computer that itself keeps them here.
+      const past = wanted.past === true && ['new', 'all'].includes(status.all.get(key.id)?.setup?.history) ? history : null
+      const { text, libraries, coming, talks } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log, past })
+      // Which libraries and how much, but nothing of what the person wrote.
+      const about = [talks > 0 && `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}`, coming.length > 0 && `reading ${coming.join(', ')}`, !text && 'nothing fits this prompt'].filter(Boolean).join(', ')
+      activity.add({ at: began, who: key.name, tool: 'automatic lookup', about, library: libraries.join(', '), ms: Date.now() - began, ok: true })
+      traffic.add(key.id, 'down', Buffer.byteLength(text), libraries.length ? `${libraries.join(', ')} docs` : talks > 0 ? 'earlier conversations' : 'nothing fits')
       return send(r, 200, { text })
     }
     if (is('POST', '/api/login')) {
@@ -181,6 +204,12 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     const admin = who(q, 'admin')
     if (is('GET', '/api/state')) return send(r, 200, state())
     if (is('GET', '/api/events')) return events(q, r, admin)
+    if (is('GET', '/api/memory')) return send(r, 200, memory.all)
+    if (is('GET', '/api/activity')) return send(r, 200, activity.all)
+    if (is('DELETE', '/api/activity')) { activity.clear(); return send(r, 200, state()) }
+    // The last report of a computer, letter by letter.
+    const said = /^\/api\/reports\/([0-9a-f]{12})$/.exec(at)?.[1]
+    if (said && q.method === 'GET' && contacts.raw(said)) return send(r, 200, { text: contacts.raw(said) })
     if (is('GET', '/api/presets')) return send(r, 200, await docs.presets())
     if (is('GET', '/api/search')) return send(r, 200, await docs.search({ query: (url.searchParams.get('q') ?? '').slice(0, 500), library: url.searchParams.get('library') ?? '', limit: 8, maxChars: 20_000 }))
     if (at === '/api/history' && q.method === 'GET') {
@@ -198,12 +227,13 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       return send(r, 200, { ...keys.make(role, cleanName(name) || 'AI tools'), at: addressOf(q) })
     }
     if (is('POST', '/api/setup')) {
-      const { id, tools, docs: withDocs, off, history: keep } = await json(q)
+      const { id, tools, docs: withDocs, off, history: keep, first } = await json(q)
       const c = status.view().find(c => c.id === id)
       if (!c?.online) throw new Refused(409, 'That computer is offline.')
       if (!c.setup) throw new Refused(409, 'The program on that computer is too old for this. It updates by itself within a few hours.')
       if (keep !== undefined && c.setup.history === null) throw new Refused(409, 'The program on that computer is too old to send its conversations. It updates by itself within a few hours.')
-      setups.ask(id, { tools, docs: withDocs, off, history: keep }); status.tell()
+      if (first !== undefined && c.setup.first === null) throw new Refused(409, 'The program on that computer is too old for this. It updates by itself within a few hours.')
+      setups.ask(id, { tools, docs: withDocs, off, history: keep, first }); status.tell()
       return send(r, 202, { ok: true })
     }
     if (is('POST', '/api/docs')) { const { source, library, version: v, every, maxPages } = await json(q); return send(r, 200, await docs.add({ source, library, version: v, every, maxPages })) }
@@ -218,7 +248,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     if (is('POST', '/api/update')) { update.check().catch(e => log(e.message)); return send(r, 202, { ok: true }) }
     const [, kind, id, what] = /^\/api\/(keys|docs)\/([0-9a-f]+)(?:\/(refresh))?$/.exec(at) ?? []
     let isDone = null
-    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { status.forget(id); traffic.forget(id); setups.forget(id); status.tell() } }
+    if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { gone(id); status.tell() } }
     if (kind === 'docs' && q.method === 'DELETE' && !what) isDone = await docs.remove(id)
     if (kind === 'docs' && q.method === 'POST' && what) isDone = docs.refresh(id)
     if (kind === 'docs' && q.method === 'PATCH') isDone = docs.setEvery(id, (await json(q)).every)
@@ -229,9 +259,13 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   /** The state, whenever it has changed, and looked at every other second for what does not tell by itself. */
   function events(q, r, admin) {
     r.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
-    let before = '', quiet = 0
+    let before = '', quiet = 0, heard = Date.now()
     const tell = () => {
       if (!keys.has(admin.id)) return r.end()
+      // A page that sleeps does not read. What it would get must not pile up here: it hears how things are when it reads again, and one that
+      // does not for a minute is let go. It comes back by itself.
+      if (r.writableNeedDrain) { if (Date.now() - heard > patience) r.destroy(); return }
+      heard = Date.now()
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }

@@ -112,7 +112,7 @@ export function reach(tool) {
 
 /** An amount of data in words. */
 export const amount = n => n < 1000 ? `${n} B` : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999.5e6 ? `${+(n / 1e6).toFixed(1)} MB` : `${+(n / 1e9).toFixed(1)} GB`
-const STATUS = 'live status'
+export const STATUS = 'live status'
 /** The ways data goes, each in both directions, and a line for each that was used. `down` is towards the computers, and towards Emberjar on one's own network. */
 export function flows(lanes, computers) {
   const nameOf = id => computers.find(c => c.id === id)?.name ?? 'another AI tool'
@@ -123,13 +123,13 @@ export function flows(lanes, computers) {
   })
   // That a computer tells how it is goes on all the time: it stands last.
   const lines = all.sort((a, b) => (a.what === STATUS) - (b.what === STATUS) || b.on - a.on || b.at - a.at)
-  return { lines, isIdle: !lines.some(l => l.on), ways: ways(all, computers) }
+  return { lines, isIdle: !lines.some(l => l.on), isRoutine: lines.some(l => l.on) && lines.every(l => !l.on || l.what === STATUS), ways: ways(all, computers) }
 }
 /** What to draw: Emberjar's way to the internet, and each computer with its two ways. Beyond four they share the last place. */
 function ways(all, computers) {
   const way = (kind, is = () => true) => Object.fromEntries(['down', 'up'].map(w => {
     const on = all.filter(l => l.on && l.kind === kind && l.way === w && is(l.pc))
-    return [w, { on: on.length > 0, rate: on.reduce((sum, l) => sum + (l.rate ?? 0), 0) }]
+    return [w, { on: on.length > 0, isRoutine: on.length > 0 && on.every(l => l.what === STATUS), rate: on.reduce((sum, l) => sum + (l.rate ?? 0), 0) }]
   }))
   const known = new Set(computers.map(c => c.id)), others = all.some(l => l.kind === 'pc' && !known.has(l.pc))
   const each = computers.map(c => ({ name: c.name, online: c.online, ids: [c.id] })).concat(others ? { name: 'Another AI tool', online: true, ids: null } : [])
@@ -142,3 +142,113 @@ function ways(all, computers) {
 export const speed = rate => rate > 0 ? `${amount(rate)}/s` : ''
 /** What the picture shows, for who can't see it. */
 export const flowWords = f => f.isIdle ? 'No data is flowing right now' : `Data is flowing: ${f.lines.filter(l => l.on).map(l => `${l.from} to ${l.to}, ${l.what}`).join('; ')}`
+
+// --- the Live page's widgets ---
+/** Every part of the Live page: what it shows, and where it stands as long as nobody has moved it. Each computer has one of its own. */
+export const WIDGETS = {
+  jar: { name: 'Ember jar', about: 'An ember for each AI tool', at: 'left' },
+  lookups: { name: 'Recent lookups', about: 'What your AI tools searched here last', at: 'left' },
+  server: { name: 'This server', about: 'Version, memory and how long it has run', at: 'left' },
+  pc: { name: 'Computer', about: 'What the AI tools on a computer are doing', at: 'right' },
+  flow: { name: 'Data on its way', about: 'The picture of what flows where', at: 'right' },
+  lanes: { name: 'Traffic list', about: 'The same in words, with amounts', at: 'right' },
+  contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'right' },
+  waiting: { name: 'Waiting for you', about: 'Only the tools that need an answer', at: 'off' },
+  left: { name: 'Time left', about: 'What is at work and when it may be done', at: 'off' },
+  limits: { name: 'Usage limits', about: 'How much of your plans is used, on all computers', at: 'off' },
+  docs: { name: 'Docs library', about: 'What is here, being read or failed', at: 'off' },
+  history: { name: 'Conversation history', about: 'The newest conversations', at: 'off' },
+}
+export const COLUMNS = ['left', 'right']
+/** Where everything stands: as it was put, and what is new in its usual place. What is no longer there is left out. */
+export function arrange(saved, computers) {
+  const usual = Object.entries(WIDGETS).flatMap(([id, w]) => id === 'pc' ? computers.map(c => ({ id: `pc:${c.id}`, at: w.at })) : [{ id, at: w.at }])
+  const known = new Set(usual.map(u => u.id)), seen = new Set(), out = {}
+  for (const at of [...COLUMNS, 'off']) out[at] = (saved?.[at] ?? []).filter(id => known.has(id) && !seen.has(id) && seen.add(id))
+  usual.forEach(({ id, at }, i) => {
+    if (seen.has(id)) return
+    // Behind the one that usually stands before it, where that is still in this column.
+    const before = usual.slice(0, i).reverse().find(u => out[at].includes(u.id))
+    out[at].splice(before ? out[at].indexOf(before.id) + 1 : 0, 0, id); seen.add(id)
+  })
+  return out
+}
+/** The widget is put to that place of a column, or `off`. The place counts without the widget itself. */
+export function moved(layout, id, to, place = Infinity) {
+  const next = Object.fromEntries(Object.entries(layout).map(([at, all]) => [at, all.filter(x => x !== id)]))
+  next[to].splice(Math.max(0, Math.min(place, next[to].length)), 0, id)
+  return next
+}
+/** One step with the keyboard or a button. On a narrow screen the right column stands under the left one, so up and down go on across. */
+export function stepped(layout, id, way) {
+  const at = COLUMNS.find(c => layout[c].includes(id)), other = at === 'left' ? 'right' : 'left'
+  if (!at) return layout
+  const place = layout[at].indexOf(id)
+  if (way === 'across') return moved(layout, id, other, place)
+  if (way === 'up') return place > 0 ? moved(layout, id, at, place - 1) : at === 'right' ? moved(layout, id, 'left') : layout
+  return place < layout[at].length - 1 ? moved(layout, id, at, place + 1) : at === 'left' ? moved(layout, id, 'right', 0) : layout
+}
+export const widgetName = (id, computers) => id.startsWith('pc:') ? computers.find(c => id === `pc:${c.id}`)?.name ?? WIDGETS.pc.name : WIDGETS[id].name
+
+/** A time that runs on, in the tray app's words. */
+export const span = s => s < 60 ? `${Math.max(0, Math.floor(s))}s` : s < 3600 ? `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`
+/** The time beside a line. Where it runs, it goes on here between two reports. */
+export const timeOf = (l, seen, now = Date.now()) => l.runs > 0 ? [span(l.runs + Math.max(0, now - seen) / 1000), ...l.time.split(' · ').slice(1)].join(' · ') : l.time
+
+const atWork = (computers, is) => computers.filter(c => c.online).flatMap(c => shown(c).filter(is).map(t => ({ computer: c.name, tool: t })))
+export const waitingOf = computers => atWork(computers, t => ['waiting', 'maybe', 'error'].includes(t.state)).map(({ computer, tool: t }) => ({ computer, name: t.name, state: t.state, word: t.word, at: t.at }))
+/** What is at work, each session with what is known of its end. */
+export const leftOf = computers => atWork(computers, t => t.state === 'working').flatMap(({ computer, tool: t }) => {
+  const heads = t.lines.filter(l => l.mark === 'head' && (l.state === null || l.state === 'working'))
+  return heads.length ? heads.map(l => ({ computer, name: t.name, task: l.text, about: l.about, time: l.time })) : [{ computer, name: t.name, task: t.word, about: '', time: '' }]
+})
+/** The limits of the plans, as the tray app tells them: one line for each window. */
+export const limitsOf = computers => computers.filter(c => c.online).flatMap(c => shown(c).map(t => ({ computer: c.name, name: t.name, all: t.lines.flatMap(l => { const m = l.mark === 'note' && /^(.{1,60}): (\d{1,4}) %$/.exec(l.text); return m ? [{ name: m[1], used: +m[2], note: l.time }] : [] }) }))).filter(t => t.all.length > 0)
+
+// --- what a computer has to do with this hub ---
+const WHY = {
+  changed: ['Status report: something changed', 'A tool started, stopped, took a step or needs you. Looked at once a second, sent only when it is so.'],
+  clock: ['Status report: only a running time went on', 'Programs from before tray app 0.13 send these every second while a tool works.'],
+  regular: ['Status report: nothing new', 'Sent every 15 seconds, so that this hub knows the computer is still on.'],
+  picture: ['Asked for the data-flow picture', 'Only while its list or island is open there.'],
+  docs: ['Lookup for a prompt', 'You sent a prompt, and what fits it was looked up.'],
+  history: ['Conversation history', 'New messages, where you switched that on.'],
+  setup: ['Setting up AI tools', 'It fetched a key for one of its tools.'],
+}
+export function contactOf(contact) {
+  const all = (contact?.kinds ?? []).map(k => ({ ...k, title: WHY[k.kind][0], about: WHY[k.kind][1] })), routine = all.filter(k => ['changed', 'clock', 'regular'].includes(k.kind))
+  const sum = (of, k) => of.reduce((n, x) => n + x[k], 0), n = sum(routine, 'minute')
+  return { all, words: contact ? `${n === 0 ? 'No status report' : `${n} status report${n === 1 ? '' : 's'}, ${amount(sum(routine, 'minuteBytes'))},`} in the last minute` : 'Nothing since the server started', real: sum(all, 'count') - sum(routine, 'count') - sum(all.filter(k => k.kind === 'picture'), 'count') }
+}
+/** A report in plain words: a heading and points for each part of it. */
+export function reportOf(raw) {
+  const r = JSON.parse(raw), at = ms => ms > 0 ? new Date(ms).toLocaleTimeString() : 'never', out = []
+  out.push({ title: 'The program', points: [`${r.app} on ${r.os === 'linux' ? 'Linux' : 'Windows'}`] })
+  for (const t of (r.tools ?? []).filter(t => t.there)) out.push({ title: t.name, points: [
+    [t.word || t.state, t.model && `model ${t.model}`, t.source && `in ${t.source}`, t.at && `last active ${new Date(t.at).toLocaleTimeString()}`].filter(Boolean).join(', '),
+    t.web && `Last used the web at ${at(t.web.asked)}${t.web.bytes ? `, ${amount(t.web.bytes)} so far` : ''}`, t.ai && `Last asked its AI model at ${at(t.ai.asked)}, last answer at ${at(t.ai.got)}`,
+    ...(t.lines ?? []).map(l => `${'– '.repeat(l.depth)}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)].filter(Boolean) })
+  const none = (r.tools ?? []).filter(t => !t.there).map(t => t.name)
+  if (none.length) out.push({ title: 'Not found there', points: [none.join(', ')] })
+  if (r.setup) out.push({ title: 'How it is set up', points: [`Connected here: ${(r.setup.tools ?? []).filter(t => t.on).map(t => t.name).join(', ') || 'none'}`, `Not connected: ${(r.setup.tools ?? []).filter(t => !t.on).map(t => t.name).join(', ') || 'none'}`, `Conversation history: ${r.setup.history === 'off' || !r.setup.history ? 'off' : 'on'}`] })
+  return out
+}
+/** What the traffic was, for a page that lists only lookups. */
+export function besides(computers) {
+  const all = computers.map(c => ({ name: c.name, ...contactOf(c.contact) })).filter(c => c.all.length > 0)
+  return all.map(c => `${c.name}: ${c.words}`)
+}
+
+/** The memory over the last day as two lines, from nothing up to a round number, and where the pointer finds what. */
+export function memoryOf(all, wide = 460, high = 110) {
+  if (all.length < 2) return null
+  const most = Math.max(...all.flatMap(m => [m.hub, m.engine ?? 0])), top = [100, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000].find(n => n >= most * 1.05) ?? Math.ceil(most / 1000) * 1000 + 1000
+  const from = all[0].at, to = all.at(-1).at, x = m => Math.round((m.at - from) / Math.max(1, to - from) * wide * 10) / 10, y = n => Math.round((high - n / top * high) * 10) / 10
+  const line = k => all.filter(m => m[k] !== null).map((m, i) => `${i ? 'L' : 'M'}${x(m)} ${y(m[k])}`).join('')
+  return { top, wide, high, hub: line('hub'), engine: line('engine'), ends: { hub: y(all.at(-1).hub), engine: all.at(-1).engine === null ? null : y(all.at(-1).engine) }, most: { hub: Math.max(...all.map(m => m.hub)), engine: Math.max(...all.map(m => m.engine ?? 0)) }, hours: (to - from) / 3_600_000,
+    at: share => { const wanted = from + share * (to - from), m = all.reduce((a, b) => Math.abs(b.at - wanted) < Math.abs(a.at - wanted) ? b : a); return { ...m, x: x(m) } } }
+}
+export const lasted = (from, now = Date.now()) => { const min = Math.floor((now - from) / 60_000); return min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.floor(min / 1440)} d ${Math.floor(min / 60) % 24} h` }
+/** What the Activity page lists, by who asked. */
+export const KINDS = { all: 'All', tools: 'By an AI tool', prompts: 'For a prompt' }
+export const logOf = (log, kind) => log.filter(l => kind === 'all' || (l.tool === 'automatic lookup') === (kind === 'prompts'))

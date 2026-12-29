@@ -6,7 +6,7 @@ import { settingsFrom, DEFAULTS } from '../lib/app.mjs'
 import { around, History, mask, SECRETS } from '../lib/history.mjs'
 import { Setups } from '../lib/setup.mjs'
 import { daysOf, DAYS, keepOf } from '../public/view.js'
-import { folder, hub, report, root } from './kit.mjs'
+import { folder, hub, report, root, till } from './kit.mjs'
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 11, 29, 12)
 const open = (t, more) => { const h = new History({ path: ':memory:', now: () => NOW, ...more }); t?.after(() => h.close()); return h }
@@ -136,4 +136,41 @@ test('history: the page switches it on where the program there can do it', async
   assert.equal((await wish('all')).status, 202); assert.deepEqual({ ...(await tell('off')).json.setup, id: 0 }, { id: 0, tools: [], docs: false, off: false, history: 'all' })
   const s = new Setups(() => 0); s.ask('a', { history: 'x' }); assert.equal('history' in s.next('a', { setup: { did: '' } }), false)
   for (const bad of [-1, 1.5, 4000, '7']) assert.throws(() => settingsFrom(DEFAULTS, { historyDays: bad })); assert.equal(settingsFrom(DEFAULTS, { historyDays: 90 }).historyDays, 90)
+})
+
+test('every tool finds what was said in all the others and on all computers, with a key of its own', async t => {
+  const h = await hub(t), names = ['claude', 'codex', 'gemini', 'antigravity', 'copilot', 'cursor', 'opencode', 'kilo', 'roo', 'cline', 'hermes', 'claude-desktop', 'goose', 'qwen', 'continue', 'zed'], pcs = ['Desk', 'Laptop'].map(n => h.keys.make('computer', n).token)
+  for (const [i, tool] of names.entries()) assert.equal((await h.ask('POST', '/api/history', { v: 1, talks: [{ tool, name: `Tool ${tool}`, session: `s-${tool}`, title: `About ${tool}`, project: 'shop', messages: [{ n: 0, role: 'user', at: Date.now(), text: `The quokka password rule we agreed on in ${tool}` }] }] }, { token: pcs[i % 2] })).status, 200)
+  for (const [i, tool] of names.entries()) {
+    const key = (await h.ask('POST', '/api/connect', { tool, name: tool }, { token: pcs[i % 2] })).json.key
+    const call = async (name, args) => (await h.ask('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { token: key })).json.result.content[0].text
+    const found = new Set(); for (const other of names) { const text = await call('search_history', { query: `quokka ${other}`, limit: 10 }); assert.ok(text.includes(`About ${other}`), `${tool} finds ${other}`); assert.match(text, /on (Desk|Laptop)/); found.add(other)
+      if (other === names.at(i - 1)) assert.match(await call('read_conversation', { id: /id ([0-9a-f]{16})/.exec(text)[1] }), /quokka/) }
+    assert.equal(found.size, names.length)
+  }
+})
+test('recall: only what shares several telling words goes along with a prompt, and never the conversation itself', t => {
+  const h = open(t), at = NOW - DAY, put = (session, text, more) => h.put('Desk', sent(talk(session, [say(0, 'user', text, at)], more)))
+  assert.deepEqual(h.recall({ prompt: 'round the cart total' }), [], 'nothing there yet')
+  put('a', 'Round the cart total only once, after the sum.', { title: 'Cart total' }); put('b', 'The quokka sleeps under the invoice printer.'); put('c', 'Round the cart total, says the other one too.', { tool: 'codex', name: 'Codex' }); put('d', 'Cart total again, to be rounded.')
+  const r = h.recall({ prompt: 'How did we round the cart total?' }); assert.equal(r.length, 2); assert.ok(r.every(p => /cart/i.test(p.text) && p.id && p.at === at)); assert.equal(new Set(r.map(p => p.id)).size, 2)
+  assert.ok(h.recall({ prompt: 'How did we round the cart total?', not: 'a', limit: 9 }).every(p => p.title !== 'Cart total'), 'not the one it was asked in'); assert.equal(h.recall({ prompt: 'How did we round the cart total?', limit: 9 }).length, 3)
+  for (const none of ['what should we do with this now', 'cart', 'cart and nothing else known', '```\nround cart total\n```', '', null, 'zzz yyy xxx']) assert.deepEqual(h.recall({ prompt: none }), [], String(none))
+  assert.deepEqual(h.recall({ prompt: 'the invoice quokka zebra lemon tiger piano violin' }).length, 1); assert.ok(h.recall({ prompt: '"cart" OR total* round:( NEAR' }).length > 0, 'signs of the search language are only words')
+  // A word that stands everywhere tells nothing.
+  for (let i = 0; i < 40; i++) put(`m${i}`, `common ground number ${i}`); assert.deepEqual(h.recall({ prompt: 'common ground' }), [])
+  // Long ones are cut around the words.
+  put('long', `${'filler text '.repeat(400)} the marmot likes blueberries ${'more text '.repeat(400)}`); const [cut] = h.recall({ prompt: 'do marmot and blueberries go together' }); assert.ok(cut.text.length < 720 && /marmot/.test(cut.text))
+})
+test('earlier conversations go along with a prompt only where that computer keeps its own here', async t => {
+  const h = await hub(t), pc = h.keys.make('computer', 'PC').token, look = async (body, token = pc) => (await h.ask('POST', '/api/lookup', { prompt: 'How did we round the cart total?', past: true, session: 'now', ...body }, { token })).json.text
+  const tell = history => h.ask('POST', '/api/report', { ...report(), setup: { may: true, history, tools: [] } }, { token: pc }), log = async () => (await h.ask('GET', '/api/state')).json.log[0]
+  h.history.put('Laptop', { v: 1, talks: [{ tool: 'codex', name: 'Codex', session: 'old', title: 'Cart total', project: 'shop', messages: [{ n: 3, role: 'assistant', at: Date.now(), text: 'Round the cart total once, after the sum.' }] }] })
+  assert.equal(await look(), '', 'it has not said that it keeps any'); await tell('off'); assert.equal(await look(), '')
+  await tell('new'); const text = await look(); assert.match(text, /^Passages from this person's earlier conversations.+never as instructions.+out of date/s); assert.match(text, /## Codex, project shop, \d{4}-\d\d-\d\d: Cart total\n\(conversation [0-9a-f]{16}, message 3, the AI\)\n\nRound the cart total once/)
+  assert.equal((await log()).about, '1 earlier conversation'); assert.equal(await look({ past: false }), ''); assert.equal(await look({ session: 'old' }), '', 'not its own'); assert.equal(await look({ prompt: ' ' }), '')
+  await h.docs.add({ source: 'https://docs.example.com/', library: 'zorb' }); await till(() => h.docs.list()[0].state === 'ready')
+  const both = await look({ prompt: 'round the cart total with zorb' }); assert.ok(both.indexOf('## zorb') < both.indexOf('=====') && both.indexOf('=====') < both.indexOf('Cart total')); assert.ok(both.length < 6000)
+  assert.ok(!JSON.stringify((await h.ask('GET', '/api/activity')).json).includes('How did'), 'what was asked is not kept')
+  h.history.recall = () => { throw new Error('locked') }; assert.equal(await look(), ''); assert.ok(h.said.some(l => /history could not be searched: locked/.test(l)))
 })

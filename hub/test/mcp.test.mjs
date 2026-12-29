@@ -4,7 +4,8 @@ import { Mcp, TOOLS, wrong } from '../lib/mcp.mjs'
 import { NEW } from './kit.mjs'
 
 const calls = []
-const mcp = new Mcp({ version: '1.0.0', computers: () => ['pc'], status: { words: (a, pcs) => `status ${JSON.stringify(a)} ${pcs}` }, engine: { call: async (n, a) => `${n} ${a.url}` },
+const noted = []
+const mcp = new Mcp({ note: e => noted.push(e), version: '1.0.0', computers: () => ['pc'], status: { words: (a, pcs) => `status ${JSON.stringify(a)} ${pcs}` }, engine: { call: async (n, a) => `${n} ${a.url}` },
   docs: { search: async a => { calls.push(a); if (a.query === 'boom') throw new Error('odd'); return a.query === 'none' ? [] : [{ library: 'react', version: '18', url: 'u1', text: 't1' }, { library: 'vue', version: '', url: 'u2', text: 't2' }] }, page: async (...a) => `page ${a.join()}`, add: async a => ({ library: a.source, version: a.version ?? '', url: '', kind: 'npm' }),
     list: () => [{ library: 'react', version: '18', state: 'ready' }, { library: 'a', version: '', state: 'reading' }, { library: 'b', version: '', state: 'failed', error: 'no' }] } })
 const who = { name: 'me' }
@@ -52,9 +53,7 @@ test('what each tool does', async () => {
   assert.equal(await say('agent_status', { all: true }), 'status {"all":true} pc')
   const bad = await call('fetch_page', { url: 'file:///etc/passwd' }); assert.deepEqual([bad.isError, /Only web/.test(bad.content[0].text)], [true, true])
   assert.equal((await call('search_docs', { query: 'boom' })).isError, true); assert.match((await call('search_docs', {})).content[0].text, /query is missing/)
-  assert.deepEqual([mcp.log[0].ok, mcp.log[1].about, mcp.log[1].who], [false, 'boom', 'me'])
-  for (let i = 0; i < 210; i++) await call('list_docs', {})
-  assert.equal(mcp.log.length, 200)
+  assert.deepEqual([noted.at(-1).ok, noted.at(-2).about, noted.at(-2).who], [false, 'boom', 'me'])
   const none = new Mcp({ docs: { list: () => [] } }); assert.match(await none.run('list_docs', {}), /empty/)
 })
 test('a library an agent looks for and that is not there is read in for the next time', async () => {

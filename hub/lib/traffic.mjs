@@ -1,6 +1,8 @@
 // What flows between the internet, this hub and the computers: which way, what and how much. Kept in memory only, and never what
 // a person wrote. `down` is towards the computers, `up` is towards the internet.
 export const FLOWS = 4000
+// That a computer tells how its tools are goes on all the time. It has a place of its own, so that it hides nothing else.
+export const STATUS = 'live status'
 const HOSTS = { 'devdocs.io': 'DevDocs', 'documents.devdocs.io': 'DevDocs', 'registry.npmjs.org': 'npm package', 'pypi.org': 'PyPI package', 'files.pythonhosted.org': 'PyPI package', 'api.github.com': 'look for updates', 'github.com': 'new version' }
 const plain = v => String(v).replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 80)
 const size = v => v === undefined || v === null ? 0 : Buffer.byteLength(typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v))
@@ -25,7 +27,7 @@ export class Traffic {
 
   /** `link` is `net` for the internet, `lan` for one's own network, a computer's id, or `other`. The amount is null where nobody can tell it. */
   add(link, way, bytes, what) {
-    const key = `${link} ${way}`, had = this.lanes.get(key), at = this.now(), isNew = !had || at - had.at >= FLOWS
+    const key = `${link} ${way}${what === STATUS ? ' status' : ''}`, had = this.lanes.get(key), at = this.now(), isNew = !had || at - had.at >= FLOWS
     const recent = [...(had?.recent ?? []).filter(r => at - r.at < FLOWS), { at, n: bytes ?? 0 }]
     this.lanes.set(key, { link, way, what: plain(what), at, bytes: (had?.bytes ?? 0) + (bytes ?? 0), isPart: bytes === null || had?.isPart === true, recent })
     // Told at once when it begins; how it goes on is looked at now and then.
@@ -93,5 +95,5 @@ export class Traffic {
     return [...this.lanes.values()].filter(l => !links || links.includes(l.link)).map(({ recent, ...l }) => ({ ...l, on: now - l.at < FLOWS, rate: Math.round(recent.reduce((sum, r) => now - r.at < FLOWS ? sum + r.n : sum, 0) / (FLOWS / 1000)) }))
   }
   /** For a computer: its own and the internet's, with ages, as its clock may be another. */
-  near(id) { const now = this.now(); return this.view(['net', id]).map(({ link, at, ...l }) => ({ ...l, link: link === 'net' ? 'net' : 'pc', ago: now - at })) }
+  near(id) { const now = this.now(); return this.view(['net', id]).sort((a, b) => (a.what === STATUS) - (b.what === STATUS)).map(({ link, at, ...l }) => ({ ...l, link: link === 'net' ? 'net' : 'pc', ago: now - at })) }
 }

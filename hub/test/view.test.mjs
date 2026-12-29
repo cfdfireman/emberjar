@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ago, amount, embers, flows, flowWords, headline, PARTS, presetsBy, reach, setupOf, shown, snippet, speed, TOOLS, until, visible, wantedOf, WAYS } from '../public/view.js'
+import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
+import { KINDS as CONTACTS } from '../lib/contacts.mjs'
+import { ago, amount, arrange, besides, contactOf, embers, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, reach, reportOf, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -70,4 +72,61 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
   const some = setupOf(c, new Set(['claude', 'docs'])); assert.equal(some.button, 'Connect 1 of 3'); assert.deepEqual(wantedOf(some.items, true), { tools: ['codex'], docs: false, off: true })
   assert.equal(setupOf({ ...c, isAsked: true }).button, 'Setting up…')
   assert.equal(setupOf({ ...c, setup: { ...setup, docs: null, tools: [setup.tools[0]] } }).isAll, true)
+})
+
+const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
+test('widgets: the usual layout, and each new one in its usual place', () => {
+  const usual = arrange(undefined, pcs)
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'server'], right: [A, B, 'flow', 'lanes', 'contact'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).right, ['flow', 'lanes', 'contact'])
+  // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
+  const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
+  assert.deepEqual(got.left, ['lookups', 'flow']); assert.deepEqual(got.right, [A, B, 'lanes', 'contact', 'jar']); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
+  const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
+})
+test('widgets: moved by hand, by steps, and off', () => {
+  const l = { left: ['jar', 'server'], right: [A, 'flow'], off: ['docs'] }
+  assert.deepEqual(moved(l, 'flow', 'left', 1), { left: ['jar', 'flow', 'server'], right: [A], off: ['docs'] }); assert.deepEqual(moved(l, 'jar', 'left', 1).left, ['server', 'jar']); assert.deepEqual(moved(l, 'jar', 'off').off, ['docs', 'jar']); assert.deepEqual(moved(l, 'jar', 'left', -5).left, ['jar', 'server'])
+  assert.deepEqual(stepped(l, 'server', 'up').left, ['server', 'jar']); assert.deepEqual(stepped(l, 'jar', 'down').left, ['server', 'jar']); assert.equal(stepped(l, 'jar', 'up'), l); assert.equal(stepped(l, 'flow', 'down'), l); assert.equal(stepped(l, 'docs', 'up'), l)
+  assert.deepEqual(stepped(l, A, 'up'), { left: ['jar', 'server', A], right: ['flow'], off: ['docs'] }, 'on a phone one column stands beneath the other'); assert.deepEqual(stepped(l, 'server', 'down').right, ['server', A, 'flow'])
+  assert.deepEqual(stepped(l, 'jar', 'across').right, ['jar', A, 'flow']); assert.deepEqual(stepped(l, 'flow', 'across').left, ['jar', 'flow', 'server']); assert.deepEqual([widgetName(B, pcs), widgetName('jar', pcs), widgetName('pc:x', pcs)], ['Laptop', 'Ember jar', 'Computer'])
+  for (const id of Object.values(arrange(null, pcs)).flat()) assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: [id], right: [], off: [] } }).live.left, [id])
+  for (const bad of [null, 5, [], {}, { left: [], right: [] }, { left: [5], right: [], off: [] }, { left: ['<b>'], right: [], off: [] }, { left: Array(201).fill('jar'), right: [], off: [] }, { left: 'jar', right: [], off: [] }]) assert.throws(() => settingsFrom(DEFAULTS, { live: bad }), /no layout/, JSON.stringify(bad))
+})
+test('a time that runs goes on between two reports', () => {
+  assert.deepEqual([span(5), span(80), span(3700), span(-3)], ['5s', '1m 20s', '1h 1m', '0s'])
+  assert.equal(timeOf({ time: '1m 20s · ≈ 50 s left', runs: 80 }, 1000, 6000), '1m 25s · ≈ 50 s left'); assert.equal(timeOf({ time: '1m 20s', runs: 80 }, 9000, 6000), '1m 20s', 'never back'); assert.equal(timeOf({ time: '5s', runs: 0 }, 0, 9e9), '5s')
+})
+const at = (name, tools, more) => ({ id: name, name, online: true, tools, ...more }), is = (name, state, lines = [], more) => ({ id: name, name, state, word: state, there: true, at: 5, lines, ...more }), head = (text, more) => ({ mark: 'head', text, about: '', time: '', state: null, ...more })
+test('widgets: who waits, what is at work, and the limits', () => {
+  const all = [at('Desk', [is('Claude', 'working', [head('shop', { about: 'done ~14:20', time: 'working', state: 'working' }), head('old', { state: 'idle' }), { mark: 'note', text: 'Session: 91 %', time: 'resets in 2 h' }, { mark: 'note', text: 'Half: 5 % of it', time: '' }, { mark: 'open', text: 'Raise it: 5 %', time: '' }]), is('Copilot', 'waiting')]), at('Lap', [is('Codex', 'working'), is('Gemini', 'waiting', [], { there: false })]), at('Off', [is('Claude', 'waiting')], { online: false })]
+  assert.deepEqual(waitingOf(all), [{ computer: 'Desk', name: 'Copilot', state: 'waiting', word: 'waiting', at: 5 }])
+  assert.deepEqual(leftOf(all), [{ computer: 'Desk', name: 'Claude', task: 'shop', about: 'done ~14:20', time: 'working' }, { computer: 'Lap', name: 'Codex', task: 'working', about: '', time: '' }])
+  assert.deepEqual(limitsOf(all), [{ computer: 'Desk', name: 'Claude', all: [{ name: 'Session', used: 91, note: 'resets in 2 h' }] }])
+})
+test('what a computer sends is told in plain words', () => {
+  const kind = (kind, minute, count = minute) => ({ kind, count, bytes: count * 1000, last: 1, minute, minuteBytes: minute * 1000 })
+  const c = contactOf({ since: 0, why: [], at: 0, kinds: [kind('changed', 3), kind('regular', 1), kind('picture', 9), kind('docs', 2)] }); assert.equal(c.words, '4 status reports, 4 KB, in the last minute'); assert.equal(c.real, 2); assert.match(c.all[0].title, /something changed/)
+  assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since the server started', []])
+  assert.deepEqual(besides([{ name: 'Desk', contact: { kinds: [kind('changed', 2)] } }, { name: 'New', contact: null }]), ['Desk: 2 status reports, 2 KB, in the last minute'])
+  for (const k of ['changed', 'clock', 'regular', 'picture', 'docs', 'history', 'setup']) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 7)
+})
+test('a report is readable, and nothing in it is left out', () => {
+  const raw = JSON.stringify({ v: 1, app: 'tray 0.13.0', os: 'windows', setup: { history: 'new', tools: [{ name: 'Codex', on: true }, { name: 'Cursor', on: false }] }, tools: [{ name: 'Claude', state: 'working', word: '', model: 'Opus', source: 'VS Code', at: '2026-12-28T12:00:00Z', there: true, web: { asked: 1000, got: 0, bytes: 5000 }, ai: { asked: 0, got: 1000 }, lines: [{ text: 'shop', depth: 0, about: '1 of 2', time: '' }, { text: 'Build', depth: 1, time: '5s' }] }, { name: 'Codex', there: false }] })
+  const r = reportOf(raw); assert.deepEqual(r.map(p => p.title), ['The program', 'Claude', 'Not found there', 'How it is set up']); assert.deepEqual(r[1].points.slice(-2), ['shop (1 of 2)', '– Build, 5s']); assert.match(r[1].points[0], /^working, model Opus, in VS Code, last active /); assert.match(r[1].points[1], /5 KB so far/); assert.match(r[1].points[2], /at never, last answer/)
+  assert.deepEqual(r[3].points, ['Connected here: Codex', 'Not connected: Cursor', 'Conversation history: on']); assert.deepEqual(reportOf('{"app":"x","os":"linux"}'), [{ title: 'The program', points: ['x on Linux'] }]); assert.deepEqual(reportOf('{"setup":{}}').at(-1).points, ['Connected here: none', 'Not connected: none', 'Conversation history: off'])
+  assert.deepEqual(reportOf(JSON.stringify({ tools: [{ name: 'A', state: 'idle', there: true, web: { asked: 5 } }] }))[1].points.length, 2)
+})
+test('memory: two lines, from nothing up, and what the pointer finds', () => {
+  assert.equal(memoryOf([]), null); assert.equal(memoryOf([{ at: 1, hub: 5, engine: 5 }]), null)
+  const m = memoryOf([{ at: 0, hub: 50, engine: null }, { at: 100, hub: 75, engine: 150 }, { at: 200, hub: 100, engine: 170 }], 200, 100)
+  assert.deepEqual([m.top, m.hub, m.engine, m.most], [200, 'M0 75L100 62.5L200 50', 'M100 25L200 15', { hub: 100, engine: 170 }]); assert.deepEqual(m.at(.6), { at: 100, hub: 75, engine: 150, x: 100 }); assert.deepEqual(m.ends, { hub: 50, engine: 15 })
+  assert.equal(memoryOf([{ at: 0, hub: 4500, engine: null }, { at: 0, hub: 1, engine: null }]).top, 6000); assert.equal(memoryOf([{ at: 0, hub: 1, engine: null }, { at: 9, hub: 1, engine: null }]).ends.engine, null)
+  assert.deepEqual([lasted(0, 59 * 60_000), lasted(0, 61 * 60_000), lasted(0, 1500 * 60_000)], ['59 min', '1 h 1 min', '1 d 1 h'])
+})
+test('the log by who asked, and routine traffic apart from the rest', () => {
+  const log = [{ tool: 'automatic lookup' }, { tool: 'search_docs' }]; assert.deepEqual(Object.keys(KINDS).map(k => logOf(log, k).length), [2, 1, 1])
+  const lane = (what, on = true, more) => ({ link: pcs[0].id, way: 'up', what, on, at: 5, bytes: 10, rate: 5, ...more }), two = pcs.map(p => ({ ...p, online: true }))
+  let f = flows([lane('live status'), lane('react docs', false)], two); assert.deepEqual([f.isIdle, f.isRoutine, f.ways.pcs[0].pc.up.isRoutine], [false, true, true])
+  f = flows([lane('live status'), lane('react docs')], two); assert.deepEqual([f.isRoutine, f.ways.pcs[0].pc.up.isRoutine, f.lines.at(-1).what], [false, false, 'live status']); assert.equal(flows([], two).isRoutine, false)
 })

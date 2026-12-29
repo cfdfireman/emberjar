@@ -9,8 +9,10 @@ const state = v => URGENCY.includes(v) ? v : 'none'
 /** The AI tools a computer has, and how the last thing the page asked for went. */
 const setup = s => s && typeof s === 'object' ? {
   may: s.may === true, docs: typeof s.docs === 'boolean' ? s.docs : null, history: ['new', 'all', 'off'].includes(s.history) ? s.history : null, did: text(s.did, 20),
-  tools: (Array.isArray(s.tools) ? s.tools : []).slice(0, 30).map(t => ({ id: text(t?.id, 30), name: text(t?.name, 60), on: t?.on === true })),
-  done: (Array.isArray(s.done) ? s.done : []).slice(0, 31).map(d => ({ name: text(d?.name, 60), ok: d?.ok === true, word: text(d?.word, 300) })),
+  // Whether its tools are told to look here first, and the AI tools there that only the person can connect.
+  first: typeof s.first === 'boolean' ? s.first : null, others: (Array.isArray(s.others) ? s.others : []).slice(0, 30).map(o => text(o, 30)).filter(Boolean),
+  tools: (Array.isArray(s.tools) ? s.tools : []).slice(0, 40).map(t => ({ id: text(t?.id, 30), name: text(t?.name, 60), on: t?.on === true, first: typeof t?.first === 'boolean' ? t.first : null })),
+  done: (Array.isArray(s.done) ? s.done : []).slice(0, 60).map(d => ({ name: text(d?.name, 60), ok: d?.ok === true, word: text(d?.word, 300) })),
 } : null
 
 /** Takes only what is known, each cut to a sane size: a computer's key must not be a way to fill the hub or the page. */
@@ -25,7 +27,7 @@ export function clean(body) {
       web: t?.web ? { asked: count(t.web.asked), got: count(t.web.got), bytes: count(t.web.bytes), what: text(t.web.what, 40) } : null,
       ai: t?.ai ? { asked: count(t.ai.asked), got: count(t.ai.got) } : null,
       lines: (Array.isArray(t?.lines) ? t.lines : []).slice(0, Math.max(0, room)).map(l => (room--, {
-        mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60),
+        mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60), runs: count(l?.runs),
         key: text(l?.key, 40), in: text(l?.in, 40), about: text(l?.about, 160), state: l?.mark === 'head' ? state(l?.state) : null,
       })),
     })),
