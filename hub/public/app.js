@@ -234,25 +234,26 @@ function drag(e, id) {
   // Near the edge the page goes along.
   clock = setInterval(() => { if (!last) return; const by = last.y < 110 ? -14 : last.y > innerHeight - 60 ? 14 : 0; if (by) { scrollBy(0, by); put() } }, 16)
 }
-const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'across', ArrowRight: 'across' }
+const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+const STEPS = [['up', '↑', 'Up', 'moveUp'], ['down', '↓', 'Down', 'moveDown'], ['left', '←', 'One column to the left', 'moveLeft'], ['right', '→', 'One column to the right', 'moveRight']]
 function widget(id, column) {
   const isPc = id.startsWith('pc:'), kids = SHOWN[isPc ? 'pc' : id](isPc ? state.computers.find(c => `pc:${c.id}` === id) : undefined), name = widgetName(id, state.computers)
   const look = `widget ${id === 'jar' ? 'jar' : 'pc'}`
   if (!local.isArranging) return h('section', { className: look, 'data-id': id, tip: id === 'jar' && TIPS.jar }, kids)
   return h('section', { className: `${look} arranging`, 'data-id': id }, h('div', { className: 'tools' },
-    h('button', { id: `w-grip-${id}`, className: 'grip', tip: TIPS.grip, ariaLabel: `Move ${name}`, onpointerdown: e => drag(e, id), onkeydown: e => { const way = ARROWS[e.key]; if (!way || e.key === (column === 'left' ? 'ArrowLeft' : 'ArrowRight')) return; e.preventDefault(); step(id, way) } }, h('span', { ariaHidden: 'true' }, '⠿'), h('span', { className: 'grow' }, name)),
-    [['up', '↑', 'Up'], ['down', '↓', 'Down'], ['across', '⇄', 'To the other column']].map(([way, sign, words]) => h('button', { id: `w-${way}-${id}`, tip: TIPS[way === 'up' ? 'moveUp' : way === 'down' ? 'moveDown' : 'across'], ariaLabel: `${name}: ${words}`, onclick: () => step(id, way) }, sign)),
+    h('button', { id: `w-grip-${id}`, className: 'grip', tip: TIPS.grip, ariaLabel: `Move ${name}`, onpointerdown: e => drag(e, id), onkeydown: e => { const way = ARROWS[e.key]; if (!way) return; e.preventDefault(); step(id, way) } }, h('span', { ariaHidden: 'true' }, '⠿'), h('span', { className: 'grow' }, name)),
+    STEPS.map(([way, sign, words, tip]) => h('button', { id: `w-${way}-${id}`, tip: TIPS[tip], disabled: way === 'left' && column === COLUMNS[0] || way === 'right' && column === COLUMNS.at(-1), ariaLabel: `${name}: ${words}`, onclick: () => step(id, way) }, sign)),
     h('button', { id: `w-hide-${id}`, tip: TIPS.hide, ariaLabel: `Hide ${name}`, onclick: () => place(moved(layout(), id, 'off'), `${name} is hidden`) }, 'Hide')),
   h('div', { className: 'clip', inert: true }, kids))
 }
 function live() {
-  const at = layout()
+  const at = layout(), some = COLUMNS.filter(c => local.isArranging || at[c].length > 0)
   return [h('div', { className: 'row' }, h('h1', { className: 'grow' }, headline(state.computers)), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to')),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
     local.isArranging && h('section', { className: 'shelf stack' }, h('p', {}, 'Drag a widget by its name, or use its buttons or the arrow keys. It stays that way on every device that opens this page.'),
       at.off.length > 0 && h('h2', {}, 'Widgets you can add'), at.off.length > 0 && h('div', { className: 'offers' }, at.off.map(id => h('button', { id: `w-show-${id}`, tip: TIPS.showWidget, onclick: () => { const name = widgetName(id, state.computers), to = WIDGETS[id.split(':')[0]].at; place(moved(layout(), id, to === 'off' ? 'right' : to, 0), `${name} is back at the top`) } }, h('strong', {}, `+ ${widgetName(id, state.computers)}`), h('span', { className: 'soft' }, WIDGETS[id.split(':')[0]].about)))),
-      h('div', {}, h('button', { id: 'usual', className: 'quiet', tip: TIPS.usual, onclick: () => place({ left: [], right: [], off: [] }, 'The usual layout is back') }, 'Usual layout'))),
-    h('div', { className: `live${COLUMNS.some(c => at[c].length === 0) && !local.isArranging ? ' one' : ''}` }, COLUMNS.map(c => h('div', { className: 'column', 'data-at': c }, at[c].map(id => widget(id, c)))))]
+      h('div', {}, h('button', { id: 'usual', className: 'quiet', tip: TIPS.usual, onclick: () => place({ left: [], middle: [], right: [], off: [] }, 'The usual layout is back') }, 'Usual layout'))),
+    h('div', { className: `live of${some.length}${local.isArranging ? ' open' : ''}` }, some.map(c => h('div', { className: 'column', 'data-at': c }, at[c].map(id => widget(id, c)))))]
 }
 
 // --- docs ---

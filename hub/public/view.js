@@ -199,21 +199,23 @@ export const WIDGETS = {
   jar: { name: 'Ember jar', about: 'An ember for each AI tool', at: 'left' },
   lookups: { name: 'Recent lookups', about: 'What your AI tools searched here last', at: 'left' },
   server: { name: 'This server', about: 'Version, memory and how long it has run', at: 'left' },
-  pc: { name: 'Computer', about: 'What the AI tools on a computer are doing', at: 'right' },
+  pc: { name: 'Computer', about: 'What the AI tools on a computer are doing', at: 'middle' },
   flow: { name: 'Data on its way', about: 'The picture of what flows where', at: 'right' },
   lanes: { name: 'Traffic list', about: 'The same in words, with amounts', at: 'right' },
-  contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'right' },
+  contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'middle' },
   waiting: { name: 'Waiting for you', about: 'Only the tools that need an answer', at: 'off' },
   left: { name: 'Time left', about: 'What is at work and when it may be done', at: 'off' },
   limits: { name: 'Usage limits', about: 'How much of your plans is used, on all computers', at: 'off' },
   docs: { name: 'Docs library', about: 'What is here, being read or failed', at: 'off' },
   history: { name: 'Conversation history', about: 'The newest conversations', at: 'off' },
 }
-export const COLUMNS = ['left', 'right']
+export const COLUMNS = ['left', 'middle', 'right']
 /** Where everything stands: as it was put, and what is new in its usual place. What is no longer there is left out. */
 export function arrange(saved, computers) {
   const usual = Object.entries(WIDGETS).flatMap(([id, w]) => id === 'pc' ? computers.map(c => ({ id: `pc:${c.id}`, at: w.at })) : [{ id, at: w.at }])
   const known = new Set(usual.map(u => u.id)), seen = new Set(), out = {}
+  // Kept when there were only two columns: what now usually stands in the middle goes there from the right one, and all else stays.
+  if (saved?.right && !saved.middle) { const isMiddle = id => usual.find(u => u.id === id)?.at === 'middle'; saved = { ...saved, middle: saved.right.filter(isMiddle), right: saved.right.filter(id => !isMiddle(id)) } }
   for (const at of [...COLUMNS, 'off']) out[at] = (saved?.[at] ?? []).filter(id => known.has(id) && !seen.has(id) && seen.add(id))
   usual.forEach(({ id, at }, i) => {
     if (seen.has(id)) return
@@ -229,14 +231,14 @@ export function moved(layout, id, to, place = Infinity) {
   next[to].splice(Math.max(0, Math.min(place, next[to].length)), 0, id)
   return next
 }
-/** One step with the keyboard or a button. On a narrow screen the right column stands under the left one, so up and down go on across. */
+/** One step with the keyboard or a button. On a narrow screen the columns stand beneath each other, so up and down go on in the next one. */
 export function stepped(layout, id, way) {
-  const at = COLUMNS.find(c => layout[c].includes(id)), other = at === 'left' ? 'right' : 'left'
+  const at = COLUMNS.find(c => layout[c].includes(id))
   if (!at) return layout
-  const place = layout[at].indexOf(id)
-  if (way === 'across') return moved(layout, id, other, place)
-  if (way === 'up') return place > 0 ? moved(layout, id, at, place - 1) : at === 'right' ? moved(layout, id, 'left') : layout
-  return place < layout[at].length - 1 ? moved(layout, id, at, place + 1) : at === 'left' ? moved(layout, id, 'right', 0) : layout
+  const place = layout[at].indexOf(id), before = COLUMNS[COLUMNS.indexOf(at) - 1], after = COLUMNS[COLUMNS.indexOf(at) + 1]
+  if (way === 'left' || way === 'right') { const to = way === 'left' ? before : after; return to ? moved(layout, id, to, place) : layout }
+  if (way === 'up') return place > 0 ? moved(layout, id, at, place - 1) : before ? moved(layout, id, before) : layout
+  return place < layout[at].length - 1 ? moved(layout, id, at, place + 1) : after ? moved(layout, id, after, 0) : layout
 }
 export const widgetName = (id, computers) => id.startsWith('pc:') ? computers.find(c => id === `pc:${c.id}`)?.name ?? WIDGETS.pc.name : WIDGETS[id].name
 

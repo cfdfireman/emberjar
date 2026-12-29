@@ -80,9 +80,10 @@ try {
       for (const x of await page.evaluate(() => [...document.querySelectorAll('button,input,select,summary,a')].filter(n => n.checkVisibility() && !n.closest('[data-tip]')).map(n => `${location.hash} ${n.localName} ${n.textContent.slice(0, 40) || n.id}`))) bare.add(x)
       for (const x of await page.evaluate(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode().catch(() => {}) } return [...(document.body.innerText.match(/\[object \w+\]|\bundefined\b|\bNaN\b/g) ?? []).map(w => `${location.hash} says ${w}`), ...[...document.images].filter(i => !i.naturalWidth).map(i => `${location.hash} lacks ${i.src}`)] })) wrong.push(x) }
     await open('live'); await webp(await page.screenshot(), `live${end}`)
+    await page.setViewportSize({ width: 1920, height: 1080 })
     for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: `state ${i}`, library: 'react' })
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
-    await webp(await page.locator('[data-id=flow]').screenshot(), `flow${end}`)
+    await webp(await page.locator('[data-id=flow]').screenshot(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
     await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)

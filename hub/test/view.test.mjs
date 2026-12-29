@@ -105,20 +105,23 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
 test('widgets: the usual layout, and each new one in its usual place', () => {
   const usual = arrange(undefined, pcs)
-  assert.deepEqual(usual, { left: ['jar', 'lookups', 'server'], right: [A, B, 'flow', 'lanes', 'contact'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
-  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).right, ['flow', 'lanes', 'contact'])
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact'])
   // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
   const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
-  assert.deepEqual(got.left, ['lookups', 'flow']); assert.deepEqual(got.right, [A, B, 'lanes', 'contact', 'jar']); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
+  assert.deepEqual(got.left, ['lookups', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes']], 'kept with two columns: the computers go to the middle, all else stays');
+  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', A], middle: [B, 'contact'], right: ['server', 'flow'], off: ['lanes', 'waiting', 'left', 'limits', 'docs', 'history'] })
+  const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
   const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
 })
 test('widgets: moved by hand, by steps, and off', () => {
-  const l = { left: ['jar', 'server'], right: [A, 'flow'], off: ['docs'] }
-  assert.deepEqual(moved(l, 'flow', 'left', 1), { left: ['jar', 'flow', 'server'], right: [A], off: ['docs'] }); assert.deepEqual(moved(l, 'jar', 'left', 1).left, ['server', 'jar']); assert.deepEqual(moved(l, 'jar', 'off').off, ['docs', 'jar']); assert.deepEqual(moved(l, 'jar', 'left', -5).left, ['jar', 'server'])
+  const l = { left: ['jar', 'server'], middle: [], right: [A, 'flow'], off: ['docs'] }, m = { ...l, middle: [B] }
+  assert.deepEqual(moved(l, 'flow', 'left', 1), { left: ['jar', 'flow', 'server'], middle: [], right: [A], off: ['docs'] }); assert.deepEqual(moved(l, 'jar', 'left', 1).left, ['server', 'jar']); assert.deepEqual(moved(l, 'jar', 'off').off, ['docs', 'jar']); assert.deepEqual(moved(l, 'jar', 'left', -5).left, ['jar', 'server'])
   assert.deepEqual(stepped(l, 'server', 'up').left, ['server', 'jar']); assert.deepEqual(stepped(l, 'jar', 'down').left, ['server', 'jar']); assert.equal(stepped(l, 'jar', 'up'), l); assert.equal(stepped(l, 'flow', 'down'), l); assert.equal(stepped(l, 'docs', 'up'), l)
-  assert.deepEqual(stepped(l, A, 'up'), { left: ['jar', 'server', A], right: ['flow'], off: ['docs'] }, 'on a phone one column stands beneath the other'); assert.deepEqual(stepped(l, 'server', 'down').right, ['server', A, 'flow'])
-  assert.deepEqual(stepped(l, 'jar', 'across').right, ['jar', A, 'flow']); assert.deepEqual(stepped(l, 'flow', 'across').left, ['jar', 'flow', 'server']); assert.deepEqual([widgetName(B, pcs), widgetName('jar', pcs), widgetName('pc:x', pcs)], ['Laptop', 'Ember jar', 'Computer'])
-  for (const id of Object.values(arrange(null, pcs)).flat()) assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: [id], right: [], off: [] } }).live.left, [id])
+  assert.deepEqual(stepped(l, A, 'up'), { left: ['jar', 'server'], middle: [A], right: ['flow'], off: ['docs'] }, 'on a phone one column stands beneath the other'); assert.deepEqual(stepped(m, 'server', 'down').middle, ['server', B]); assert.deepEqual([stepped(m, B, 'up').left, stepped(m, B, 'down').right], [['jar', 'server', B], [B, A, 'flow']])
+  assert.deepEqual(stepped(m, 'server', 'right').middle, [B, 'server']); assert.deepEqual([stepped(m, B, 'right').right, stepped(m, B, 'left').left], [[B, A, 'flow'], [B, 'jar', 'server']]); assert.deepEqual([stepped(m, 'jar', 'left'), stepped(m, 'flow', 'right')], [m, m], 'not over the edge'); assert.deepEqual([widgetName(B, pcs), widgetName('jar', pcs), widgetName('pc:x', pcs)], ['Laptop', 'Ember jar', 'Computer'])
+  for (const id of Object.values(arrange(null, pcs)).flat()) assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: [], middle: [id], right: [], off: [] } }).live.middle, [id])
+  assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: ['jar'], right: [], off: [] } }).live, { left: ['jar'], right: [], off: [] }, 'from a page that was still open during the update')
   for (const bad of [null, 5, [], {}, { left: [], right: [] }, { left: [5], right: [], off: [] }, { left: ['<b>'], right: [], off: [] }, { left: Array(201).fill('jar'), right: [], off: [] }, { left: 'jar', right: [], off: [] }]) assert.throws(() => settingsFrom(DEFAULTS, { live: bad }), /no layout/, JSON.stringify(bad))
 })
 test('a time that runs goes on between two reports', () => {

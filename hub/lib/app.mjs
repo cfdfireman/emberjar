@@ -18,7 +18,7 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, live: { left: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
 const SECRETS = ['githubToken', 'embedKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
@@ -27,7 +27,7 @@ export function settingsFrom(before, given) {
     if (!Object.hasOwn(DEFAULTS, k)) throw new Refused(400, `There is no setting ${k.slice(0, 40)}.`)
     if (k === 'live') {
       // Where each part of the Live page stands, or that it is off. What is in none of the lists is in its usual place.
-      if (!v || typeof v !== 'object' || Object.keys(v).sort().join() !== 'left,off,right' || !Object.values(v).every(l => Array.isArray(l) && l.length <= 200 && l.every(id => typeof id === 'string' && /^[a-z]{1,20}(?::[0-9a-f]{12})?$/.test(id)))) throw new Refused(400, 'That is no layout.')
+      if (!v || typeof v !== 'object' || !['left,middle,off,right', 'left,off,right'].includes(Object.keys(v).sort().join()) || !Object.values(v).every(l => Array.isArray(l) && l.length <= 200 && l.every(id => typeof id === 'string' && /^[a-z]{1,20}(?::[0-9a-f]{12})?$/.test(id)))) throw new Refused(400, 'That is no layout.')
     } else if (k === 'allowedHosts') {
       if (!Array.isArray(v) || v.length > 200 || !v.every(h => typeof h === 'string' && /^[\w*.-]{1,200}$/.test(h))) throw new Refused(400, 'A host is a name such as docs.example.com or *.example.com.')
     } else if (typeof v !== typeof DEFAULTS[k] || String(v).length > 500) throw new Refused(400, `${k} can not be that.`)
