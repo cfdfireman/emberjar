@@ -131,7 +131,7 @@ function flowPicture(f) {
   // Past Emberjar, around the outside: the way to the lowest computer is the outermost.
   const around = (y, k) => by => { const xs = x1 + 9 * (n - 1) - 18 * k + by, up = 14 + 18 * (n - 1 - k) + by, xr = x3 + 62 + 18 * k - by, end = y - 6 - by, r = 12
     return `M${xs} ${mid - 26}V${up + r}Q${xs} ${up} ${xs + r} ${up}H${xr - r}Q${xr} ${up} ${xr} ${up + r}V${end - r}Q${xr} ${end} ${xr - r} ${end}H${x3 + 42}` }
-  const fast = (y, both) => { const words = ['down', 'up'].filter(w => both[w].on && speed(both[w].rate)).map((w, i) => s('tspan', { class: w, dx: i > 0 && 9 }, `${w === 'down' ? '↓' : '↑'} ${speed(both[w].rate)}`))
+  const fast = (y, both) => { const words = ['down', 'up'].filter(w => both[w].on && speed(both[w].rate)).map((w, i) => s('tspan', { class: both[w].isRoutine ? 'routine' : w, dx: i > 0 && 9 }, `${w === 'down' ? '↓' : '↑'} ${speed(both[w].rate)}`))
     return words.length > 0 && s('text', { class: 'rate', y }, words) }
   const short = name => name.length > 17 ? name.slice(0, 16) + '…' : name
   return s('svg', { class: 'flow', viewBox: `0 0 ${wide} ${Math.max(last, mid) + 78}`, role: 'img', 'aria-label': flowWords(f) },

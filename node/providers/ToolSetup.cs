@@ -18,7 +18,11 @@ public static partial class ToolSetup
     public enum Form { Json, Toml, Yaml }
 
     /// <summary>A tool's own settings, and how it wants a server told: its address and the key.</summary>
-    public sealed record Place(string Id, string Name, string Path, Func<bool> IsThere, Func<string, string, JsonObject> Entry, string In = "mcpServers", Form Form = Form.Json);
+    public sealed record Place(string Id, string Name, string Path, Func<bool> IsThere, Func<string, string, JsonObject> Entry, string In = "mcpServers", Form Form = Form.Json)
+    {
+        /// <summary>It starts this program, which carries its questions to the hub.</summary>
+        public bool IsCarried { get; init; }
+    }
     public sealed record Done(string Id, string Name, bool IsGood, string Word);
 
     static JsonObject Keyed(string key, params (string Name, JsonNode? Value)[] all)
@@ -29,10 +33,31 @@ public static partial class ToolSetup
         return entry;
     }
 
-    public static IReadOnlyList<Place> Places() => Places(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetEnvironmentVariable);
+    static JsonObject Carried(string program, string url, string key) => new()
+    {
+        ["command"] = program, ["args"] = new JsonArray(Bridge.Argument), ["env"] = new JsonObject { [Bridge.Url] = url, [Bridge.Key] = key },
+    };
+
+    static string Folder(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
+    public static IReadOnlyList<Place> Places() => Places(Folder(Environment.SpecialFolder.UserProfile), Folder(Environment.SpecialFolder.ApplicationData), Environment.GetEnvironmentVariable, Folder(Environment.SpecialFolder.LocalApplicationData), Environment.ProcessPath!);
+
+    /// <summary>AI tools that are here and can use the hub, but keep their settings where only the person can change them. The hub's page has the steps.</summary>
+    public static string[] Others() => Others(Folder(Environment.SpecialFolder.UserProfile), Folder(Environment.SpecialFolder.ApplicationData), Folder(Environment.SpecialFolder.LocalApplicationData));
+    public static string[] Others(string home, string apps, string local)
+    {
+        bool Has(string folder, string name) => Files.Dirs(new(folder)).Any(d => d.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+        List<string> all = [];
+        if (Has(Path.Combine(apps, "Google"), "AndroidStudio") || Has(Path.Combine(local, "Google"), "AndroidStudio")) all.Add("android-studio");
+        // Each of its programs has a folder with its year in the name.
+        if (Files.Dirs(new(Path.Combine(apps, "JetBrains"))).Any(d => Regex.IsMatch(d.Name, @"\d{4}\.\d$"))) all.Add("jetbrains");
+        if (Directory.Exists(Path.Combine(home, ".lmstudio"))) all.Add("lmstudio");
+        if (Directory.Exists(Path.Combine(home, ".continue"))) all.Add("continue");
+        if (Has(Path.Combine(local, "Packages"), "OpenAI.ChatGPT")) all.Add("chatgpt");
+        return [.. all];
+    }
 
     /// <summary>Where each tool keeps them, by its own documentation.</summary>
-    public static IReadOnlyList<Place> Places(string home, string apps, Func<string, string?> env)
+    public static IReadOnlyList<Place> Places(string home, string apps, Func<string, string?> env, string local = "", string program = "")
     {
         string At(params string[] parts) => Path.Combine([home, .. parts]);
         string? Var(string name) => env(name) is { Length: > 0 } x ? x : null;
@@ -66,6 +91,28 @@ public static partial class ToolSetup
         var cl = Directory.Exists(cline) || !Directory.Exists(old) ? cline : old;
         all.Add(new("cline", "Cline", Var("CLINE_MCP_SETTINGS_PATH") ?? Path.Combine(cl, "settings", "cline_mcp_settings.json"), () => Directory.Exists(cl), (url, key) => Keyed(key, ("type", "streamableHttp"), ("url", url))));
         all.Add(new("hermes", "Hermes", Path.Combine(hermes, "config.yaml"), () => File.Exists(Path.Combine(hermes, "config.yaml")), (url, key) => Keyed(key, ("url", url)), "mcp_servers", Form.Yaml));
+
+        // From the Microsoft Store it has a folder of its own.
+        var desktop = Files.Dirs(new(Path.Combine(local, "Packages"))).Where(d => d.Name.StartsWith("Claude_", StringComparison.Ordinal)).Select(d => Path.Combine(d.FullName, "LocalCache", "Roaming", "Claude")).FirstOrDefault(Directory.Exists) ?? Path.Combine(apps, "Claude");
+        Place In(string id, string name, string folder, string file, Func<string, string, JsonObject> entry, string part = "mcpServers", Form form = Form.Json, bool isCarried = false) => new(id, name, Path.Combine(folder, file), () => Directory.Exists(folder), entry, part, form) { IsCarried = isCarried };
+        JsonObject Carry(string url, string key) => Carried(program, url, key);
+        JsonObject Plain(string url, string key) => Keyed(key, ("url", url));
+        var isWindows = OperatingSystem.IsWindows();
+        all.AddRange(
+        [
+            // Its own connections start at its maker's servers, which can't reach a hub at home.
+            In("claude-desktop", "Claude Desktop", desktop, "claude_desktop_config.json", Carry, isCarried: true),
+            In("zed", "Zed", isWindows ? Path.Combine(apps, "Zed") : Path.Combine(config, "zed"), "settings.json", Plain, "context_servers"),
+            In("goose", "Goose", isWindows ? Path.Combine(apps, "Block", "goose", "config") : Path.Combine(config, "goose"), "config.yaml", Plain, "extensions", Form.Yaml),
+            In("junie", "Junie CLI", At(".junie"), Path.Combine("mcp", "mcp.json"), Plain),
+            In("qwen", "Qwen Code", At(".qwen"), "settings.json", (url, key) => Keyed(key, ("httpUrl", url))),
+            In("droid", "Factory Droid", At(".factory"), "mcp.json", (url, key) => Keyed(key, ("type", "http"), ("url", url))),
+            // It takes an address without https only on the same computer.
+            In("kiro", "Kiro", At(".kiro"), Path.Combine("settings", "mcp.json"), Carry, isCarried: true),
+            In("devin", "Devin Desktop (Windsurf)", Path.Combine(isWindows ? apps : config, "devin"), "mcp_config.json", (url, key) => Keyed(key, ("url", url), ("transport", "http"))),
+            In("amp", "Amp", Path.Combine(config, "amp"), "settings.json", Plain, "amp.mcpServers"),
+            In("warp", "Warp", At(".warp"), ".mcp.json", Plain),
+        ]);
         return all;
     }
 
@@ -136,6 +183,7 @@ public static partial class ToolSetup
         if (servers?[Own] is not JsonObject own) return ("", "");
         static string Word(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : "";
         var url = new[] { "url", "httpUrl", "serverUrl" }.Select(n => Word(own[n])).FirstOrDefault(s => s != "") ?? "";
+        if (own["env"] is JsonObject env && Word(env[Bridge.Url]) is { Length: > 0 } carried) return (carried, Word(env[Bridge.Key]));
         return (url, Bearer().Match(Word((own["headers"] as JsonObject)?["Authorization"])).Groups[1].Value);
     }
 
@@ -148,11 +196,11 @@ public static partial class ToolSetup
     }
 
     [GeneratedRegex(@"Bearer ([\w-]+)")] private static partial Regex Bearer();
-    [GeneratedRegex(@"^\s*""?url""?\s*[:=]\s*[""']?([^""'\s]+)", RegexOptions.Multiline)] private static partial Regex Address();
+    [GeneratedRegex(@"^\s*""?ur[li]""?\s*[:=]\s*[""']?([^""'\s]+)", RegexOptions.Multiline)] private static partial Regex Address();
     [GeneratedRegex(@"^\s*\[\s*mcp_servers\s*\.\s*[""']?emberjar[""']?\s*(\.[^\]]*)?\]")] private static partial Regex TomlOwn();
     // Servers told in one line, or by names with dots, can't be told apart by lines.
     [GeneratedRegex(@"^\s*(\[\s*mcp_servers\s*\]|mcp_servers\s*[.=])")] private static partial Regex TomlOther();
-    [GeneratedRegex(@"^mcp_servers\s*:\s*(\{\s*\}|null|~)?\s*(#.*)?$")] private static partial Regex YamlHead();
+    [GeneratedRegex(@"^\w+\s*:\s*(\{\s*\}|null|~)?\s*(#.*)?$")] private static partial Regex YamlHead();
 
     /// <summary>The lines of its own entry, or null.</summary>
     static Part? Block(Place p, List<string> lines)
@@ -183,7 +231,7 @@ public static partial class ToolSetup
     static int Deep(List<string> lines, int head) => lines.Skip(head + 1).FirstOrDefault(l => !IsNothing(l)) is { } first && Indent(first) > 0 ? Indent(first) : 2;
     static int? Head(Place p, List<string> lines)
     {
-        var at = lines.FindIndex(l => l.StartsWith("mcp_servers", StringComparison.Ordinal) || l.StartsWith("\"mcp_servers", StringComparison.Ordinal));
+        var at = lines.FindIndex(l => l.StartsWith(p.In, StringComparison.Ordinal) || l.StartsWith($"\"{p.In}", StringComparison.Ordinal));
         if (lines.Any(l => l.StartsWith('\t') || l.StartsWith('{')) || lines.FindIndex(l => !IsNothing(l) && l[0] != '-') is var first and >= 0 && lines.Skip(first).Any(l => l is "---" or "...")
             || at >= 0 && !YamlHead().IsMatch(lines[at])) throw Unknown(p, "has an unknown form");
         return at < 0 ? null : at;
@@ -194,10 +242,12 @@ public static partial class ToolSetup
     {
         List<string> all = [];
         var deep = 2;
-        if (Head(p, lines) is { } head) { deep = Deep(lines, head); if (lines[head].Contains('{') || lines[head].Contains("null") || lines[head].Contains('~')) lines[head] = "mcp_servers:"; }
-        else all.Add("mcp_servers:");
+        if (Head(p, lines) is { } head) { deep = Deep(lines, head); if (lines[head].Contains('{') || lines[head].Contains("null") || lines[head].Contains('~')) lines[head] = $"{p.In}:"; }
+        else all.Add($"{p.In}:");
         var by = new string(' ', deep);
-        return [.. all, $"{by}emberjar:", $"{by}{by}url: \"{url}\"", $"{by}{by}headers:", $"{by}{by}{by}Authorization: \"Bearer {key}\"", $"{by}{by}enabled: true"];
+        // Goose has other names for the same.
+        string[] about = p.Id == "goose" ? [$"{by}{by}name: emberjar", $"{by}{by}type: streamable_http", $"{by}{by}timeout: 300", $"{by}{by}uri: \"{url}\""] : [$"{by}{by}url: \"{url}\""];
+        return [.. all, $"{by}emberjar:", .. about, $"{by}{by}headers:", $"{by}{by}{by}Authorization: \"Bearer {key}\"", $"{by}{by}enabled: true"];
     }
 
     // --- with the hub
@@ -224,12 +274,23 @@ public static partial class ToolSetup
                     continue;
                 }
                 var key = await Ask(settings, p, isKnown ? now.Key : "", false, via).ConfigureAwait(false);
-                if (now == (url, key)) { all.Add(new(p.Id, p.Name, true, "is connected already")); continue; }
+                if (now == (url, key) && !IsAstray(p)) { all.Add(new(p.Id, p.Name, true, "is connected already")); continue; }
                 Set(p, url, key);
                 all.Add(new(p.Id, p.Name, true, "connected"));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all.Add(new(p.Id, p.Name, false, e.Message)); }
         return all;
+    }
+
+    // The program it starts is no longer the one that runs now.
+    static bool IsAstray(Place p) => p.IsCarried && Root(p, Text(p.Path))[p.In]?[Own]?["command"] is JsonValue v && v.TryGetValue(out string? s) && s != p.Entry("", "")["command"]!.GetValue<string>();
+
+    /// <summary>The hub has another address now, or this program another place: the entries that name the old one are set right. The keys stay.</summary>
+    public static void Follow(IReadOnlyList<Place> places, string from, string to)
+    {
+        foreach (var p in places)
+            try { if (Told(p) is (var url, { Length: > 0 } key) && url == from + "/mcp" && (from != to || IsAstray(p))) Set(p, to + "/mcp", key); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // The hub gives back the key a tool has already, where that is still good.
@@ -260,9 +321,12 @@ public static partial class ToolSetup
 }
 
 /// <summary>Tells the hub which AI tools are here and which of them it is connected with, and does what the person asks for on the hub's page.</summary>
-public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> places, IReadOnlyList<DocsHook.Place> docs, string program, HttpMessageHandler? via = null)
+public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> places, IReadOnlyList<DocsHook.Place> docs, string program, HttpMessageHandler? via = null, IReadOnlyList<Advice.Place>? advice = null, string[]? others = null)
 {
-    static readonly TimeSpan Often = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan Often = TimeSpan.FromSeconds(30), Now = TimeSpan.FromMinutes(1);
+    readonly IReadOnlyList<Advice.Place> _advice = advice ?? [];
+    readonly Lock _turn = new();
+    DateTimeOffset _keptAt;
     DateTimeOffset _at;
     object? _state;
     string _did = "";
@@ -280,7 +344,9 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
         {
             may = settings.HubConnects,
             docs = docs.Any(p => p.IsThere()) ? DocsHook.On(docs).Length > 0 : (bool?)null,
-            tools = places.Where(p => p.IsThere()).Select(p => new { id = p.Id, name = p.Name, on = IsOn(p) }).ToArray(),
+            tools = places.Where(p => p.IsThere()).Select(p => new { id = p.Id, name = p.Name, on = IsOn(p), first = _advice.FirstOrDefault(a => a.Id == p.Id) is { } a ? Advice.IsOn(a) : (bool?)null }).ToArray(),
+            first = settings.First != false,
+            others = others ?? [],
             history = History.Of(settings),
             did = _did,
             done = _done.Select(d => new { id = d.Id, name = d.Name, ok = d.IsGood, word = d.Word }).ToArray(),
@@ -297,9 +363,53 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
     public async Task<List<ToolSetup.Done>> Connect(IReadOnlyCollection<string>? only = null, bool isOn = true)
     {
         var all = await ToolSetup.Connect(places, settings, only, isOn, via).ConfigureAwait(false);
-        _state = null;
+        // Said only where something went wrong: it belongs to being connected.
+        all.AddRange(Advise().Where(d => !d.IsGood));
         return all;
     }
+
+    // Only a tool that has the hub is told to look there.
+    string[] Connected() => settings.HubUrl == "" ? [] : [.. places.Where(p => p.IsThere() && IsOn(p)).Select(p => p.Id)];
+
+    /// <summary>Tells the connected tools to look in the hub first, where the person did not switch that off, and takes it out of all others.</summary>
+    public List<ToolSetup.Done> Advise()
+    {
+        lock (_turn)
+        {
+            var ids = settings.First != false ? Connected() : [];
+            var all = Advice.Set(_advice, ids);
+            (settings.Advised, _state) = (ids, null);
+            try { settings.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return all;
+        }
+    }
+
+    /// <summary>The person's choice, from the settings window, the command line or the hub's page.</summary>
+    public List<ToolSetup.Done> LookFirst(bool isOn)
+    {
+        settings.First = isOn;
+        return Advise();
+    }
+
+    /// <summary>Now and then while the hub answers: a tool connected since, also by hand, is told too. Each only once, so that lines a person took out stay out.</summary>
+    public void Keep(DateTimeOffset now)
+    {
+        if (now - _keptAt < Now || _advice.Count == 0) return;
+        _keptAt = now;
+        if (settings.First == false || Connected() is var ids && ids.All(settings.Advised.Contains)) return;
+        var isFirst = settings.First is null;
+        settings.First = true;
+        var added = ids.Except(settings.Advised).ToList();
+        var all = Advise().Where(d => d.IsGood && added.Contains(d.Id)).ToList();
+        if (all.Count > 0) Told(all, isFirst);
+    }
+
+    /// <summary>These tools were just told by themselves, and whether it is the first time.</summary>
+    public Action<IReadOnlyList<ToolSetup.Done>, bool> Told { get; set; } = (_, _) => { };
+
+    /// <summary>The hub got another address.</summary>
+    public void Follow(string from, string to) { ToolSetup.Follow(places, from, to); _state = null; }
 
     /// <summary>What the hub's answer asks for. Tells whether there was something to do.</summary>
     public async Task<bool> Do(JsonElement answer)
@@ -310,6 +420,8 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
         else
         {
             var isOn = !ask.IsTrue("off");
+            var first = ask.Get("first")?.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => (bool?)null };
+            if (first is not null) settings.First = first;
             all = await Connect(ask.Get("tools") is { ValueKind: JsonValueKind.Array } some ? [.. some.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!)] : null, isOn).ConfigureAwait(false);
             if (ask.IsTrue("docs") && docs.Any(p => p.IsThere()))
                 try
@@ -321,6 +433,8 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all.Add(new("docs", "Docs with each prompt", false, e.Message)); }
         }
+        if (settings.HubConnects && ask.Get("first") is { ValueKind: JsonValueKind.True or JsonValueKind.False } look)
+            all.Add(new("first", "Look in Emberjar first", true, look.ValueKind == JsonValueKind.True ? _advice.Where(Advice.IsOn).Select(a => a.Name).ToArray() is { Length: > 0 } told ? $"on in {string.Join(", ", told)}" : "on, for each tool once it is connected" : "off"));
         // Less can always be asked for. It is told on this computer too, as what is said here then goes to the hub.
         if (ask.Text("history") is (History.New or History.All or History.Off) and var keep && (settings.HubConnects || keep == History.Off))
         {

@@ -23,10 +23,12 @@ public static partial class Talks
 {
     const long Whole = 64 * 1024 * 1024;
 
-    public sealed record Places(string Claude, string Codex, string Gemini, string Copilot, IReadOnlyList<string> Editors, string Cursor, string OpenCode, string Kilo, string Cline, IReadOnlyList<(string Dir, string Source)> Tasks, IReadOnlyList<string> Hermes)
+    public sealed record Places(string Claude, string Codex, string Gemini, string Copilot, IReadOnlyList<string> Editors, string Cursor, string OpenCode, string Kilo, string Cline, IReadOnlyList<(string Dir, string Source)> Tasks, IReadOnlyList<string> Hermes, string Qwen = "", string Goose = "", string Continue = "")
     {
         public static Places Default() => new(ClaudeSource.DefaultHome(), CodexSource.DefaultHome(), GeminiSource.DefaultFolder(), CopilotSource.DefaultHome(), CopilotSource.DefaultEditors(), CursorSource.DefaultHome(),
-            OpenCodeSource.DefaultPath(), OpenCodeSource.KiloPath(), ClineSource.DefaultSessions(), ClineSource.DefaultTasks(), HermesSource.DefaultHomes());
+            OpenCodeSource.DefaultPath(), OpenCodeSource.KiloPath(), ClineSource.DefaultSessions(), ClineSource.DefaultTasks(), HermesSource.DefaultHomes(),
+            InHome(".qwen"), Path.Combine(Environment.GetFolderPath(OperatingSystem.IsWindows() ? Environment.SpecialFolder.ApplicationData : Environment.SpecialFolder.LocalApplicationData), OperatingSystem.IsWindows() ? Path.Combine("Block", "goose", "data") : "goose", "sessions", "sessions.db"), InHome(".continue"));
+        static string InHome(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), name);
     }
 
     /// <summary>All of them, by the ids of the tools as in Tools.All.</summary>
@@ -36,6 +38,7 @@ public static partial class Talks
         [
             ("claude", () => Claude(p.Claude)), ("codex", () => Codex(p.Codex)), ("gemini", () => Gemini(p.Gemini)), ("copilot", () => Copilot(p.Copilot).Concat(CodeChats(p.Editors))), ("cursor", () => Cursor(p.Cursor)),
             ("opencode", () => OpenCode(p.OpenCode, "opencode", "OpenCode")), ("kilo", () => OpenCode(p.Kilo, "kilo", "Kilo Code")), ("cline", () => Cline(p.Cline, p.Tasks)), ("hermes", () => Hermes(p.Hermes)),
+            ("qwen", () => Qwen(p.Qwen)), ("goose", () => Goose(p.Goose)), ("continue", () => Continue(p.Continue)),
         ];
         return all.Where(a => !off.Contains(a.Id)).SelectMany(a =>
         {
@@ -122,6 +125,12 @@ public static partial class Talks
         },
         (e, _) => e.Text("type") != "event_msg" || e.Get("payload") is not { } p ? null : p.Text("type") switch { "user_message" => (true, Typed(p.Text("message"))), "agent_message" => (false, p.Text("message")), _ => null },
         "timestamp", "user_message", "agent_message"));
+
+    // Its place changed once; both are looked at.
+    static IEnumerable<Talk> Qwen(string home) => home == "" ? [] : new[] { "projects", "tmp" }.SelectMany(n => Files.Dirs(new(Path.Combine(home, n)))).SelectMany(d => Files.In(new(Path.Combine(d.FullName, "chats")), "*.jsonl")).Select(f => Log("qwen", "Qwen Code", f, Path.GetFileNameWithoutExtension(f.Name),
+        (top, e) => { if (top.Project == "") top.Project = Files.NameOf(e.Text("cwd")); },
+        (e, _) => e.IsTrue("isSidechain") || e.Text("type") is not (("user" or "assistant") and var who) ? null : Words(e.Get("message")?.Get("parts") ?? e.Get("message")) is var words && who == "user" ? (true, Typed(words)) : (false, words),
+        "timestamp", "\"user\"", "\"assistant\""));
 
     static IEnumerable<Talk> Copilot(string home) => Files.Dirs(new(Path.Combine(home, "session-state"))).SelectMany(d => Files.In(d, "events.jsonl").Select(f => Log("copilot", "GitHub Copilot", f, d.Name,
         (top, e) => { if (top.Project == "" && e.Get("data") is { } p) top.Project = Files.NameOf(p.Get("context")?.Text("cwd") ?? p.Text("cwd")); },
@@ -220,6 +229,20 @@ public static partial class Talks
                     });
     }
 
+    static IEnumerable<Talk> Continue(string home) => home == "" ? [] : Files.In(new(Path.Combine(home, "sessions")), "*.json").Where(f => f.Name != "sessions.json").Select(f => Doc("continue", "Continue", f, Path.GetFileNameWithoutExtension(f.Name), false, () =>
+    {
+        var (title, project) = ("", "");
+        List<Said> all = [];
+        Parsed(Text(f.FullName), e =>
+        {
+            (title, project) = (e.Text("title"), Files.NameOf(Uri.TryCreate(e.Text("workspaceDirectory"), UriKind.Absolute, out var at) ? Uri.UnescapeDataString(at.AbsolutePath) : ""));
+            foreach (var (n, item) in e.Items("history").Index())
+                if (item.Get("message") is { } m && m.Text("role") is ("user" or "assistant") and var who && Words(m.Get("content")) is var w && (who == "user" ? Typed(w) : w) is { Length: > 0 } words)
+                    all.Add(new(n, who == "user", null, words));
+        });
+        return new(title, project, all, 0);
+    }));
+
     static IEnumerable<Talk> CodeChats(IReadOnlyList<string> editors) => editors.SelectMany(e => Files.Dirs(new(Path.Combine(e, "workspaceStorage"))).Select(d => new DirectoryInfo(Path.Combine(d.FullName, "chatSessions")))
         .Append(new(Path.Combine(e, "globalStorage", "emptyWindowChatSessions")))).SelectMany(d => Files.In(d, "*.jsonl")).Select(f => Doc("copilot", "VS Code chat", f, Path.GetFileNameWithoutExtension(f.Name), true, () => CodeChat(f.FullName)));
 
@@ -308,6 +331,19 @@ public static partial class Talks
                 yield return new("hermes", "Hermes", r[0], $"{r[3]} {r[4]}", Ms(r[3], 1000) ?? default, Ms(r[2], 1000) ?? default, true, from =>
                     Rest(new(r[1], "", Rows(Sqlite.All(uri, $"SELECT id, role, timestamp, content FROM messages WHERE session_id = {Q(r[0])} AND role IN ('user', 'assistant') AND content <> '' ORDER BY id", 100_000), 1000), 0), from));
         }
+    }
+
+    static IEnumerable<Talk> Goose(string path)
+    {
+        if (path == "" || Open(path) is not var (uri, tables) || !tables.Contains("sessions") || !tables.Contains("messages")) yield break;
+        var has = Sqlite.All(uri, "SELECT 's.' || name FROM pragma_table_info('sessions') UNION ALL SELECT 'm.' || name FROM pragma_table_info('messages')").Select(r => r[0]).ToHashSet();
+        if (!new[] { "s.id", "s.working_dir", "m.id", "m.role", "m.content_json", "m.created_timestamp" }.All(has.Contains)) yield break;
+        var title = has.Contains("s.name") ? "s.name" : has.Contains("s.description") ? "s.description" : "''";
+        // Its agents' own talks are left out. A time is in seconds, or in thousandths of them.
+        foreach (var r in Sqlite.All(uri, $"SELECT s.id, COALESCE({title}, ''), COALESCE(s.working_dir, ''), MIN(m.created_timestamp), MAX(m.created_timestamp) AS at, MAX(m.id), COUNT(*) FROM sessions s JOIN messages m ON m.session_id = s.id {(has.Contains("s.session_type") ? "WHERE s.session_type NOT IN ('sub_agent', 'hidden')" : "")} GROUP BY s.id ORDER BY at DESC", 5000))
+            yield return new("goose", "Goose", r[0], $"{r[4]} {r[5]} {r[6]}", Either(r[4]) ?? default, Either(r[3]) ?? default, true, from =>
+                Rest(new(r[1], Files.NameOf(r[2]), Rows(Sqlite.All(uri, $"SELECT id, role, CASE WHEN created_timestamp < 10000000000 THEN created_timestamp * 1000 ELSE created_timestamp END, content_json FROM messages WHERE session_id = {Q(r[0])} AND role IN ('user', 'assistant') ORDER BY id", 100_000), 1), 0), from));
+        static DateTimeOffset? Either(string s) => Ms(s, double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var t) && t < 1e10 ? 1000 : 1);
     }
 
     static List<Said> Rows(List<string[]> rows, double unit) => [.. rows.Select(r => (Row: r, Text: Plain(r[3]))).Where(x => x.Text != "" && x.Row[1] is ("user" or "assistant") && long.TryParse(x.Row[0], out _))

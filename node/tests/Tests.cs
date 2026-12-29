@@ -3,6 +3,11 @@ using System.Net;
 using System.Text.Json;
 using LiveStatus;
 
+// Never the settings of the person at this computer, nor the files of their AI tools: a trial leaves both alone.
+var scratch = Directory.CreateTempSubdirectory("emberjar-node-tests-").FullName;
+Environment.SetEnvironmentVariable("LIVE_STATUS_SETTINGS", Path.Combine(scratch, "settings.json"));
+if (Settings.IsOwn || !Settings.Path.StartsWith(scratch)) throw new Exception("these tests would touch real settings");
+
 int passed = 0, failed = 0;
 void Same<T>(T want, T got, string what = "") { if (!Equals(want, got)) throw new Exception($"{what} wanted <{want}>, got <{got}>"); }
 void Test(string name, Action act)
@@ -76,7 +81,7 @@ Test("AI tools: connected and taken out again by a word, and only where this com
     {
         var file = Path.Combine(home, "mcp.json"); var key = $"ej_{new string('a', 12)}_{new string('b', 32)}";
         ToolSetup.Place[] places = [ToolSetup.Places().Single(p => p.Id == "cursor") with { Path = file, IsThere = () => true }];
-        int Go(string word, Settings s) { said.Clear(); return Node.Start(["tools", word], s, one, said.Add, () => { }, default, new FakeWeb { Answer = $"{{\"key\":\"{key}\"}}" }, null, places).GetAwaiter().GetResult(); }
+        int Go(string word, Settings s) { said.Clear(); return Node.Start(["tools", word], s, one, said.Add, () => { }, default, new FakeWeb { Answer = $"{{\"key\":\"{key}\"}}" }, null, places, []).GetAwaiter().GetResult(); }
         var paired = new Settings { HubUrl = "http://jar", HubToken = "t" };
         Same((3, false), (Go("on", new()), File.Exists(file)));
         Same((0, "Cursor: connected."), (Go("on", paired), said[0])); Same(("http://jar/mcp", key), ToolSetup.Told(places[0]));
@@ -85,6 +90,18 @@ Test("AI tools: connected and taken out again by a word, and only where this com
         Same(2, Go("what", paired));
     }
     finally { Directory.Delete(home, true); }
+});
+Test("look first: the connected tools are told and untold by a word", () =>
+{
+    var home = Directory.CreateDirectory(Path.Combine(scratch, "first")).FullName; Directory.CreateDirectory(Path.Combine(home, ".claude")); Directory.CreateDirectory(Path.Combine(home, ".codex"));
+    var tools = ToolSetup.Places(home, Path.Combine(home, "apps"), _ => null); var advice = Advice.Places(home, Path.Combine(home, "apps"), _ => null); var s = new Settings();
+    int Go(params string[] args) { said.Clear(); return Node.Start(args, s, one, said.Add, () => saves++, default, new FakeWeb { Answer = $"{{\"key\":\"ej_{new string('a', 12)}_{new string('b', 32)}\"}}" }, null, tools, advice).GetAwaiter().GetResult(); }
+    Same(3, Go("first", "on")); (s.HubUrl, s.HubToken) = ("http://jar", "t");
+    Same((0, true), (Go("first", "on"), said[0].StartsWith("No connected AI tool"))); Same(0, Go("tools", "on")); Same((0, "Told to look in Emberjar first: Claude Code, Codex."), (Go("first", "on"), said[0]));
+    Same((0, "No AI tool is told to look in Emberjar first any more.", false), (Go("first", "off"), said[0], s.First)); Go("tools", "on"); Same(false, advice.Any(Advice.IsOn), "off stays off");
+    File.WriteAllBytes(Path.Combine(home, ".codex", "AGENTS.md"), [0xff]); Same((1, true), (Go("first", "on"), said[0].Contains("UTF-8"))); Same(2, Go("first", "what"));
+    // The one that runs follows what was typed.
+    var runs = new Settings { HubToken = "t" }; Node.Heed(runs, new() { HubToken = "t", First = false, Advised = ["codex"] }); Same((false, 1), (runs.First, runs.Advised.Length));
 });
 Test("conversation history: on, with earlier ones and off by a word, and only where this computer is paired", () =>
 {

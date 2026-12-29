@@ -43,6 +43,10 @@ public sealed class Settings
     public string HubToken { get; set; } = "";
     /// <summary>Docs for each prompt: as the person chose, or null, which is on as soon as the hub has answered.</summary>
     public bool? Docs { get; set; }
+    /// <summary>The connected AI tools are told to look in the hub first: as the person chose, or null, which is on as soon as the hub has answered.</summary>
+    public bool? First { get; set; }
+    /// <summary>Those that were told already. Lines a person took out of one by hand are not put back.</summary>
+    public string[] Advised { get; set; } = [];
     /// <summary>The hub's page may connect the AI tools here with itself.</summary>
     public bool HubConnects { get; set; } = true;
 
@@ -65,6 +69,7 @@ public sealed class Settings
             var s = JsonSerializer.Deserialize<Settings>(json) ?? new();
             s.OffTools ??= [];
             s.OffApps ??= [];
+            s.Advised ??= [];
             s.SkipVersion ??= "";
             s.HubUrl ??= "";
             s.HubToken ??= "";

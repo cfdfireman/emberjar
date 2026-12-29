@@ -186,6 +186,7 @@ public static class Cards
     }
 
     /// <summary>How long something took.</summary>
+    public static int? Secs(TimeSpan? t) => t is { } s ? Math.Max(0, (int)s.TotalSeconds) : null;
     public static string Span(TimeSpan? t) => t is not { } s ? "" : s.TotalMinutes < 1 ? $"{Math.Max(0, (int)s.TotalSeconds)}s"
         : s.TotalHours < 1 ? $"{s.Minutes}m {s.Seconds}s" : $"{(int)s.TotalHours}h {s.Minutes}m";
 

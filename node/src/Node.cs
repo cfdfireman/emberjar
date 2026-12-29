@@ -17,7 +17,7 @@ public static class Node
         NativeLibrary.TryLoad(LibraryOf(name, OperatingSystem.IsLinux()), assembly, path, out var found) ? found : IntPtr.Zero);
 
     /// <summary>Returns the exit code. The words go to `say`.</summary>
-    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null, IReadOnlyList<DocsHook.Place>? places = null, IReadOnlyList<ToolSetup.Place>? toolPlaces = null)
+    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null, IReadOnlyList<DocsHook.Place>? places = null, IReadOnlyList<ToolSetup.Place>? toolPlaces = null, IReadOnlyList<Advice.Place>? advice = null)
     {
         switch (args)
         {
@@ -44,9 +44,17 @@ public static class Node
                 return 0;
             case ["tools", "on" or "off"]:
                 if (settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
-                var done = await ToolSetup.Connect(toolPlaces ?? ToolSetup.Places(), settings, null, args[1] == "on", via).ConfigureAwait(false);
+                var done = await Here().Connect(null, args[1] == "on").ConfigureAwait(false);
                 say(ToolSetup.Words(done));
                 return done.All(d => d.IsGood) ? 0 : 1;
+            // Whether the connected AI tools are told to look in the hub first.
+            case ["first", "on" or "off"]:
+                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                var changed = Here().LookFirst(args[1] == "on");
+                foreach (var d in changed.Where(d => !d.IsGood)) say($"{d.Name}: {d.Word}");
+                var told = (advice ?? Advice.Places()).Where(Advice.IsOn).Select(a => a.Name).ToList();
+                say(told.Count > 0 ? $"Told to look in Emberjar first: {string.Join(", ", told)}." : args[1] == "on" ? "No connected AI tool was found that can be told by a file. Connect them first: emberjar-node tools on" : "No AI tool is told to look in Emberjar first any more.");
+                return changed.All(d => d.IsGood) ? 0 : 1;
             case ["history", History.Off or "on" or History.All]:
                 if (settings.HubToken == "" && args[1] != History.Off) { say("Pair this computer with your hub first."); return 3; }
                 History.Set(settings, args[1] == "on" ? History.New : args[1], DateTimeOffset.UtcNow);
@@ -56,13 +64,15 @@ public static class Node
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
                 Hub? hub = null;
-                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? new(settings, toolPlaces ?? ToolSetup.Places(), places ?? DocsHook.Places(), Environment.ProcessPath!, via) : null };
+                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? Here() : null };
                 await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | tools on | tools off | docs on | docs off | history on | history all | history off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | --pair <address> <code> | --version]");
                 return 2;
         }
+
+        Setup Here() => new(settings, toolPlaces ?? ToolSetup.Places(), places ?? DocsHook.Places(), Environment.ProcessPath!, via, advice ?? Advice.Places(), ToolSetup.Others());
     }
 
     /// <summary>What was typed on the command line while this runs: it stands in the settings file.</summary>
@@ -80,7 +90,8 @@ public static class Node
     /// <summary>Takes over whether conversations are sent. A file that belongs to another pairing, or could not be read, tells nothing.</summary>
     public static void Heed(Settings settings, Settings told)
     {
-        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom) == (settings.History, settings.HistoryFrom)) return;
+        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom, told.First) == (settings.History, settings.HistoryFrom, settings.First)) return;
+        (settings.First, settings.Advised) = (told.First, told.Advised);
         History.Set(settings, History.Off, default);
         History.Set(settings, History.Of(told), told.HistoryFrom ?? default);
     }

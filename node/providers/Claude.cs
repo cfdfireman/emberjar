@@ -315,7 +315,7 @@ public sealed class ClaudeSource(string home)
             var next = Math.Min(depth + 1, Deepest);
             var own = StepsOf(a.Log);
             // What it does right now stands in its own row.
-            yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.Began), Crew = CrewOf(a, own) };
+            yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.Began), Runs = Cards.Secs(now - a.Log.Began), Crew = CrewOf(a, own) };
             foreach (var s in StepList.Few(own, next, Under(a.Log, next).ToList(), Path.GetFileName(a.Path), PaceOf(a.Log))) yield return s;
         }
         var steps = StepsOf(main);
@@ -330,7 +330,7 @@ public sealed class ClaudeSource(string home)
         var over = agents.Where(a => !atWork.Contains(a)).OrderByDescending(a => a.Log.FirstAt).ToList();
         List<Sub> beside = [];
         if (background.Count > 0) beside.Add(new(Mark.Note, $"Background tasks · {background.Count}"));
-        beside.AddRange(background.Select(b => new Sub(Mark.Now, b.About, 1) { Time = Cards.Span(now - b.At) }));
+        beside.AddRange(background.Select(b => new Sub(Mark.Now, b.About, 1) { Time = Cards.Span(now - b.At), Runs = Cards.Secs(now - b.At) }));
         // What is over is only counted: a click shows it.
         if (over.Count > 0) beside.Add(new(Mark.Done, $"{over.Count} finished agent{(over.Count == 1 ? "" : "s")}") { Key = "agents" });
         beside.AddRange(over.Select(a => new Sub(Mark.Done, NameOf(a.Path) + (a.Log.Turn switch { Turn.Failed => " · error", Turn.Done => "", _ => " · no end told" }), 1)

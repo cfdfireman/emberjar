@@ -9,6 +9,8 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
 {
     /// <summary>What stands at the right: how long it took, or has taken so far.</summary>
     public string Time { get; init; } = "";
+    /// <summary>For one at work: how many seconds of that it has taken so far.</summary>
+    public int? Runs { get; init; }
     /// <summary>A line that opens and closes others: those that are In it.</summary>
     public string Key { get; init; } = "";
     public string In { get; init; } = "";
@@ -243,7 +245,7 @@ public sealed class StepList
             yield return new(Mark.Done, $"{done.Count} step{(done.Count == 1 ? "" : "s")} done", depth) { Key = before };
             foreach (var s in done) yield return new(Mark.Done, s.Text, depth + 1) { In = before };
         }
-        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth) { Time = string.Join(" · ", new[] { Cards.Span(pace?.Spent), pace?.Left(0) }.Where(x => !string.IsNullOrEmpty(x))) };
+        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth) { Time = string.Join(" · ", new[] { Cards.Span(pace?.Spent), pace?.Left(0) }.Where(x => !string.IsNullOrEmpty(x))), Runs = Cards.Secs(pace?.Spent) };
         foreach (var s in atWork) yield return s;
         // Each of those to come with a guess at when it may be done.
         string Due(int i) => pace?.Text(pace.Due(i + 1)) ?? "";

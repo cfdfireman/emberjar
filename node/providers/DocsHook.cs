@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace LiveStatus;
 
 /// <summary>
-/// Docs for each prompt, on by itself once this computer's own hub has answered, unless the person switched it off: Claude Code, Codex and Gemini CLI then run this app when a prompt is sent.
+/// Docs and earlier conversations for each prompt, on by itself once this computer's own hub has answered, unless the person switched it off: Claude Code, Codex and Gemini CLI then run this app when a prompt is sent.
 /// It hands the prompt to the person's own hub, with the names of the packages in it that the project uses, and gives back the
 /// passages found there. Nothing of the prompt is kept here or there. Whatever goes wrong, the prompt goes on without them.
 /// </summary>
@@ -120,7 +120,7 @@ public static partial class DocsHook
             var prompt = e.Text("prompt").Trim();
             // A command of the tool itself, or a turn that began by itself.
             if (settings is { HubUrl: not "", HubToken: not "" } && on is "UserPromptSubmit" or "BeforeAgent" && prompt != "" && prompt[0] is not ('/' or '<'))
-                if (await Ask(prompt, e.Text("cwd"), settings, via).ConfigureAwait(false) is { Length: > 0 } found)
+                if (await Ask(prompt, e.Text("cwd"), e.Text("session_id"), settings, via).ConfigureAwait(false) is { Length: > 0 } found)
                     answer["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = on, ["additionalContext"] = found };
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or HttpRequestException or OperationCanceledException) { }
@@ -128,12 +128,12 @@ public static partial class DocsHook
         await to.FlushAsync().ConfigureAwait(false);
     }
 
-    static async Task<string> Ask(string prompt, string folder, Settings settings, HttpMessageHandler? via)
+    static async Task<string> Ask(string prompt, string folder, string session, Settings settings, HttpMessageHandler? via)
     {
         using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) }, via is null) { Timeout = Patience, MaxResponseContentBufferSize = 100_000 };
         // What a person pastes can be long; its beginning says what it is about.
         if (prompt.Length > 8000) prompt = prompt[..8000];
-        var body = JsonSerializer.Serialize(new { prompt, deps = DepsOf(folder).Where(d => IsIn(d.Name, prompt)).Take(Most).Select(d => new { name = d.Name, kind = d.Kind, version = d.Version }) });
+        var body = JsonSerializer.Serialize(new { prompt, session, past = settings.History, deps = DepsOf(folder).Where(d => IsIn(d.Name, prompt)).Take(Most).Select(d => new { name = d.Name, kind = d.Kind, version = d.Version }) });
         using var ask = new HttpRequestMessage(HttpMethod.Post, settings.HubUrl + "/api/lookup") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.HubToken);
         using var answer = await web.SendAsync(ask).ConfigureAwait(false);

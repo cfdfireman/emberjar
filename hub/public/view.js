@@ -200,7 +200,7 @@ export const waitingOf = computers => atWork(computers, t => ['waiting', 'maybe'
 /** What is at work, each session with what is known of its end. */
 export const leftOf = computers => atWork(computers, t => t.state === 'working').flatMap(({ computer, tool: t }) => {
   const heads = t.lines.filter(l => l.mark === 'head' && (l.state === null || l.state === 'working'))
-  return heads.length ? heads.map(l => ({ computer, name: t.name, task: l.text, about: l.about, time: l.time })) : [{ computer, name: t.name, task: t.word, about: '', time: '' }]
+  return heads.length ? heads.map(l => ({ computer, name: t.name, task: l.text, about: l.about, time: l.time })) : [{ computer, name: t.name, task: t.lines.find(l => l.mark === 'now')?.text ?? t.word, about: '', time: '' }]
 })
 /** The limits of the plans, as the tray app tells them: one line for each window. */
 export const limitsOf = computers => computers.filter(c => c.online).flatMap(c => shown(c).map(t => ({ computer: c.name, name: t.name, all: t.lines.flatMap(l => { const m = l.mark === 'note' && /^(.{1,60}): (\d{1,4}) %$/.exec(l.text); return m ? [{ name: m[1], used: +m[2], note: l.time }] : [] }) }))).filter(t => t.all.length > 0)

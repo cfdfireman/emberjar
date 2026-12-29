@@ -3,6 +3,8 @@ using LiveStatus;
 // The parts that need a real system: one copy at a time, the end of the program, and updates in its own place.
 // Run by an AI tool for each prompt: its answer is all that may stand there.
 if (args is [DocsHook.Argument]) { await DocsHook.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), Settings.Load()); return 0; }
+// So does an AI tool that can only start a program: it asks the hub through this one.
+if (args is [Bridge.Argument]) { await Bridge.Run(Environment.GetEnvironmentVariable); return 0; }
 if (args is not ([] or [Updater.Argument])) Console.OutputEncoding = System.Text.Encoding.UTF8;
 Node.UseSqlite();
 var settings = Settings.Load();
@@ -13,7 +15,7 @@ var isService = args is [] or [Updater.Argument];
 using var only = isService && OperatingSystem.IsWindows() ? new Mutex(true, @"Local\EmberjarNode") : null;
 if (only is not null && !only.WaitOne(TimeSpan.FromSeconds(args.Length > 0 ? 15 : 0))) return 0;
 
-if (isService && Settings.IsOwn) DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!);
+if (isService && Settings.IsOwn) { DocsHook.Follow(DocsHook.Places(), Environment.ProcessPath!); if (settings.HubUrl != "") ToolSetup.Follow(ToolSetup.Places(), settings.HubUrl, settings.HubUrl); }
 string? next = null;
 if (isService && settings.AutoUpdate && Environment.ProcessPath is { } exe && Path.GetFileNameWithoutExtension(exe) == "emberjar-node") _ = Task.Run(Update);
 var code = await Node.Start(args, settings, Tools.All(), Console.WriteLine, Save, stop.Token);

@@ -24,6 +24,8 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
     static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5), Told = TimeSpan.FromSeconds(15), Kept = TimeSpan.FromMinutes(10);
 
     public bool IsOn(string link, bool isDown, DateTimeOffset now) => Lanes.Any(l => l.Link == link && l.IsDown == isDown && IsNow(l, now));
+    /// <summary>Nothing but this computer's own reports of how it is.</summary>
+    public bool IsRoutine(string link, bool isDown, DateTimeOffset now) => Lanes.Where(l => l.Link == link && l.IsDown == isDown && IsNow(l, now)).ToList() is { Count: > 0 } all && all.TrueForAll(l => l.What == Status);
     static bool IsTalk(Lane l) => l.What.EndsWith(", " + WebUse.Model, StringComparison.Ordinal);
     static bool IsNow(Lane l, DateTimeOffset now) => now - l.At < Fresh;
 
@@ -33,12 +35,12 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
     {
         if (Lanes.OrderBy(l => l.What == Status).ThenBy(l => IsTalk(l) || now - l.At >= Told).ThenByDescending(l => l.At).ThenByDescending(l => l.IsDown).FirstOrDefault() is not { } l) return ("No data yet", "");
         var (far, near) = l.Link switch { Net => ("Internet", "Emberjar"), Pc => ("Emberjar", "this PC"), _ => ("Internet", "this PC") };
-        return ($"{(l.IsDown ? far : near)} → {(l.IsDown ? near : far)}: {l.What}", IsNow(l, now) ? "now" : Cards.Ago(l.At, now));
+        return ($"{(l.IsDown ? far : near)} → {(l.IsDown ? near : far)}: {(l.What == Status ? "status report" : l.What)}", IsNow(l, now) ? "now" : Cards.Ago(l.At, now));
     }
 
     /// <summary>What the hub told, with ages, as its clock may be another.</summary>
     public static IReadOnlyList<Lane> Read(JsonElement said, DateTimeOffset now) =>
-        [.. said.Items("lanes").Where(l => l.Text("link") is Net or Pc && l.Text("way") is "down" or "up" && l.Get("ago") is { ValueKind: JsonValueKind.Number }).Take(4)
+        [.. said.Items("lanes").Where(l => l.Text("link") is Net or Pc && l.Text("way") is "down" or "up" && l.Get("ago") is { ValueKind: JsonValueKind.Number }).Take(12)
             .Select(l => new Lane(l.Text("link"), l.Text("way") == "down", StepList.Line(l.Text("what")), now - TimeSpan.FromMilliseconds(Math.Clamp(l.Get("ago")!.Value.GetDouble(), 0, 1e11))))];
 
     /// <summary>The row over the tools, or none: without a hub it shows only while a tool uses the internet.</summary>

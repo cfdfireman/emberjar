@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -28,6 +29,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     int _inVain;
     volatile Card[]? _cards;
     string _sent = "", _to = "";
+    // From 0.1.9 on the hub counts running times on by itself and takes reports packed.
+    bool _isApt;
     DateTimeOffset _sentAt, _notBefore, _notLookedBefore;
     TimeSpan _pause = First;
 
@@ -72,18 +75,27 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (url == "" || token == "") { Word = ""; _to = ""; return false; }
         // Paired anew: what went wrong with the last one does not count.
-        if (_to != url + token) (_to, _sent, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", default, First, 0, default);
+        if (_to != url + token) (_to, _sent, _isApt, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", false, default, First, 0, default);
         if (_cards is not { } cards || now < _notBefore) return false;
-        var body = Body(cards, app, Setup?.State(now));
-        if (body == _sent && now - _sentAt < Beat) return false;
+        var state = Setup?.State(now);
+        var body = Body(cards, app, state);
+        // A clock that only runs on is no news.
+        var news = _isApt ? Body(cards, app, state, false) : body;
+        var isNew = news != _sent;
+        if (!isNew && now - _sentAt < Beat) return false;
         try
         {
-            using var ask = new HttpRequestMessage(HttpMethod.Post, url + "/api/report") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            using var ask = new HttpRequestMessage(HttpMethod.Post, url + "/api/report") { Content = _isApt ? Packed(body) : new StringContent(body, Encoding.UTF8, "application/json") };
             ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var size = (await ask.Content.ReadAsByteArrayAsync(stop).ConfigureAwait(false)).Length;
             using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
             if (answer.IsSuccessStatusCode)
             {
-                (_sent, _sentAt, _pause, _inVain, Word) = (body, now, First, 0, Good);
+                var isApt = answer.Headers.TryGetValues("Accept-Encoding", out var forms) && forms.Any(f => f.Contains("gzip"));
+                if (isApt && !_isApt) news = Body(cards, app, state, false);
+                (_isApt, _sent, _sentAt, _pause, _inVain, Word) = (isApt || _isApt, news, now, First, 0, Good);
+                Reports.Add(new(now, size, isNew, body));
+                Setup?.Keep(now);
                 if (Setup is not null && answer.StatusCode == HttpStatusCode.OK)
                 {
                     using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false));
@@ -134,11 +146,24 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         // Meanwhile the person may have disconnected it.
         if (await _finder.Again(url, token, stop).ConfigureAwait(false) is not { } found || found == url || settings.HubToken != token) return;
         settings.HubUrl = found;
+        // The AI tools here can't look for it by themselves.
+        Setup?.Follow(url, found);
         try { settings.Save(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null) => JsonSerializer.Serialize(new
+    static ByteArrayContent Packed(string body)
+    {
+        using MemoryStream to = new();
+        using (GZipStream pack = new(to, CompressionLevel.Optimal, true)) pack.Write(Encoding.UTF8.GetBytes(body));
+        return new(to.ToArray()) { Headers = { ContentType = new("application/json"), ContentEncoding = { "gzip" } } };
+    }
+
+    /// <summary>What was sent of late, for the person to look at.</summary>
+    public Reports Reports { get; } = new();
+
+    /// <summary>The report. Without times it tells whether there is something new.</summary>
+    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null, bool hasTimes = true) => JsonSerializer.Serialize(new
     {
         v = 1,
         app,
@@ -150,7 +175,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             // Marks that only grow when something new was asked or came.
             web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
             ai = c.Ai is { } m ? new { asked = m.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = m.GotAt?.ToUnixTimeMilliseconds() ?? 0 } : null,
-            lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = s.Time, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+            lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = hasTimes ? s.Time : "", runs = hasTimes ? s.Runs : null, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);
 
@@ -200,5 +225,48 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         }
         catch (JsonException) { return "That is not an Emberjar hub."; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return "The hub can't be reached at that address."; }
+    }
+}
+
+/// <summary>The reports of the last minute: how many, how large, and the last one word for word. Kept in memory only.</summary>
+public sealed class Reports
+{
+    public sealed record Report(DateTimeOffset At, int Size, bool IsNew, string Body);
+    readonly Lock _turn = new();
+    readonly Queue<Report> _all = new();
+
+    public Report? Last { get; private set; }
+
+    public void Add(Report r)
+    {
+        lock (_turn)
+        {
+            // Of the older ones only the count matters.
+            _all.Enqueue(r with { Body = "" });
+            while (_all.Count > 0 && r.At - _all.Peek().At >= TimeSpan.FromMinutes(1)) _all.Dequeue();
+            Last = r;
+        }
+    }
+
+    public string Words(DateTimeOffset now)
+    {
+        lock (_turn)
+        {
+            if (Last is null) return "";
+            var all = _all.Where(r => now - r.At < TimeSpan.FromMinutes(1)).ToList();
+            var (news, size) = (all.Count(r => r.IsNew), all.Sum(r => (long)r.Size));
+            if (all.Count == 0) return "No status report in the last minute.";
+            var kb = size < 1000 ? $"{size} bytes" : $"{Math.Round(size / 1000.0)} KB";
+            return $"{all.Count} status report{(all.Count == 1 ? "" : "s")} in the last minute, {kb}: {news} because something changed, {all.Count - news} to say that this PC is still there.";
+        }
+    }
+
+    static readonly JsonSerializerOptions Wide = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    /// <summary>The last one, laid out so that it can be read. Nothing is left out.</summary>
+    public string Whole()
+    {
+        if (Last is not { } last) return "Nothing was sent yet.";
+        using var doc = JsonDocument.Parse(last.Body);
+        return JsonSerializer.Serialize(doc.RootElement, Wide);
     }
 }
