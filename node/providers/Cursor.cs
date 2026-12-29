@@ -80,7 +80,7 @@ public sealed class CursorSource(string home, string? notes = null)
         }
         var steps = list.Steps.Select(s => (s.Mark, s.Text)).ToList();
         return new("Cursor", "", turn, log.LastWriteTimeUtc)
-        { Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = folder, App = Apps.Cursor };
+        { Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open), Folder = folder, App = Apps.Cursor };
     }
 
     // The folder's own name is cut short and cannot be read back.

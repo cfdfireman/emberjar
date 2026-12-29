@@ -28,6 +28,12 @@ public sealed class Settings
     /// <summary>The middle of the island's upper edge.</summary>
     public int? IslandX { get; set; }
     public int? IslandY { get; set; }
+    /// <summary>It lies on the taskbar: by the clock, or with its middle where the person dragged it.</summary>
+    public bool IslandDocked { get; set; }
+    public int? IslandDockX { get; set; }
+    /// <summary>The size a person gave the list, at 100 %. 0: its own.</summary>
+    public int ListWide { get; set => field = value <= 0 ? 0 : Math.Clamp(value, 300, 4000); }
+    public int ListHigh { get; set => field = value <= 0 ? 0 : Math.Clamp(value, 140, 4000); }
     /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
     public string HubUrl { get; set; } = "";
     public string HubToken { get; set; } = "";

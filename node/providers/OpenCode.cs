@@ -109,7 +109,7 @@ public sealed class OpenCodeSource(string path, string name)
         var own = agents.SelectMany(a => StepList.Few(a.Steps, beneath + 1, [], a.Id).Prepend(new(Mark.Now, $"↳ {(a.Agent == "" ? "Agent" : StepList.Line(a.Agent))}", beneath)));
         return new Told(name, s.Model, s.Turn, DateTimeOffset.FromUnixTimeMilliseconds((long)agents.Select(a => a.At).Append(s.At).Max()))
         {
-            Subs = StepList.Few(s.Steps, 0, own).ToList(), Done = s.Steps.Count(x => x.Mark == Mark.Done), Total = s.Steps.Count, Folder = Files.NameOf(s.Folder),
+            Subs = StepList.Few(s.Steps, 0, own).ToList(), Done = s.Steps.Count(x => x.Mark == Mark.Done), Total = s.Steps.Count, Pending = s.Steps.Count(x => x.Mark == Mark.Open), Folder = Files.NameOf(s.Folder),
         };
     }).ToList();
 

@@ -17,7 +17,7 @@ public static class Node
         NativeLibrary.TryLoad(LibraryOf(name, OperatingSystem.IsLinux()), assembly, path, out var found) ? found : IntPtr.Zero);
 
     /// <summary>Returns the exit code. The words go to `say`.</summary>
-    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null)
+    public static async Task<int> Start(string[] args, Settings settings, IReadOnlyList<Provider> providers, Action<string> say, Action save, CancellationToken stop, HttpMessageHandler? via = null, IReadOnlyList<DocsHook.Place>? places = null)
     {
         switch (args)
         {
@@ -32,13 +32,23 @@ public static class Node
             case ["once"]:
                 say(Hub.Body(new Watcher(providers, settings).Look(DateTimeOffset.UtcNow), Name));
                 return 0;
+            // Docs for each prompt: only where the person asks for it.
+            case ["docs", "on" or "off"]:
+                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                places ??= DocsHook.Places();
+                try { DocsHook.Set(places, args[1] == "on", Environment.ProcessPath!); }
+                catch (IOException e) { say(e.Message); return 1; }
+                var on = DocsHook.On(places);
+                say(on.Length > 0 ? $"Docs are looked up for each prompt in: {string.Join(", ", on)}.{(on.Contains("Codex") ? " In Codex, type /hooks once to allow it." : "")}"
+                    : args[1] == "on" ? "Neither Claude Code nor Codex nor Gemini CLI was found here." : "Docs are not looked up for prompts any more.");
+                return 0;
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
                 var hub = new Hub(settings, Name, via);
                 await Task.WhenAll(hub.Run(stop), new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | --pair <address> <code> | --version]");
+                say("emberjar-node [once | docs on | docs off | --pair <address> <code> | --version]");
                 return 2;
         }
     }

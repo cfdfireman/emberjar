@@ -5,7 +5,8 @@ namespace LiveStatus;
 
 /// <summary>
 /// A session of Claude Code: ~/.claude/projects/&lt;project&gt;/&lt;session&gt;.jsonl, and its agents in &lt;session&gt;/subagents.
-/// Kept of it are the model, the time, whether the turn is over and the names of its steps; what was said is not.
+/// Kept of it are the model, the time, whether the turn is over and the names of its steps; what was said is not, but for the line in
+/// which an agent tells how far it is.
 /// </summary>
 public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
 {
@@ -35,6 +36,15 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     /// <summary>The name the session was given.</summary>
     public string Title { get; private set; } = "";
     public DateTimeOffset? FirstAt { get; private set; }
+    /// <summary>When this turn began, and when the person last asked for something. An agent can be woken again long after it was done.</summary>
+    public DateTimeOffset? Began { get; private set; }
+    public DateTimeOffset? AskedAt { get; private set; }
+    /// <summary>What an agent says of itself: how far it is, since when, and what it is doing.</summary>
+    public int? Percent { get; private set; }
+    public DateTimeOffset? PercentAt { get; private set; }
+    public string Says { get; private set; } = "";
+    /// <summary>How often the words of each trade stand in an agent's task.</summary>
+    public int[] Hits { get; private set; } = [];
     // Commands by their call, until it is known whether they went on in the background.
     readonly Dictionary<string, string> _commands = [];
     readonly Dictionary<string, (string About, DateTimeOffset? At)> _background = [];
@@ -74,6 +84,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         if (type == "assistant") Answered(line, message, at);
         else if (!Asked(line, message, at)) return;
         LastAt = Json.Later(LastAt, line.Text("timestamp"));
+        List.Runs(Turn == Turn.Running, at);
         FirstAt ??= at;
     }
 
@@ -83,6 +94,11 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         if (message.Text("model") is { Length: > 0 } model && model[0] != '<') Model = model;
         foreach (var part in message.Items("content"))
         {
+            if (isAgent && part.Text("type") == "text" && Trades.Progress(part.Text("text")) is { } told)
+            {
+                if (Percent != told.Percent) (Percent, PercentAt) = (told.Percent, at);
+                Says = told.Doing;
+            }
             if (part.Text("type") != "tool_use") continue;
             var (tool, id) = (part.Text("name"), part.Text("id"));
             if (tool == "SubagentHandback") _isHandedIn = true;
@@ -121,8 +137,10 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         {
             _open.Clear();
             _isHandedIn = false;
+            if (isAgent && Hits.Length == 0) Hits = Trades.Count(said);
+            if (_turn != Turn.Running) (Began, Percent, PercentAt, Says) = (at, null, null, "");
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
-            if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; }
+            if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; AskedAt = at; }
         }
         _turn = _isHandedIn ? Turn.Done : Turn.Running;
         return true;
@@ -155,7 +173,9 @@ public sealed class ClaudeSource(string home)
     const long Whole = 1024L * 1024 * 1024;
     readonly LogSet _logs = new();
     readonly Dictionary<string, (DateTime At, string Id)> _sessionOf = [];
-    readonly Dictionary<string, (string Call, string About)> _started = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string Call, string About, string Type)> _started = new(StringComparer.OrdinalIgnoreCase);
+
+    readonly Dictionary<string, (string Type, TimeSpan Took)> _took = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Since when a process runs, or null where it is gone.</summary>
     public Func<int, DateTimeOffset?> Since { get; init; } = Host.Since;
@@ -191,6 +211,9 @@ public sealed class ClaudeSource(string home)
         var isAgent = paths.SelectMany(p => agents.GetValueOrDefault(p, [])).Select(f => f.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = _logs.Look([.. paths, .. isAgent], p => new ClaudeReader(isAgent.Contains(p)), Whole)
             .ToDictionary(x => x.Path, x => (ClaudeReader)x.Reader, StringComparer.OrdinalIgnoreCase);
+        // How long agents of each type took, as far as their logs are read anyway.
+        foreach (var (path, log) in read.Where(x => isAgent.Contains(x.Key) && x.Value.Turn == Turn.Done))
+            if (log.LastAt - log.Began is { } took && took > TimeSpan.Zero && StartOf(path).Type is { Length: > 0 } type) _took[path] = (type, took);
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         return new(true, sessions);
@@ -226,18 +249,38 @@ public sealed class ClaudeSource(string home)
         // Where no step says so, what it is doing right now.
         IEnumerable<Sub> Now(ClaudeReader log, List<(Mark Mark, string)> of, int depth) =>
             log.Turn == Turn.Running && log.Doing != "" && !of.Any(s => s.Mark == Mark.Now) ? [new(Mark.Now, log.Doing, depth)] : [];
+        Pace? PaceOf(ClaudeReader log) => log.Turn == Turn.Running ? log.List.PaceAt(now) : null;
+        string TradeOf((string Path, ClaudeReader Log) a) => Trades.Of(StartOf(a.Path).Type, StartOf(a.Path).About, a.Log.Hits);
+        // Two of a kind are told apart by a number, counted from the person's last wish on.
+        var team = agents.Where(a => atWork.Contains(a) || a.Log.FirstAt >= main.AskedAt).OrderBy(a => a.Log.FirstAt).ToList();
+        Crew CrewOf((string Path, ClaudeReader Log) a, List<(Mark Mark, string Text)> own)
+        {
+            var (log, trade, type) = (a.Log, TradeOf(a), StartOf(a.Path).Type);
+            var nr = team.Where(x => TradeOf(x) == trade).ToList().IndexOf(a) + 1;
+            var open = own.Count(s => s.Mark == Mark.Open);
+            var (left, share) = Trades.Rest(now - log.Began ?? TimeSpan.Zero, log.Percent, log.PercentAt - log.Began,
+                Trades.Median(_took.Values.Where(t => t.Type == type).Select(t => t.Took)),
+                log.List.PaceAt(now).Due(open) - now, own.Count == 0 ? null : (double)own.Count(s => s.Mark == Mark.Done) / own.Count);
+            var doing = new[] { log.Says, own.Find(s => s.Mark == Mark.Now).Text, log.Doing }.FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? "Just getting started";
+            return new(trade, Trades.NameOf(trade) + (nr > 1 ? $" {nr}" : ""), doing)
+            {
+                Model = log.Model == "" ? "" : Cards.ModelText(log.Model), Task = NameOf(a.Path), Share = share,
+                Left = Trades.LeftText(left) + (open > 0 ? $" · {open} pending" : ""),
+            };
+        }
         IEnumerable<Sub> Agent((string Path, ClaudeReader Log) a, int depth)
         {
-            yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.FirstAt) };
             var next = Math.Min(depth + 1, Deepest);
             var own = StepsOf(a.Log);
-            foreach (var s in StepList.Few(own, next, Now(a.Log, own, next).Concat(Under(a.Log, next)).ToList(), Path.GetFileName(a.Path))) yield return s;
+            // What it does right now stands in its own row.
+            yield return new(Mark.Now, $"↳ {NameOf(a.Path)}", depth) { Time = Cards.Span(now - a.Log.Began), Crew = CrewOf(a, own) };
+            foreach (var s in StepList.Few(own, next, Under(a.Log, next).ToList(), Path.GetFileName(a.Path), PaceOf(a.Log))) yield return s;
         }
         var steps = StepsOf(main);
         var beneath = steps.Any(s => s.Item1 == Mark.Now) ? 1 : 0;
-        var team = Under(main, beneath).ToList();
+        var rows = Under(main, beneath).ToList();
         // Where the one that started it is not known, or has ended.
-        while (left.Count > 0) { var a = left[0]; left.RemoveAt(0); team.AddRange(Agent(a, beneath)); }
+        while (left.Count > 0) { var a = left[0]; left.RemoveAt(0); rows.AddRange(Agent(a, beneath)); }
 
         // What goes on beside it, and who has been at work in it: the last one first.
         // A command ends with the program that began it, and then nobody writes its end down.
@@ -259,10 +302,12 @@ public sealed class ClaudeSource(string home)
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {
             Id = id,
-            Subs = StepList.Few(steps, 0, Now(main, steps, 0).Concat(team).ToList()).Concat(beside).ToList(),
+            Subs = StepList.Few(steps, 0, Now(main, steps, 0).Concat(rows).ToList(), pace: PaceOf(main)).Concat(beside).ToList(),
             Background = background.Count,
             Done = steps.Count(s => s.Item1 == Mark.Done),
             Total = steps.Count,
+            Pending = steps.Count(s => s.Item1 == Mark.Open),
+            Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
             App = app,
@@ -293,16 +338,16 @@ public sealed class ClaudeSource(string home)
         return (hosts, alive);
     }
 
-    // Which call started an agent, and its task in a few words: in a small file beside its log.
-    (string Call, string About) StartOf(string log)
+    // Which call started an agent, its task in a few words, and its type: in a small file beside its log.
+    (string Call, string About, string Type) StartOf(string log)
     {
         if (_started.TryGetValue(log, out var known)) return known;
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(log, ".meta.json")));
-            return _started[log] = (doc.RootElement.Text("toolUseId"), StepList.Line(doc.RootElement.Text("description")));
+            return _started[log] = (doc.RootElement.Text("toolUseId"), StepList.Line(doc.RootElement.Text("description")), doc.RootElement.Text("agentType"));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return ("", ""); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return ("", "", ""); }
     }
 }
 

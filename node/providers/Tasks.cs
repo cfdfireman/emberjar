@@ -15,7 +15,11 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     public bool IsOpen { get; init; }
     /// <summary>For the head of a session: its project and program, and its state.</summary>
     public string About { get; init; } = "";
+    /// <summary>For the head of a session: how many steps are still to come, and about when it may be done.</summary>
+    public string Due { get; init; } = "";
     public State State { get; init; }
+    /// <summary>For an agent at work: all that is known of how it gets on.</summary>
+    public Crew? Crew { get; init; }
     public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", _ => "" };
 }
 
@@ -25,6 +29,35 @@ public sealed class Step
     public string Text = "";
     public Mark Mark;
     public DateTimeOffset? At;
+    /// <summary>When it was begun, for one at work. The time the session rested is added, so that it does not count.</summary>
+    public DateTimeOffset? Since;
+}
+
+/// <summary>
+/// How fast a session gets on: how long its steps took on average, where that is known, and how long the one at work has
+/// taken. By it is guessed when the others may be done, as if they were all alike.
+/// </summary>
+public sealed record Pace(TimeSpan? Each, TimeSpan? Spent, DateTimeOffset Now)
+{
+    /// <summary>When the one at work and this many after it may be done, or null where nothing is known to go by.</summary>
+    public DateTimeOffset? Due(int after)
+    {
+        if (Each is not { } each) return null;
+        // One that takes longer than the others is not done at any moment: it gets a quarter more of what it had.
+        var left = Spent is { } spent ? TimeSpan.FromTicks(Math.Max((each - spent).Ticks, spent.Ticks / 4)) : TimeSpan.Zero;
+        return Now + left + each * after;
+    }
+
+    /// <summary>A guess as a time of day, no finer than it is good for. Short of a minute it is not worth a word.</summary>
+    public string Text(DateTimeOffset? due)
+    {
+        if (due is not { } at) return "";
+        var grain = (at - Now).TotalMinutes switch { < 10 => 1, < 90 => 5, _ => 15 };
+        var ticks = TimeSpan.FromMinutes(grain).Ticks;
+        var local = at.ToLocalTime().DateTime;
+        local = new((local.Ticks + ticks - 1) / ticks * ticks);
+        return "~" + (local.Date == Now.ToLocalTime().Date ? "" : $"{local:ddd} ") + local.ToString("t");
+    }
 }
 
 /// <summary>
@@ -33,8 +66,12 @@ public sealed class Step
 /// </summary>
 public sealed class StepList
 {
-    const int Most = 40;
+    const int Most = 40, Known = 12;
     readonly Dictionary<string, string> _asked = [];
+    // How long the last ones took, over all turns. Ticked off together with another is no measure.
+    readonly List<TimeSpan> _took = [];
+    static readonly TimeSpan Shortest = TimeSpan.FromSeconds(3);
+    DateTimeOffset? _restedAt;
     public List<Step> Steps { get; private set; } = [];
     /// <summary>Changes to tasks somebody else made: all agents of a session write to one list.</summary>
     public List<(string Id, Mark? Mark, string Text, DateTimeOffset? At)> Foreign { get; } = [];
@@ -50,20 +87,20 @@ public sealed class StepList
                 Change(input, at);
                 break;
             case "TodoWrite":
-                Put(input.Items("todos"), "content");
+                Put(input.Items("todos"), "content", at);
                 break;
             case "mcp__ccd_turn__wrap_up":
-                foreach (var s in Steps) s.Mark = Mark.Done;
+                foreach (var s in Steps) Turn(s, Mark.Done, at);
                 break;
             case "mcp__ccd_turn__update_plan":
-                if (input.Get("items")?.ValueKind == JsonValueKind.Array) { Put(input.Items("items"), "content"); break; }
+                if (input.Get("items")?.ValueKind == JsonValueKind.Array) { Put(input.Items("items"), "content", at); break; }
                 if (input.IsTrue("advance"))
                 {
-                    if (Steps.Find(s => s.Mark == Mark.Now) is { } now) now.Mark = Mark.Done;
-                    if (Steps.Find(s => s.Mark == Mark.Open) is { } next) next.Mark = Mark.Now;
+                    if (Steps.Find(s => s.Mark == Mark.Now) is { } now) Turn(now, Mark.Done, at);
+                    if (Steps.Find(s => s.Mark == Mark.Open) is { } next) Turn(next, Mark.Now, at);
                 }
-                foreach (var n in input.Items("done")) if (At(n) is { } done) done.Mark = Mark.Done;
-                if (input.Get("start") is { } start && At(start) is { } started) started.Mark = Mark.Now;
+                foreach (var n in input.Items("done")) if (At(n) is { } done) Turn(done, Mark.Done, at);
+                if (input.Get("start") is { } start && At(start) is { } started) Turn(started, Mark.Now, at);
                 break;
         }
     }
@@ -96,14 +133,47 @@ public sealed class StepList
             return;
         }
         if (status == "deleted") { Steps.Remove(step); return; }
-        if (status != "") { step.Mark = MarkOf(status); step.At = at; }
+        if (status != "") { Turn(step, MarkOf(status), at); step.At = at; }
         if (input.Text("subject") is { Length: > 0 } text) step.Text = Line(text);
     }
 
     Step? At(JsonElement n) => n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) && i >= 1 && i <= Steps.Count ? Steps[i - 1] : null;
-    /// <summary>A list that is always given whole.</summary>
-    public void Put(IEnumerable<JsonElement> items, string text) =>
-        Steps = items.Take(Most).Select(x => new Step { Text = Line(x.Text(text)), Mark = MarkOf(x.Text("status")) }).ToList();
+    /// <summary>A list that is always given whole. A step is known again by its words.</summary>
+    public void Put(IEnumerable<JsonElement> items, string text, DateTimeOffset? at = null)
+    {
+        var before = Steps.ToList();
+        Steps = items.Take(Most).Select(x =>
+        {
+            var line = Line(x.Text(text));
+            var step = before.Find(s => s.Text == line) is { } old && before.Remove(old) ? old : new Step { Text = line };
+            Turn(step, MarkOf(x.Text("status")), at);
+            return step;
+        }).ToList();
+    }
+
+    void Turn(Step step, Mark to, DateTimeOffset? at)
+    {
+        if (to == step.Mark) return;
+        if (to == Mark.Done && at - step.Since is { } took && took >= Shortest)
+        {
+            _took.Add(took);
+            if (_took.Count > Known) _took.RemoveAt(0);
+        }
+        step.Since = to == Mark.Now ? at : null;
+        step.Mark = to;
+    }
+
+    /// <summary>Told after every line: whether the session is at work. While it rests, or waits for the person, no step's time runs.</summary>
+    public void Runs(bool isAtWork, DateTimeOffset? at)
+    {
+        if (!isAtWork) { _restedAt ??= at; return; }
+        if (at - _restedAt is { } rest && rest > TimeSpan.Zero) foreach (var s in Steps) s.Since += rest;
+        _restedAt = null;
+    }
+
+    /// <summary>From two finished steps on there is something to go by.</summary>
+    public Pace PaceAt(DateTimeOffset now) => new(_took.Count < 2 ? null : TimeSpan.FromTicks((long)_took.Average(t => t.Ticks)),
+        now - Steps.Where(s => s.Mark == Mark.Now).Min(s => s.Since) is { } spent && spent > TimeSpan.Zero ? spent : null, now);
     public static Mark MarkOf(string status) => status switch { "completed" => Mark.Done, "in_progress" or "in-progress" => Mark.Now, _ => Mark.Open };
     static string? Id(JsonElement? e) => e?.ValueKind switch { JsonValueKind.String => e.Value.GetString(), JsonValueKind.Number => e.Value.GetRawText(), _ => null };
     public static string Line(string s)
@@ -115,7 +185,7 @@ public sealed class StepList
 
     /// <summary>In a few lines: those done are only counted, and of those to come the next two show.</summary>
     /// The others are there too, behind the line that counts them; `whose` tells the lists of one session apart.
-    public static IEnumerable<Sub> Few(IReadOnlyList<(Mark Mark, string Text)> steps, int depth, IEnumerable<Sub> atWork, string whose = "")
+    public static IEnumerable<Sub> Few(IReadOnlyList<(Mark Mark, string Text)> steps, int depth, IEnumerable<Sub> atWork, string whose = "", Pace? pace = null)
     {
         var (before, after) = (whose + "/done", whose + "/open");
         var done = steps.Where(s => s.Mark == Mark.Done).ToList();
@@ -125,11 +195,13 @@ public sealed class StepList
             yield return new(Mark.Done, $"{done.Count} step{(done.Count == 1 ? "" : "s")} done", depth) { Key = before };
             foreach (var s in done) yield return new(Mark.Done, s.Text, depth + 1) { In = before };
         }
-        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth);
+        foreach (var s in steps.Where(s => s.Mark == Mark.Now)) yield return new(Mark.Now, s.Text, depth) { Time = Cards.Span(pace?.Spent) };
         foreach (var s in atWork) yield return s;
-        foreach (var s in next.Take(next.Count > 3 ? 2 : 3)) yield return new(Mark.Open, s.Text, depth);
+        // Each of those to come with a guess at when it may be done.
+        string Due(int i) => pace?.Text(pace.Due(i + 1)) ?? "";
+        for (var i = 0; i < Math.Min(next.Count, next.Count > 3 ? 2 : 3); i++) yield return new(Mark.Open, next[i].Text, depth) { Time = Due(i) };
         if (next.Count <= 3) yield break;
         yield return new(Mark.Open, $"{next.Count - 2} more open", depth) { Key = after };
-        foreach (var s in next.Skip(2)) yield return new(Mark.Open, s.Text, depth) { In = after };
+        for (var i = 2; i < next.Count; i++) yield return new(Mark.Open, next[i].Text, depth) { In = after, Time = Due(i) };
     }
 }

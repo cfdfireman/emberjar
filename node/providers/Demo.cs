@@ -99,6 +99,10 @@ public sealed class Demo : IDisposable
             Use(from, id == "a4" ? $"{session}/subagents/agent-a1.jsonl" : session + ".jsonl", "start-" + id, "Agent", new { description = about }, id == "a4");
             Add(from, $"{session}/subagents/agent-{id}.meta.json", _ => new { toolUseId = "start-" + id, description = about });
             Prompt(from, log, session[(session.LastIndexOf('/') + 1)..], true);
+            Status(from + 2, 5, "reading what is there");
+            Status(from + (to - from) * 0.4, 45, $"working on: {steps[0].ToLowerInvariant()}");
+            Status(from + (to - from) * 0.8, 85, "looking it all over");
+            void Status(double at, int percent, string doing) => Said(at, log, new[] { new { type = "text", text = $"STATUS: {percent} % | {doing}" } }, "tool_use", true);
             List(from + 1, log, 0, steps, true);
             List((from + to) / 2, log, 1, steps, true);
             End(to, log, true);

@@ -192,7 +192,7 @@ public sealed partial class CopilotSource(string home, IReadOnlyList<string> edi
             var turn = isOpen && now - saved > Saved ? Turn.Done : r.Turn;
             var steps = r.List.Steps.Select(s => (s.Mark, s.Text)).ToList();
             yield return new("VS Code chat, delayed", r.Model, turn, isOpen ? saved : r.LastAt)
-            { App = Apps.Code, Folder = FolderOf(path), Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count };
+            { App = Apps.Code, Folder = FolderOf(path), Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open) };
         }
     }
 

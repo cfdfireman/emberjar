@@ -49,9 +49,29 @@ Test("a tool that is switched off is not looked at", () =>
     Same(0, Run(new() { OffTools = ["claude"] }, null, 5000, "once"));
     Same(true, said[0].EndsWith("\"tools\":[]}"));
 });
+Test("docs for each prompt: on and off by a word, and only where this computer is paired", () =>
+{
+    var home = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(home);
+    try
+    {
+        DocsHook.Place[] places = [new("Codex", Path.Combine(home, "hooks.json"), "UserPromptSubmit", 10, () => true)];
+        int Docs(string word, Settings s, params DocsHook.Place[] at) { said.Clear(); return Node.Start(["docs", word], s, one, said.Add, () => { }, default, null, at).GetAwaiter().GetResult(); }
+        var paired = new Settings { HubUrl = "http://jar", HubToken = "t" };
+        Same((3, false), (Docs("on", new(), places), File.Exists(places[0].Path)));
+        Same((0, true), (Docs("on", paired, places), said[0].Contains("in: Codex. In Codex, type /hooks")));
+        Same(1, DocsHook.On(places).Length);
+        Same((0, "Docs are not looked up for prompts any more."), (Docs("off", new(), places), said[0]));
+        Same(0, DocsHook.On(places).Length);
+        Same((0, true), (Docs("on", paired, places[0] with { IsThere = () => false }), said[0].StartsWith("Neither")));
+        File.WriteAllText(places[0].Path, "no");
+        Same((1, true), (Docs("on", paired, places), said[0].Contains("nothing was changed")));
+        Same(2, Docs("what", paired, places));
+    }
+    finally { Directory.Delete(home, true); }
+});
 Test("version and usage", () =>
 {
-    Same((0, "0.1.0"), (Run(new(), null, 5000, "--version"), said[0]));
+    Same((0, Updater.Current.ToString()), (Run(new(), null, 5000, "--version"), said[0]));
     Same(2, Run(new(), null, 5000, "what"));
 });
 Test("SQLite is found under the name it has on each system", () =>

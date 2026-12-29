@@ -39,6 +39,9 @@ export function wrong(schema, args) {
 export class Mcp {
   constructor({ docs, engine, status, computers, version, now = Date.now }) { Object.assign(this, { docs, engine, status, computers, now }); this.info = { name: 'emberjar', title: 'Emberjar', version }; this.log = [] }
 
+  /** For the page: what was looked up, the last first. */
+  note(entry) { this.log.unshift(entry); this.log.length = Math.min(this.log.length, 200) }
+
   async run(name, a) {
     switch (name) {
       case 'search_docs': {
@@ -87,8 +90,7 @@ export class Mcp {
         const problem = wrong(t.inputSchema, args)
         try { said = problem ? `That can not be done: ${problem}.` : await this.run(t.name, args); isError = problem !== null }
         catch (e) { said = e.message; isError = true }
-        this.log.unshift({ at: began, who: who.name, tool: t.name, about: String(args.query ?? args.source ?? args.url ?? args.computer ?? '').slice(0, 120), library: String(args.library ?? '').slice(0, 60), ms: this.now() - began, ok: !isError })
-        this.log.length = Math.min(this.log.length, 200)
+        this.note({ at: began, who: who.name, tool: t.name, about: String(args.query ?? args.source ?? args.url ?? args.computer ?? '').slice(0, 120), library: String(args.library ?? '').slice(0, 60), ms: this.now() - began, ok: !isError })
         return right({ content: [{ type: 'text', text: said }], ...(isError && { isError }) })
       }
       default: return error(isNew ? 404 : 200, -32601, `There is no method ${m.method.slice(0, 60)}.`)

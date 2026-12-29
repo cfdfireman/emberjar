@@ -2,6 +2,7 @@
 import { createReadStream, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanName } from './keys.mjs'
+import { lookUp } from './lookup.mjs'
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
@@ -13,7 +14,7 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
 const SECRETS = ['githubToken', 'embedKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
@@ -126,6 +127,13 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const key = who(q, 'computer')
       if (!status.report(key, await json(q))) throw new Refused(400, 'That is not a report.')
       return send(r, 204)
+    }
+    if (is('POST', '/api/lookup')) {
+      const key = who(q, 'computer'), began = Date.now()
+      const { text, libraries, coming } = await lookUp(docs, await json(q, 100_000), { mayAdd: settings.value.autoAdd, log })
+      // Which libraries, but nothing of what the person wrote.
+      if (text) mcp.note({ at: began, who: key.name, tool: 'automatic lookup', about: coming.length ? `reading ${coming.join(', ')}` : '', library: libraries.join(', '), ms: Date.now() - began, ok: true })
+      return send(r, 200, { text })
     }
     if (is('POST', '/api/login')) {
       const { key } = await json(q, 10_000)

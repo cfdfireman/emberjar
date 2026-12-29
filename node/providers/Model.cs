@@ -13,6 +13,10 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public IReadOnlyList<Sub> Subs { get; init; } = [];
     public int Done { get; init; }
     public int Total { get; init; }
+    /// <summary>Steps that were not begun yet.</summary>
+    public int Pending { get; init; }
+    /// <summary>A guess at when all of them may be done, as a time of day, or empty where there is nothing to go by.</summary>
+    public string Due { get; init; } = "";
     /// <summary>Commands that go on in the background, also while it rests.</summary>
     public int Background { get; init; }
     /// <summary>The name of the session, or else of its folder.</summary>
@@ -102,8 +106,10 @@ public static class Cards
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
         var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")
-            { About = about, State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") }, .. subs];
+            { About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") }, .. subs];
     }
+
+    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : "" }.Where(x => x != ""));
 
     /// <summary>Without the lines behind one that is closed.</summary>
     public static List<Sub> Fold(IReadOnlyList<Sub> all, IReadOnlySet<string> opened) =>

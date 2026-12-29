@@ -1,7 +1,7 @@
 // Who may do what. A key is ej_<id>_<secret>; only a hash of the secret is kept. One file for each, so that the command line
 // and the running hub can both change them.
 //   admin     signs in to the page and may do everything       tools     AI tools: the MCP endpoint only
-//   computer  a PC that reports, and may do nothing else
+//   computer  a PC that reports and gets docs to go along with a message, and may do nothing else
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import { listJson, readJson, remove, writeJson } from './files.mjs'

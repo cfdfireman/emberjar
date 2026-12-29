@@ -33,6 +33,7 @@ public sealed class CodexReader : ISessionReader
     {
         if (line.Get("payload") is not { } p) return;
         LastAt = Json.Later(LastAt, line.Text("timestamp"));
+        var at = Json.Later(null, line.Text("timestamp"));
         switch (line.Text("type"))
         {
             // A session made from another one repeats that one's beginning: the first is its own.
@@ -43,8 +44,9 @@ public sealed class CodexReader : ISessionReader
                 if (p.Text("cwd") is { Length: > 0 } cwd) Folder = Files.NameOf(cwd);
                 break;
             case "event_msg": Event(p); break;
-            case "response_item": Item(p, Json.Later(null, line.Text("timestamp"))); break;
+            case "response_item": Item(p, at); break;
         }
+        List.Runs(Turn == Turn.Running, at);
     }
 
     void Meta(JsonElement p)
@@ -93,7 +95,7 @@ public sealed class CodexReader : ISessionReader
         // Waiting for its own agents or commands is no waiting for the person.
         else if (at is { } time && !name.StartsWith("wait")) _open[id] = time;
         if (p.Text("name") != "update_plan") return;
-        try { using var plan = JsonDocument.Parse(p.Text("arguments")); List.Put(plan.RootElement.Items("plan"), "step"); }
+        try { using var plan = JsonDocument.Parse(p.Text("arguments")); List.Put(plan.RootElement.Items("plan"), "step", at); }
         catch (JsonException) { }
     }
 }
@@ -134,12 +136,14 @@ public sealed class CodexSource(string home)
     static Told Session(CodexReader r, List<CodexReader> agents, DateTimeOffset now)
     {
         var steps = r.List.Steps.Select(s => (s.Mark, s.Text)).ToList();
-        var beneath = steps.Any(s => s.Mark == Mark.Now) ? 1 : 0;
+        var (beneath, open) = (steps.Any(s => s.Mark == Mark.Now) ? 1 : 0, steps.Count(s => s.Mark == Mark.Open));
+        var pace = r.Turn == Turn.Running ? r.List.PaceAt(now) : null;
         var own = Under(r.Id, beneath).ToList();
         var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
         return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
         {
-            Id = r.Id, Subs = StepList.Few(steps, 0, own).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
+            Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
+            Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
         };
 
         IEnumerable<Sub> Under(string id, int depth)
@@ -148,7 +152,7 @@ public sealed class CodexSource(string home)
             foreach (var a in agents.Where(a => a.Parent == id))
             {
                 yield return new(Mark.Now, $"↳ {(a.Role.Length > 0 ? StepList.Line(a.Role) : "Agent")}", depth);
-                foreach (var s in StepList.Few(a.List.Steps.Select(s => (s.Mark, s.Text)).ToList(), depth + 1, Under(a.Id, depth + 1).ToList(), a.Id)) yield return s;
+                foreach (var s in StepList.Few(a.List.Steps.Select(s => (s.Mark, s.Text)).ToList(), depth + 1, Under(a.Id, depth + 1).ToList(), a.Id, a.List.PaceAt(now))) yield return s;
             }
         }
     }

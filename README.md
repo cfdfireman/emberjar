@@ -63,6 +63,12 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `fetch_page` | one web page as Markdown, without keeping it |
 | `agent_status` | what the other AI tools are doing, on all computers |
 
+### Without asking
+
+A computer can have docs looked up for each prompt, so that your AI tool gets them without having to call anything. Off at first. In the tray app switch on **Look up docs for each prompt**; without it run the line that Connect shows for your system (`emberjar-node docs on`, and `docs off` to end it). When you name a library that the project uses, or one the hub has, up to four passages go along with the prompt, of two libraries at most. Common words such as "next" or "click" count only where it is clear that the library is meant. A library the project uses that is not here yet is added by itself; you can switch that off in the settings.
+
+It works in Claude Code, Codex (type `/hooks` there once to allow it) and Gemini CLI. Cursor and GitHub Copilot have no documented way to add something to a prompt, so they have to ask by MCP.
+
 Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. Docs you already have are then read again for it.
 
 Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 2025-03-26.
@@ -71,11 +77,13 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Never what was said, no code, no commands, no paths. It goes to your hub and nowhere else.
 
+Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
+
 The hub itself asks the net for the docs you add, for DevDocs' list, and GitHub for newer versions.
 
 ## Safe use
 
-- **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of the files into `/etc/emberjar.env`. The computers refuse http to an address outside your network.
+- **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of the files into `/etc/emberjar.env`. The computers refuse http to an address outside your network. Use https for a laptop you take along, above all with docs for each prompt: in another network a device could have your hub's address.
 - Each computer and each AI tool has its own key. The hub keeps only a hash of it, and you can take each away.
 - An AI tool with a key can have the hub read public web sites. Addresses in your own network are off limits unless you name them in the settings, where you can also allow only certain sites.
 - Docs are other people's text. Your AI tool reads them as it would any web page.
