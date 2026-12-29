@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
-import { ago, amount, arrange, besides, contactOf, embers, flowPlan, flows, flowWords, headline, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -18,6 +18,22 @@ test('the headline says the most urgent first', () => {
 test('one ember for each tool, by its most urgent state', () => {
   assert.deepEqual(embers([pc(true, ['b', 'idle'], ['a', 'idle'], ['x', 'none'], ['y', 'idle', false]), pc(true, ['b', 'working']), pc(false, ['z', 'waiting'])]).map(e => [e.id, e.state]), [['b', 'working'], ['a', 'idle']])
   assert.deepEqual(shown(pc(true, ['b', 'idle'], ['a', 'idle'], ['c', 'waiting'])).map(t => t.id), ['c', 'a', 'b'])
+})
+test('in the jar what rests lies in the coals, what works floats above, and nothing touches', () => {
+  const make = (lit, idle) => [...Array.from({ length: lit }, (_, i) => ({ id: 'u' + i, state: ['waiting', 'maybe', 'error', 'working'][i % 4] })), ...Array.from({ length: idle }, (_, i) => ({ id: 'r' + i, state: ['idle', 'quiet', 'none'][i % 3] }))]
+  for (let lit = 0; lit <= 12; lit++) for (let idle = 0; lit + idle <= 12; idle++) {
+    const p = jarPlan(make(lit, idle)), rest = p.rest.flat(), all = [...p.up, ...rest], name = `${lit} up, ${idle} at rest`
+    assert.deepEqual([p.up.length, rest.length, p.more], [lit, idle, 0], name); assert.ok(p.up.every(e => e.isUp && e.y + e.r + 16 <= p.bed) && rest.every(e => !e.isUp && e.y - e.r >= p.bed), name)
+    for (const e of all) assert.ok(e.r >= 13 && e.r <= 30 && e.y - e.r >= 124 && e.y + e.r + 16 <= 398 && e.x >= 98 && e.x <= 302, `${name}: ${JSON.stringify(e)}`)
+    // Beside each other there is room for a name, and beneath each other for the name between them.
+    for (const a of all) for (const b of all) if (a !== b) assert.ok(a.y === b.y ? Math.abs(a.x - b.x) >= 100 : Math.abs(a.y - b.y) >= a.r + b.r + 18, `${name}: ${a.id} ${b.id}`)
+    for (const row of [...p.rest, ...Object.values(Object.groupBy(p.up, e => e.y))]) assert.equal(Math.round(row.reduce((n, e) => n + e.x, 0) / row.length), 200, `${name}: even about the middle`)
+  }
+  assert.deepEqual(jarPlan(make(0, 7)).rest.map(r => r.length), [2, 2, 3]); const many = jarPlan(make(3, 20)); assert.deepEqual([many.more, many.up.length, many.rest.flat().length], [12, 3, 8])
+})
+test('the bed of coals reaches from wall to wall, down to the floor, and is always the same', () => {
+  for (const bed of [140, 260, 370, 398]) { const d = coals(bed); assert.deepEqual(d, coals(bed)); const at = d.join('').match(/-?[\d.]+ -?[\d.]+/g).map(p => p.split(' ').map(Number)), xs = at.map(p => p[0]), ys = at.map(p => p[1])
+    assert.ok(d.every(p => /^M[-\d. MLZ]+Z$/.test(p))); assert.ok(Math.min(...xs) <= 40 && Math.max(...xs) >= 360 && Math.max(...ys) >= 424 && Math.min(...ys) >= bed - 16, String(bed)) }
 })
 test('lines behind one that is closed do not show', () => { const l = [{ key: 'k' }, { in: 'k' }, {}]; assert.equal(visible(l, () => false).length, 2); assert.equal(visible(l, k => k === 'k').length, 3) })
 test('ready-made docs: each name once, or all versions of what is looked for', () => {

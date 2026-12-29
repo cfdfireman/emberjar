@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, arrange, besides, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
+import { ago, amount, arrange, besides, coals, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -8,7 +8,7 @@ function make(node, props, kids) {
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v === undefined || v === null || v === false) continue
     // The page's own rules forbid styles written into it, not those set one by one.
-    if (k === 'style') Object.assign(node.style, v)
+    if (k === 'style') for (const [name, x] of Object.entries(v)) name.startsWith('--') ? node.style.setProperty(name, x) : node.style[name] = x
     else if (k === 'tip') continue
     // As it was drawn, so that what a person changed can be told from it.
     else if (node instanceof HTMLInputElement && (k === 'value' || k === 'checked')) node[k === 'value' ? 'defaultValue' : 'defaultChecked'] = v
@@ -88,22 +88,44 @@ const top = (words, id) => h('div', { className: 'row' }, h('h1', { className: '
 const field = (label, id, { tip, ...props }) => h('div', { className: 'field', tip }, h('label', { htmlFor: id }, label), h('input', { id, ...props }))
 
 // --- live ---
+const EMBERS = { working: ['#fff0c9', '#ff9a4d', '#d23a1c', '#ff7a3c'], waiting: ['#fffef2', '#ffdc7d', '#e59a2a', '#ffc04d'], error: ['#ffb9a6', '#dd352c', '#7a0d16', '#e0362f'], idle: ['#c39a90', '#8a5a58', '#8f3a26', '#ff8a4a'] }
+const COALS = ['#3b2731', '#30202a', '#271922']
 function jar() {
-  const all = embers(state.computers)
-  const spots = [[150, 372], [250, 380], [200, 300], [112, 292], [288, 296], [156, 226], [246, 222], [200, 158], [104, 214], [296, 216]]
-  const colours = { working: ['#ffb27a', '#f2502f'], waiting: ['#fffbe9', '#ffc04d'], maybe: ['#fffbe9', '#ffc04d'], error: ['#ff9b8c', '#a3121b'], idle: ['#b98a86', '#6d454c'], quiet: ['#7c5c62', '#553841'], none: ['#7c5c62', '#553841'] }
-  return s('svg', { viewBox: '0 0 400 480', role: 'img', 'aria-label': headline(state.computers) },
-    s('defs', {}, Object.entries(colours).map(([k, [a, b]]) => s('radialGradient', { id: 'c-' + k, cx: .42, cy: .36, r: .7 }, s('stop', { 'stop-color': a }), s('stop', { offset: 1, 'stop-color': b }))),
-      s('linearGradient', { id: 'glass', x1: 0, y1: 0, x2: 1, y2: 1 }, s('stop', { 'stop-color': '#5b3341' }), s('stop', { offset: 1, 'stop-color': '#2a171f' })),
-      s('linearGradient', { id: 'lid', x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { 'stop-color': '#dba381' }), s('stop', { offset: 1, 'stop-color': '#a96d50' }))),
-    s('ellipse', { cx: 212, cy: 458, rx: 160, ry: 14, fill: '#000', opacity: .18 }),
-    s('path', { d: 'M112 62h176c0 38 66 48 66 106v234c0 34-22 54-56 54H102c-34 0-56-20-56-54V168c0-58 66-68 66-106Z', fill: 'url(#glass)' }),
-    s('path', { d: 'M46 396h308v6c0 34-22 54-56 54H102c-34 0-56-20-56-54Z', fill: '#1d0f15', opacity: .75 }),
-    all.slice(0, spots.length).map((e, i) => { const [x, y] = spots[i], isLit = !['idle', 'quiet', 'none'].includes(e.state), r = isLit ? 27 : 19
-      return s('g', { class: 'e-' + e.state, tip: `${e.name}: ${TIPS[e.state] ?? TIPS.idle}` }, isLit && s('circle', { class: 'halo', cx: x, cy: y, r: 44, fill: colours[e.state][1], opacity: .28 }), s('circle', { class: 'core', cx: x, cy: y, r, fill: `url(#c-${e.state})` }), s('text', { x, y: y + r + 19 }, e.name)) }),
-    s('path', { d: 'M74 190c4-38 36-50 52-78', stroke: '#fff', 'stroke-opacity': .34, 'stroke-width': 12, 'stroke-linecap': 'round', fill: 'none' }),
-    s('path', { d: 'M72 236v96', stroke: '#fff', 'stroke-opacity': .16, 'stroke-width': 10, 'stroke-linecap': 'round' }),
-    s('rect', { x: 98, y: 22, width: 204, height: 44, rx: 10, fill: 'url(#lid)' }), s('rect', { x: 98, y: 50, width: 204, height: 16, rx: 8, fill: '#7f4c39' }))
+  const all = embers(state.computers), at = jarPlan(all), isHot = at.up.length > 0, look = e => e.state === 'maybe' ? 'waiting' : EMBERS[e.state] ? e.state : 'idle'
+  const glass = 'M116 64h168c0 32 76 40 76 100v216c0 30-16 44-46 44H86c-30 0-46-14-46-44V164c0-60 76-68 76-100Z'
+  const ember = e => { const kind = look(e), sign = { waiting: '?', error: '!' }[kind], { r } = e
+    return s('g', { class: 'ember e-' + e.state, tip: `${e.name}: ${TIPS[e.state] ?? TIPS.idle}`, transform: `translate(${e.x} ${e.y})` },
+      e.isUp ? s('circle', { class: 'halo', r: r * 2.4, fill: `url(#j-halo-${kind})` }) : s('ellipse', { cy: r * .75, rx: r * 1.5, ry: r * .7, fill: 'url(#j-halo-idle)' }),
+      s('g', { class: 'core' }, s('circle', { r, fill: `url(#j-${kind})` }), s('ellipse', { cx: -r * .3, cy: -r * .52, rx: r * .36, ry: r * .2, transform: `rotate(-24 ${-r * .3} ${-r * .52})`, fill: '#fff', opacity: e.isUp ? .5 : .16 }), sign && s('text', { class: 'sign', y: 5, transform: `scale(${r / 14})` }, sign)),
+      // What rests lies in the coals, not on them.
+      !e.isUp && [[-.78, .82, 0, .5], [.8, .8, 1, .52], [.05, 1.02, 2, .46]].map(([x, y, i, size]) => s('path', { d: 'M-.9-.3-.3-.8.5-.75.95-.1.6.6-.2.8-.85.45Z', transform: `translate(${x * r} ${y * r}) rotate(${i * 50}) scale(${size * r})`, fill: COALS[i], stroke: COALS[i], 'stroke-width': .3, 'stroke-linejoin': 'round' })),
+      s('text', { y: r + 16 }, e.name.length > 15 ? e.name.slice(0, 14) + '…' : e.name)) }
+  const stops = (...all) => all.map(([offset, c, o = 1]) => s('stop', { offset, 'stop-color': c, 'stop-opacity': o }))
+  return s('svg', { viewBox: '24 12 352 430', role: 'img', 'aria-label': headline(state.computers) },
+    s('defs', {}, Object.entries(EMBERS).map(([k, [light, mid, deep, glow]]) => [
+      s('radialGradient', { id: 'j-' + k, cx: .42, cy: k === 'idle' ? .3 : .4, r: .66 }, stops([0, light], [.42, mid], [1, deep])),
+      s('radialGradient', { id: 'j-halo-' + k }, stops([.25, glow, k === 'idle' ? .75 : .6], [.55, glow, .2], [1, glow, 0]))]),
+      s('linearGradient', { id: 'j-glass', x2: 0, y2: 1 }, stops([0, '#4a2a36'], [1, '#2a1720'])),
+      s('linearGradient', { id: 'j-side' }, stops([0, '#fff', .2], [.08, '#fff', .03], [.5, '#fff', 0], [.94, '#fff', .02], [1, '#fff', .13])),
+      s('radialGradient', { id: 'j-glow', cx: .5, cy: 1, r: .85 }, stops([0, '#ff7a3c', isHot ? .42 : .2], [1, '#ff7a3c', 0])),
+      s('linearGradient', { id: 'j-heat', x2: 0, y2: 1 }, stops([0, isHot ? '#ffa04a' : '#d9602c'], [.35, isHot ? '#e14c1f' : '#8a3018'], [1, '#2a0f10'])),
+      s('linearGradient', { id: 'j-deep', x2: 0, y2: 1 }, stops([0, '#1a0c12', 0], [1, '#1a0c12', .8])),
+      s('linearGradient', { id: 'j-lid' }, stops([0, '#8d5741'], [.22, '#e0ab8a'], [.5, '#c98d6b'], [1, '#7f4c39'])),
+      s('clipPath', { id: 'j-in' }, s('path', { d: glass }))),
+    s('ellipse', { cx: 200, cy: 426, rx: 158, ry: 11, fill: '#000', opacity: .2 }),
+    s('path', { d: glass, fill: 'url(#j-glass)' }),
+    s('g', { 'clip-path': 'url(#j-in)' },
+      s('rect', { x: 40, y: at.bed - 180, width: 320, height: 200, fill: 'url(#j-glow)' }),
+      s('rect', { x: 40, y: at.bed + 16, width: 320, height: 420 - at.bed, fill: 'url(#j-heat)' }),
+      coals(at.bed + 18).map((d, i) => s('path', { d, fill: COALS[i], stroke: '#190c12', 'stroke-width': 1.6, 'stroke-linejoin': 'round' })),
+      s('rect', { x: 40, y: at.bed + 8, width: 320, height: 420 - at.bed, fill: 'url(#j-deep)' }),
+      isHot && [[82, 0], [128, 1.4], [174, .5], [233, 2.1], [278, .9], [322, 1.8]].map(([x, wait], i) => s('circle', { class: 'spark', cx: x, cy: at.bed + 8, r: 1.6 + i % 3 * .5, style: { animationDelay: `-${wait}s`, '--far': `-${Math.round(at.bed - 110 - i % 3 * 30)}px` } }))),
+    at.rest.flat().map(ember), at.up.map(ember),
+    at.more > 0 && s('text', { x: 200, y: 414, class: 'rest' }, `and ${at.more} more`),
+    s('path', { d: glass, fill: 'url(#j-side)', stroke: '#fff', 'stroke-opacity': .16, 'stroke-width': 1.5, 'pointer-events': 'none' }),
+    s('path', { d: 'M58 178c2-34 22-48 44-66', stroke: '#fff', 'stroke-opacity': .3, 'stroke-width': 7, 'stroke-linecap': 'round', fill: 'none', 'pointer-events': 'none' }),
+    s('path', { d: 'M57 198v70', stroke: '#fff', 'stroke-opacity': .15, 'stroke-width': 6, 'stroke-linecap': 'round', 'pointer-events': 'none' }),
+    s('rect', { x: 102, y: 22, width: 196, height: 44, rx: 9, fill: 'url(#j-lid)' }), s('path', { d: 'M102 37h196M102 51h196', stroke: '#5f3426', 'stroke-opacity': .45, 'stroke-width': 2 }))
 }
 const SIGN = { done: '✓', now: '●', open: '○' }
 function toolOf(pc, t) {
@@ -248,7 +270,7 @@ function widget(id, column) {
 }
 function live() {
   const at = layout(), some = COLUMNS.filter(c => local.isArranging || at[c].length > 0)
-  return [h('div', { className: 'row' }, h('h1', { className: 'grow' }, headline(state.computers)), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to')),
+  return [h('div', { className: 'top' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), h('div', { className: 'row' }, h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
     local.isArranging && h('section', { className: 'shelf stack' }, h('p', {}, 'Drag a widget by its name, or use its buttons or the arrow keys. It stays that way on every device that opens this page.'),
       at.off.length > 0 && h('h2', {}, 'Widgets you can add'), at.off.length > 0 && h('div', { className: 'offers' }, at.off.map(id => h('button', { id: `w-show-${id}`, tip: TIPS.showWidget, onclick: () => { const name = widgetName(id, state.computers), to = WIDGETS[id.split(':')[0]].at; place(moved(layout(), id, to === 'off' ? 'right' : to, 0), `${name} is back at the top`) } }, h('strong', {}, `+ ${widgetName(id, state.computers)}`), h('span', { className: 'soft' }, WIDGETS[id.split(':')[0]].about)))),

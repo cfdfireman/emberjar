@@ -17,6 +17,25 @@ export function embers(computers) {
   for (const t of computers.filter(c => c.online).flatMap(shown)) if (!all.has(t.id) || rank(t) > rank(all.get(t.id))) all.set(t.id, { id: t.id, name: t.name, state: t.state })
   return [...all.values()].sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name))
 }
+/** Where each ember is in the jar: what rests lies in rows in the coals, and what is at work or needs you floats above them. Never more than `most`; `more` is how many did not fit. */
+export function jarPlan(all, most = 12) {
+  const kept = all.length > most ? all.slice(0, most - 1) : all, isAsleep = e => ['idle', 'quiet', 'none'].includes(e.state)
+  // At most three in a row, the fuller rows beneath.
+  const rows = list => { const n = Math.ceil(list.length / 3), few = Math.floor(list.length / (n || 1)), full = list.length - few * n; let at = 0; return Array.from({ length: n }, (_, i) => list.slice(at, at += few + (i >= n - full ? 1 : 0))) }
+  const top = 124, floor = 398, rest = rows(kept.filter(isAsleep)), up = rows(kept.filter(e => !isAsleep(e))), each = Math.min(66, (floor - top) / (rest.length + up.length || 1))
+  const bed = floor - Math.max(rest.length * each, 30), high = Math.min(100, (bed - top) / (up.length || 1)), first = top + (bed - top - high * up.length) / 2
+  const place = (list, y, slot, most, isUp) => { const r = Math.min(most, (slot - 24) / 2); return list.map((e, i) => ({ ...e, x: 200 + (i - (list.length - 1) / 2) * (list.length === 3 ? 102 : 124), y: y + r + 1, r, isUp })) }
+  return { bed, more: all.length - kept.length, up: up.flatMap((l, i) => place(l, first + i * high, high, 30, true)), rest: rest.map((l, i) => place(l, bed + i * each, each, 20, false)) }
+}
+/** A bed of coals from there down to the floor of the jar, as three paths for three shades. It only looks as if by chance: the same bed always looks the same. */
+export function coals(bed, left = 32, right = 368, floor = 432) {
+  const paths = ['', '', '']; let seed = 7; const some = () => (seed = seed * 16807 % 2147483647) / 2147483647
+  for (let y = bed, row = 0; y < floor; y += 14, row++) for (let x = left + row % 2 * 11; x <= right; x += 22) {
+    const cx = x + some() * 8 - 4, cy = y + some() * 7 - 3.5, r = 9.5 + some() * 4.5, turn = some() * 6.28
+    paths[Math.floor(some() * 3)] += Array.from({ length: 7 }, (_, i) => { const a = turn + i * .8976, far = r * (.8 + some() * .3); return `${i ? 'L' : 'M'}${(cx + Math.cos(a) * far).toFixed(1)} ${(cy + Math.sin(a) * far * .82).toFixed(1)}` }).join('') + 'Z'
+  }
+  return paths
+}
 export function headline(computers) {
   const all = computers.filter(c => c.online).flatMap(c => c.tools), n = (...s) => all.filter(t => s.includes(t.state)).length
   const [need, may, error, work] = [n('waiting'), n('maybe'), n('error'), n('working')]
