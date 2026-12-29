@@ -281,6 +281,7 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
             may = settings.HubConnects,
             docs = docs.Any(p => p.IsThere()) ? DocsHook.On(docs).Length > 0 : (bool?)null,
             tools = places.Where(p => p.IsThere()).Select(p => new { id = p.Id, name = p.Name, on = IsOn(p) }).ToArray(),
+            history = History.Of(settings),
             did = _did,
             done = _done.Select(d => new { id = d.Id, name = d.Name, ok = d.IsGood, word = d.Word }).ToArray(),
         };
@@ -305,7 +306,7 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
     {
         if (answer.Get("setup") is not { ValueKind: JsonValueKind.Object } ask || ask.Text("id") is not { Length: > 0 } id || id == _did) return false;
         List<ToolSetup.Done> all = [];
-        if (!settings.HubConnects) all.Add(new("", "This computer", false, "its settings do not let the hub's page connect AI tools."));
+        if (!settings.HubConnects) all.Add(new("", "This computer", false, "its settings do not let the hub's page change anything here."));
         else
         {
             var isOn = !ask.IsTrue("off");
@@ -319,6 +320,13 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
                     all.Add(new("docs", "Docs with each prompt", true, isOn ? $"on in {string.Join(", ", DocsHook.On(docs))}" : "off"));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all.Add(new("docs", "Docs with each prompt", false, e.Message)); }
+        }
+        // Less can always be asked for. It is told on this computer too, as what is said here then goes to the hub.
+        if (ask.Text("history") is (History.New or History.All or History.Off) and var keep && (settings.HubConnects || keep == History.Off))
+        {
+            History.Set(settings, keep, DateTimeOffset.UtcNow);
+            try { settings.Save(); all.Add(new("history", "Conversation history", true, History.Told(keep))); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all.Add(new("history", "Conversation history", false, e.Message)); }
         }
         (_did, _done, _state) = (id, all, null);
         Did(all);

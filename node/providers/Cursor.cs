@@ -84,7 +84,7 @@ public sealed class CursorSource(string home, string? notes = null)
     }
 
     // The folder's own name is cut short and cannot be read back.
-    static string FolderOf(string project)
+    internal static string FolderOf(string project)
     {
         try { using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, ".workspace-trusted"))); return Files.NameOf(doc.RootElement.Text("workspacePath")); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return ""; }

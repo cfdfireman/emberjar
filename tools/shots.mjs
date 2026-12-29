@@ -15,7 +15,7 @@ const { chromium } = createRequire(join(hub, 'package.json'))('playwright')
 const pause = ms => new Promise(r => setTimeout(r, ms))
 mkdirSync(to, { recursive: true })
 const kept = process.env.SHOTS_DATA, data = kept || mkdtempSync(join(tmpdir(), 'emberjar-shots-'))
-if (kept) for (const old of ['keys', 'codes']) rmSync(join(kept, old), { recursive: true, force: true })
+if (kept) for (const old of ['keys', 'codes', 'history.db']) rmSync(join(kept, old), { recursive: true, force: true })
 const admin = new Keys(data).make('admin', 'Sign-in').token
 // As the installer sets it up.
 mkdirSync(join(data, 'home/releases'), { recursive: true })
@@ -39,17 +39,25 @@ try {
 
   const line = (mark, depth, text, more = {}) => ({ mark, depth, text, ...more })
   const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
-  const setup = tools => ({ may: true, docs: true, did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on })) })
+  const setup = tools => ({ may: true, docs: true, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on })) })
   const report = async () => {
     const now = Date.now()
-    await ask('POST', '/api/report', { v: 1, app: 'tray 0.11.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.12.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]]), tools: [
       tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), line('now', 1, 'Technician: write the prices', { time: '40s' }), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
       tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
-    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.7', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.8', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
       tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
   }
   const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()
   for (let i = 0; ; i++) { const { docs } = await ask('GET', '/api/state'); if (docs.every(d => d.state !== 'reading')) { console.log(docs.map(d => `${d.library}: ${d.state} ${d.error}`).join('\n')); break } if (i > 280) throw new Error('Reading the docs took too long'); await pause(1000) }
+  const ago = min => Date.now() - min * 60_000, talk = (tool, name, session, title, project, start, ...lines) => ({ tool, name, session, title, project, messages: lines.map((text, n) => ({ n, role: n % 2 ? 'assistant' : 'user', at: ago(start - n * 2), text })) })
+  await ask('POST', '/api/history', { v: 1, talks: [
+    talk('claude', 'Claude Code', 'a', 'Round the cart total', 'shop', 3000, 'The cart total is off by a cent for some orders. Why?', 'Each line is rounded before the sum. Prices with three decimals then add up to a cent too much.', 'Then round only once.', 'Done. The total is now summed in tenths of a cent and rounded half up at the end. I added a test with the order that failed.'),
+    talk('copilot', 'GitHub Copilot', 'b', 'Name the price fields', 'shop', 9000, 'What do we call the price before tax?', 'I suggest netPrice, and grossPrice with tax.', 'Good, use these everywhere.', 'All 14 places are renamed.')] }, desk)
+  await ask('POST', '/api/history', { v: 1, talks: [
+    talk('codex', 'Codex', 'c', 'Show the cart total in the header', 'website', 400, 'Show the cart total in the header, also on a phone.', 'It now stands beside the cart sign. On a phone only the number shows.'),
+    talk('opencode', 'OpenCode', 'd', 'Move the site to the new server', 'website', 6000, 'Which steps are left for the move?', 'Two: change the DNS entry, then switch the old server off after a day.')] }, laptop)
+  await call(claude, 'search_history', { query: 'cart total rounding' })
   await call(claude, 'search_docs', { query: 'use form actions', library: 'react' })
   await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx' })
   await call(claude, 'search_docs', { query: 'parse a form safely', library: 'zod' })
@@ -76,6 +84,8 @@ try {
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
     await webp(await page.locator('section.pc').last().screenshot(), `flow${end}`)
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
+    await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
+    await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)
     for (const name of ['connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
     await page.evaluate(() => { location.hash = 'howto' }); await pause(400); await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true })); await open('howto'); await open('about')
     await context.close()

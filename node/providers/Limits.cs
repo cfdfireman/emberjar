@@ -81,7 +81,7 @@ public static class Limits
     /// <summary>
     /// Why Claude's limits are not known: a plugin from before it kept them. A click copies what updates it. Nothing where there is no plugin.
     /// </summary>
-    public static IReadOnlyList<Sub> Hint(string home)
+    public static IReadOnlyList<Sub> Hint(string home, Func<string>? program = null)
     {
         try
         {
@@ -93,13 +93,36 @@ public static class Limits
                 if (System.Text.RegularExpressions.Regex.Match(plugin.Name, @"\Alive-status@([A-Za-z0-9][\w.-]*)\z", System.Text.RegularExpressions.RegexOptions.ECMAScript) is not { Success: true } name) continue;
                 var here = plugins.Items(plugin.Name).Select(p => Version.TryParse(p.Text("version"), out var v) ? v : null).Where(v => v is not null).Max();
                 if (here is null || here >= Keeps) continue;
-                var update = $"claude plugin marketplace update {name.Groups[1].Value}; claude plugin update {plugin.Name}";
+                var claude = (program ?? Program)();
+                var update = $"{claude} plugin marketplace update {name.Groups[1].Value}; {claude} plugin update {plugin.Name}";
                 return [new(Mark.Open, $"Usage limits need the plugin {Keeps}, here is {here}") { Copy = update },
-                    new(Mark.Note, "Click to copy the update, then run it in a terminal", 1) { Copy = update }];
+                    new(Mark.Note, "Click to copy the update, then run it in PowerShell", 1) { Copy = update }];
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         return [];
+    }
+
+    static string Program() => ProgramIn(Environment.GetEnvironmentVariable("PATH") ?? "", Files.Home(),
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    /// <summary>
+    /// How a terminal starts Claude Code: by its name, or, where it only came with the desktop app or with VS Code, by the path of the newest one there.
+    /// </summary>
+    public static string ProgramIn(string path, string home, string roaming, string local)
+    {
+        const string name = "claude";
+        var isKnown = path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(d => new[] { "", ".exe", ".cmd", ".ps1" }.Any(end => File.Exists(Path.Combine(d, name + end))));
+        if (isKnown) return name;
+        var exe = OperatingSystem.IsWindows() ? name + ".exe" : name;
+        // The desktop app from the Microsoft Store has its files in a folder of its own.
+        var desktops = Files.Dirs(new(Path.Combine(local, "Packages"))).Where(d => d.Name.StartsWith("Claude_", StringComparison.Ordinal)).Select(d => Path.Combine(d.FullName, "LocalCache", "Roaming")).Prepend(roaming)
+            .SelectMany(d => Files.Dirs(new(Path.Combine(d, "Claude", "claude-code")))).SelectMany(d => Files.Dirs(d).Prepend(d));
+        var editors = new[] { ".vscode", ".vscode-insiders", ".cursor" }.SelectMany(d => Files.Dirs(new(Path.Combine(home, d, "extensions"))))
+            .Where(d => d.Name.StartsWith("anthropic.claude-code-", StringComparison.OrdinalIgnoreCase)).Select(d => new DirectoryInfo(Path.Combine(d.FullName, "resources", "native-binary")));
+        var found = desktops.Concat(editors).Append(new(Path.Combine(home, ".local", "bin"))).SelectMany(d => Files.In(d, exe)).MaxBy(f => f.LastWriteTimeUtc);
+        return found is null ? name : $"& '{found.FullName.Replace("'", "''")}'";
     }
 
     static string NameOf(string kind) => kind switch

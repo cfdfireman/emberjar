@@ -8,7 +8,7 @@ const state = v => URGENCY.includes(v) ? v : 'none'
 
 /** The AI tools a computer has, and how the last thing the page asked for went. */
 const setup = s => s && typeof s === 'object' ? {
-  may: s.may === true, docs: typeof s.docs === 'boolean' ? s.docs : null, did: text(s.did, 20),
+  may: s.may === true, docs: typeof s.docs === 'boolean' ? s.docs : null, history: ['new', 'all', 'off'].includes(s.history) ? s.history : null, did: text(s.did, 20),
   tools: (Array.isArray(s.tools) ? s.tools : []).slice(0, 30).map(t => ({ id: text(t?.id, 30), name: text(t?.name, 60), on: t?.on === true })),
   done: (Array.isArray(s.done) ? s.done : []).slice(0, 31).map(d => ({ name: text(d?.name, 60), ok: d?.ok === true, word: text(d?.word, 300) })),
 } : null

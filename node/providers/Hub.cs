@@ -39,6 +39,9 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>The AI tools here, for the hub's page. Without it the page can't connect them.</summary>
     public Setup? Setup { get; init; }
 
+    /// <summary>Sends what is said with the AI tools here, where the person switched that on.</summary>
+    public History? History { get; init; }
+
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
     public bool IsConnected => Word == Good;
@@ -55,7 +58,9 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>The hubs on this computer's own network.</summary>
     public Task<string[]> Find(CancellationToken stop) => _finder.All(stop);
 
-    public async Task Run(CancellationToken stop)
+    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask);
+
+    async Task Beats(CancellationToken stop)
     {
         try { for (; ; await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(false)) { await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); } }
         catch (OperationCanceledException) { }

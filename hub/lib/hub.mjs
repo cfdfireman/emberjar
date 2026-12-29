@@ -7,6 +7,7 @@ import { createApp, DEFAULTS } from './app.mjs'
 import { Docs } from './docs.mjs'
 import { Engine } from './engine.mjs'
 import { readJson, writeJson } from './files.mjs'
+import { History } from './history.mjs'
 import { Keys } from './keys.mjs'
 import { Mcp } from './mcp.mjs'
 import { meter } from './meter.mjs'
@@ -24,22 +25,25 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const traffic = new Traffic(Date.now, { reading: () => docs.reading(), model: () => hostOf(settings.value.embedUrl), isProxied: Boolean(process.env.HTTPS_PROXY) })
   const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, wire: m => traffic.wire('engine', m), ...(enginePause && { pause: enginePause }) })
   const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel })
+  const history = new History({ path: join(data, 'history.db'), days: () => settings.value.historyDays })
+  if (history.broken) log(`The conversation history was damaged and starts anew. The old file is ${history.broken}`)
   const releases = new Releases({ fetch: f })
   const programs = new Programs({ folder: join(data, 'programs'), bundled: join(folder, 'dist'), releases })
   const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })
-  const mcp = new Mcp({ docs, engine, status, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
+  const mcp = new Mcp({ docs, engine, status, history, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
   const secure = Boolean(cert && key)
-  const app = createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure, log, traffic })
+  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic })
   const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)
   const clocks = []
   let deaf = () => {}
   return {
-    keys, status, traffic, engine, docs, update, settings, version, secure, server,
+    keys, status, history, traffic, engine, docs, update, settings, version, secure, server,
     async start(port, host, { tick = 3000 } = {}) {
       deaf = meter(m => traffic.wire('hub', m))
       engine.start()
       clocks.push(setInterval(() => docs.tick().catch(e => log(e.message)), tick))
       const look = () => { if (settings.value.autoUpdate) update.check().catch(e => log(e.message)) }
+      history.trim(); clocks.push(setInterval(() => history.trim(), 3_600_000))
       clocks.push(setTimeout(look, 60_000), setInterval(look, 6 * 3_600_000))
       await new Promise((yes, no) => server.once('error', no).listen(port, host, yes))
       return server.address().port
@@ -51,6 +55,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
       await new Promise(r => server.close(r))
       await engine.stop()
       await Promise.all(docs.busy)
+      history.close()
     },
   }
 }

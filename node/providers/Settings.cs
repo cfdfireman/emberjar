@@ -46,6 +46,10 @@ public sealed class Settings
     /// <summary>The hub's page may connect the AI tools here with itself.</summary>
     public bool HubConnects { get; set; } = true;
 
+    /// <summary>What is said with the AI tools here goes to the hub, for all of them to search: from this time on, or, with none, also what was said before.</summary>
+    public bool History { get; set; }
+    public DateTimeOffset? HistoryFrom { get; set; }
+
     public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
 
     public static Settings Load()

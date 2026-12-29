@@ -74,7 +74,7 @@ test('a library an agent looks for and that is not there is read in for the next
   assert.equal((await assert.rejects(new Mcp({ docs: m.docs }).run('search_docs', { query: 'q', library: 'zod' }))), undefined)
 })
 test('what is given to a tool is looked at first', () => {
-  const s = TOOLS[0].inputSchema
+  const of = name => TOOLS.find(t => t.name === name).inputSchema, s = of('search_docs')
   for (const [a, why] of [[null, /object/], [[], /object/], [{}, /missing/], [{ query: 1 }, /text/], [{ query: 'x', odd: 1 }, /not known/], [{ query: 'x', constructor: 1 }, /not known/], [{ query: 'x', limit: 0 }, /from 1/], [{ query: 'x', limit: 11 }, /to 10/], [{ query: 'x', limit: 1.5 }, /integer/], [{ query: 'x', exclude: [1] }, /at most 15/], [{ query: 'x'.repeat(2001) }, /2000/]]) assert.match(wrong(s, a), why)
-  assert.equal(wrong(s, { query: 'x', limit: 3, exclude: ['a'] }), null); assert.match(wrong(TOOLS[5].inputSchema, { all: 'yes' }), /boolean/)
+  assert.equal(wrong(s, { query: 'x', limit: 3, exclude: ['a'] }), null); assert.match(wrong(of('agent_status'), { all: 'yes' }), /boolean/)
 })

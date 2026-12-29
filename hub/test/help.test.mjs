@@ -32,7 +32,7 @@ test('every label of the tray app stands in it', t => {
 })
 test('every way within the page leads somewhere', () => {
   const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
-  const known = new Set([...['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const known = new Set([...['live', 'docs', 'history', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
   const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
   assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
   for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)
@@ -52,7 +52,7 @@ test('the installers know every setting that is named, and have the values that 
 })
 test("the programs' commands and places are the real ones", () => {
   const node = read('node/src/Node.cs'), windows = read('hub/install/install.ps1'), linux = read('hub/install/install.sh')
-  for (const what of ['tools on', 'docs off']) assert.ok(codes.some(c => c.code.includes(`emberjar-node ${what}`)) && node.includes(what), what)
+  for (const what of ['tools on', 'docs off', 'history on']) assert.ok(codes.some(c => c.code.includes(`emberjar-node ${what}`)) && node.includes(what), what)
   assert.ok(windows.includes('$programs\\EmberjarNode') && windows.includes("-Name 'EmberjarNode'") && windows.includes('Live Status Tray.lnk') && windows.includes('$programs\\LiveStatusTray'))
   assert.ok(linux.includes('$HOME/.local/bin') && linux.includes('emberjar-node.service'))
 })

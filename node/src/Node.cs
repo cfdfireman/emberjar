@@ -47,15 +47,42 @@ public static class Node
                 var done = await ToolSetup.Connect(toolPlaces ?? ToolSetup.Places(), settings, null, args[1] == "on", via).ConfigureAwait(false);
                 say(ToolSetup.Words(done));
                 return done.All(d => d.IsGood) ? 0 : 1;
+            case ["history", History.Off or "on" or History.All]:
+                if (settings.HubToken == "" && args[1] != History.Off) { say("Pair this computer with your hub first."); return 3; }
+                History.Set(settings, args[1] == "on" ? History.New : args[1], DateTimeOffset.UtcNow);
+                save();
+                say($"Conversations are {History.Told(History.Of(settings))}.{(settings.History ? " The program that runs here takes this up within seconds." : " What was sent stays on the hub until you delete it there.")}");
+                return 0;
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
-                var hub = new Hub(settings, Name, via) { Setup = Settings.IsOwn ? new(settings, toolPlaces ?? ToolSetup.Places(), places ?? DocsHook.Places(), Environment.ProcessPath!, via) : null };
-                await Task.WhenAll(hub.Run(stop), new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
+                Hub? hub = null;
+                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? new(settings, toolPlaces ?? ToolSetup.Places(), places ?? DocsHook.Places(), Environment.ProcessPath!, via) : null };
+                await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | tools on | tools off | docs on | docs off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | docs on | docs off | history on | history all | history off | --pair <address> <code> | --version]");
                 return 2;
         }
+    }
+
+    /// <summary>What was typed on the command line while this runs: it stands in the settings file.</summary>
+    static async Task Listen(Settings settings, CancellationToken stop)
+    {
+        var seen = File.GetLastWriteTimeUtc(Settings.Path);
+        try
+        {
+            for (; ; await Task.Delay(3000, stop).ConfigureAwait(false))
+                if (File.GetLastWriteTimeUtc(Settings.Path) is var at && at != seen) { seen = at; Heed(settings, Settings.Load()); }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Takes over whether conversations are sent. A file that belongs to another pairing, or could not be read, tells nothing.</summary>
+    public static void Heed(Settings settings, Settings told)
+    {
+        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom) == (settings.History, settings.HistoryFrom)) return;
+        History.Set(settings, History.Off, default);
+        History.Set(settings, History.Of(told), told.HistoryFrom ?? default);
     }
 
     static string Name => $"node {Updater.Current}";

@@ -17,7 +17,7 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
 const SECRETS = ['githubToken', 'embedKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
@@ -27,6 +27,7 @@ export function settingsFrom(before, given) {
     if (k === 'allowedHosts') {
       if (!Array.isArray(v) || v.length > 200 || !v.every(h => typeof h === 'string' && /^[\w*.-]{1,200}$/.test(h))) throw new Refused(400, 'A host is a name such as docs.example.com or *.example.com.')
     } else if (typeof v !== typeof DEFAULTS[k] || String(v).length > 500) throw new Refused(400, `${k} can not be that.`)
+    if (k === 'historyDays' && (!Number.isInteger(v) || v < 0 || v > 3650)) throw new Refused(400, 'The history is kept for ever, or for 1 to 3650 days.')
     if ((k === 'publicUrl' || k === 'embedUrl') && v !== '' && !/^https?:\/\/[^\s/]+[^\s]*$/.test(v)) throw new Refused(400, 'An address begins with http:// or https://')
     next[k] = k === 'publicUrl' ? v.replace(/\/+$/, '') : v
   }
@@ -34,7 +35,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
@@ -76,7 +77,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: mcp.log.slice(0, 100), history: history.view(),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -145,6 +146,13 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const next = setups.next(key.id, status.all.get(key.id))
       return next ? send(r, 200, { setup: next }) : send(r, 204)
     }
+    if (is('POST', '/api/history')) {
+      const key = who(q, 'computer'), sent = await json(q, 4 << 20)
+      traffic.trade(key.id, sent, undefined, 'conversation history')
+      const kept = history.put(key.name, sent)
+      if (kept === null) throw new Refused(400, 'That is no history.')
+      return send(r, 200, { kept })
+    }
     if (is('POST', '/api/connect')) {
       const token = keys.connect(who(q, 'computer'), await json(q, 10_000))
       if (token === null) throw new Refused(400, 'That is not an AI tool.')
@@ -175,6 +183,14 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     if (is('GET', '/api/events')) return events(q, r, admin)
     if (is('GET', '/api/presets')) return send(r, 200, await docs.presets())
     if (is('GET', '/api/search')) return send(r, 200, await docs.search({ query: (url.searchParams.get('q') ?? '').slice(0, 500), library: url.searchParams.get('library') ?? '', limit: 8, maxChars: 20_000 }))
+    if (at === '/api/history' && q.method === 'GET') {
+      const get = k => (url.searchParams.get(k) ?? '').slice(0, 500), query = get('q')
+      return send(r, 200, query.trim() ? history.search({ query, tool: get('tool'), computer: get('computer'), limit: 30, most: 500 }) : history.list({ tool: get('tool'), computer: get('computer'), before: Number(get('before')) || 0 }))
+    }
+    if (is('DELETE', '/api/history')) return send(r, 200, { removed: history.clear(url.searchParams.get('computer') ?? '') })
+    const talk = /^\/api\/history\/([0-9a-f]{16})$/.exec(at)?.[1]
+    if (talk && q.method === 'GET') { const t = history.read(talk, { from: Number(url.searchParams.get('from')) || 0, most: 60_000 }); if (t) return send(r, 200, t) }
+    if (talk && q.method === 'DELETE' && history.remove(talk)) return send(r, 200, { removed: 1 })
     if (is('POST', '/api/code')) { const { code, until } = keys.makeCode({ all: (await json(q)).all === true }); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
     if (is('POST', '/api/keys')) {
       const { role, name } = await json(q)
@@ -182,11 +198,12 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       return send(r, 200, { ...keys.make(role, cleanName(name) || 'AI tools'), at: addressOf(q) })
     }
     if (is('POST', '/api/setup')) {
-      const { id, tools, docs: withDocs, off } = await json(q)
+      const { id, tools, docs: withDocs, off, history: keep } = await json(q)
       const c = status.view().find(c => c.id === id)
       if (!c?.online) throw new Refused(409, 'That computer is offline.')
       if (!c.setup) throw new Refused(409, 'The program on that computer is too old for this. It updates by itself within a few hours.')
-      setups.ask(id, { tools, docs: withDocs, off }); status.tell()
+      if (keep !== undefined && c.setup.history === null) throw new Refused(409, 'The program on that computer is too old to send its conversations. It updates by itself within a few hours.')
+      setups.ask(id, { tools, docs: withDocs, off, history: keep }); status.tell()
       return send(r, 202, { ok: true })
     }
     if (is('POST', '/api/docs')) { const { source, library, version: v, every, maxPages } = await json(q); return send(r, 200, await docs.add({ source, library, version: v, every, maxPages })) }
@@ -194,6 +211,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
     if (is('PUT', '/api/settings')) {
       const next = settingsFrom(settings.value, await json(q)), isEngines = ['githubToken', 'embedUrl', 'embedModel', 'embedKey', 'allowedHosts', 'onlyAllowed'].some(k => JSON.stringify(next[k]) !== JSON.stringify(settings.value[k]))
       settings.set(next)
+      history.trim()
       if (isEngines) engine.restart().catch(e => log(e.message))
       return send(r, 200, state())
     }
@@ -217,7 +235,7 @@ export function createApp({ folder, keys, status, docs, engine, mcp, programs, u
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }
-    const deaf = [status.listen(tell), traffic.listen(tell)], clock = setInterval(tell, 2000)
+    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell)], clock = setInterval(tell, 2000)
     r.on('close', () => { for (const d of deaf) d(); clearInterval(clock) })
     tell()
   }

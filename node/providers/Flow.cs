@@ -21,15 +21,17 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
 {
     public const string Net = "net", Pc = "pc", Web = "web";
     const string Status = "live status";
-    static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5), Kept = TimeSpan.FromMinutes(10);
+    static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5), Told = TimeSpan.FromSeconds(15), Kept = TimeSpan.FromMinutes(10);
 
     public bool IsOn(string link, bool isDown, DateTimeOffset now) => Lanes.Any(l => l.Link == link && l.IsDown == isDown && IsNow(l, now));
+    static bool IsTalk(Lane l) => l.What.EndsWith(", " + WebUse.Model, StringComparison.Ordinal);
     static bool IsNow(Lane l, DateTimeOffset now) => now - l.At < Fresh;
 
-    /// <summary>The newest in words. That this computer tells how it is goes on all the time, so it gives way to all else.</summary>
+    /// <summary>The newest in words. That this computer tells how it is goes on all the time, so it gives way to all else. A tool at work talks with its
+    /// AI model all the time too, so docs or a web page of the last seconds come before that.</summary>
     public (string Text, string When) Words(DateTimeOffset now)
     {
-        if (Lanes.OrderBy(l => l.What == Status).ThenByDescending(l => l.At).ThenByDescending(l => l.IsDown).FirstOrDefault() is not { } l) return ("No data yet", "");
+        if (Lanes.OrderBy(l => l.What == Status).ThenBy(l => IsTalk(l) || now - l.At >= Told).ThenByDescending(l => l.At).ThenByDescending(l => l.IsDown).FirstOrDefault() is not { } l) return ("No data yet", "");
         var (far, near) = l.Link switch { Net => ("Internet", "Emberjar"), Pc => ("Emberjar", "this PC"), _ => ("Internet", "this PC") };
         return ($"{(l.IsDown ? far : near)} → {(l.IsDown ? near : far)}: {l.What}", IsNow(l, now) ? "now" : Cards.Ago(l.At, now));
     }

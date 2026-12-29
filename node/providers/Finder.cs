@@ -47,6 +47,13 @@ public sealed class Finder(HttpMessageHandler? via = null, Func<IPAddress, int, 
 
     static byte[] SHA256Hex(string secret) => Encoding.ASCII.GetBytes(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(secret))));
 
+    /// <summary>
+    /// Whether the hub at its known address is still the one that gave out this key. With https its certificate tells, and a hub known by a name
+    /// can't tell by what address it was reached; one at a plain address has to prove it.
+    /// </summary>
+    public async Task<bool> IsOurs(string url, string token, CancellationToken stop) =>
+        !Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != Uri.UriSchemeHttp || !IPAddress.TryParse(at.Host.Trim('[', ']'), out _) || await IsSame(url, token, stop).ConfigureAwait(false);
+
     async Task<bool> IsSame(string hub, string token, CancellationToken stop)
     {
         if (token.Split('_', 3) is not ["ej", var id, var secret]) return false;

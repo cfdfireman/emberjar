@@ -196,7 +196,7 @@ public sealed partial class CopilotSource(string home, IReadOnlyList<string> edi
         }
     }
 
-    static string FolderOf(string chat)
+    internal static string FolderOf(string chat)
     {
         try
         {

@@ -20,14 +20,15 @@ export const net = (answers, asked = []) => async (at, o) => {
 }
 /** A whole hub with a stand-in for the docs engine and its own programs folder. */
 export async function hub(t, { answers = {}, programs = {}, tick = 40, ...more } = {}) {
-  const at = folder(t), own = join(at, 'app')
+  const at = mkdtempSync(join(tmpdir(), 'emberjar-test-')), own = join(at, 'app')
   for (const f of ['public', 'install', 'package.json']) cpSync(join(root, f), join(own, f), { recursive: true })
   mkdirSync(join(own, 'dist'))
   for (const [n, body] of Object.entries(programs)) writeFileSync(join(own, 'dist', n), body)
   const said = [], enginePort = await freePort()
   const h = createHub({ folder: own, data: join(at, 'data'), enginePort, enginePause: 20, engineCommand: [process.execPath, join(root, 'test/fake-engine.mjs')], fetch: net(answers), log: l => said.push(l), ...more })
   const port = await h.start(0, '127.0.0.1', { tick })
-  t.after(() => h.stop())
+  // Its database is open until it stops: only then can the folder go.
+  t.after(async () => { await h.stop(); rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })
   await till(() => h.engine.state === 'ready')
   const url = `http://127.0.0.1:${port}`, admin = h.keys.make('admin', 'me').token
   const ask = async (method, path, body, { token = admin, headers = {} } = {}) => {

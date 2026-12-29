@@ -9,7 +9,7 @@ const size = v => v === undefined || v === null ? 0 : Buffer.byteLength(typeof v
 export function asked(m) {
   if (m?.method !== 'tools/call') return 'connection'
   const library = typeof m.params?.arguments?.library === 'string' ? m.params.arguments.library.trim() : ''
-  return { search_docs: library ? `${library} docs` : 'docs search', read_page: `${library || 'a'} docs page`, list_docs: 'list of docs', add_docs: 'docs to add', fetch_page: 'web page', agent_status: 'what your tools do' }[m.params?.name] ?? 'question'
+  return { search_docs: library ? `${library} docs` : 'docs search', read_page: `${library || 'a'} docs page`, list_docs: 'list of docs', add_docs: 'docs to add', fetch_page: 'web page', agent_status: 'what your tools do', search_history: 'history search', read_conversation: 'conversation', save_note: 'note' }[m.params?.name] ?? 'question'
 }
 
 const hostOf = url => { try { return new URL(url).hostname } catch { return '' } }

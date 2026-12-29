@@ -4,6 +4,7 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 
 - **shows what every AI tool is doing on every computer**: working, waiting for you, stopped with an error, done. Each tool is an ember in the jar. For Claude, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Kilo Code, Cline, Roo Code and Hermes Agent.
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
+- **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search.
 - **keeps itself up to date**, and the programs on your computers too.
 
 No account, no cloud, no telemetry.
@@ -23,6 +24,7 @@ The server explains itself: **About** shows what it does, with pictures, **How-t
 - **Docs without asking.** Name a library in a prompt and passages go along with it, in Claude Code, Codex and Gemini CLI.
 - **No watching of windows.** One page, also on your phone, says which agent works, which is done and which waits for you.
 - **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much. The hub counts what really goes over its own connections. What an AI tool sends to its model shows only as a direction, because no tool tells how much it is.
+- **What was worked out once can be found again.** What you decided or fixed in one tool, every other one can look up, on every computer.
 - **Agents know of each other.** One can ask what the others are doing, on all computers.
 - **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
 - **It looks after itself:** docs are read again every week, and the hub and its programs update themselves, checked first.
@@ -89,6 +91,9 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `list_docs`, `add_docs` | what is there, and more of it |
 | `fetch_page` | one web page as Markdown, without keeping it |
 | `agent_status` | what the other AI tools are doing, on all computers |
+| `search_history` | what was said earlier, in all tools and on all computers that send it |
+| `read_conversation` | one of those conversations |
+| `save_note` | leaves a short note there for the other AI tools |
 
 ### Without asking
 
@@ -104,11 +109,13 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 
 ## What leaves a computer
 
-The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Never what was said, no code, no commands, no paths. It goes to your hub and nowhere else.
+The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Not what was said, unless you switch on the conversation history (below), no commands, no paths. It goes to your hub and nowhere else.
 
 Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
+
+Only with the **conversation history** switched on for a computer, what you and the AI tools there write to each other is sent and kept, with the title, the project folder's name and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like a password or key is replaced by `[secret]` on the computer already. The common kinds are recognized, not every one. Whoever has a sign-in key or a key for AI tools can search it, and an AI tool passes what it finds on to its own model. It stays until you delete it on the History page, or for as many days as you set there.
 
 The hub itself asks the net for the docs you add, for DevDocs' list, and GitHub for newer versions.
 

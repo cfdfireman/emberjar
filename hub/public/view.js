@@ -63,7 +63,7 @@ export function snippet(tool, url, key) {
 export const PARTS = {
   heads: ['Add a computer', 'Connect an AI tool', 'Docs without asking'],
   rows: [
-    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs, add missing ones and ask what your other tools are doing', 'Sends docs that fit along with your prompt, before the AI tool starts'],
+    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs and earlier conversations, add missing docs and ask what your other tools are doing', 'Sends docs that fit along with your prompt, before the AI tool starts'],
     ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
     ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to', 'When your prompt names a library that your project uses or that is on this hub'],
     ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and also Antigravity and Android Studio', 'Claude Code, Codex and Gemini CLI'],
@@ -82,7 +82,7 @@ export function setupOf(c, skipped = new Set()) {
   const no = why => ({ why, items: [], button: '' })
   if (!c.online) return no('Offline. It can be set up once it is on again.')
   if (!c.setup) return no('Its program is older than this hub. It updates by itself within a few hours.')
-  if (!c.setup.may) return no('Its own settings do not let this page connect AI tools.')
+  if (!c.setup.may) return no('Its own settings do not let this page set it up.')
   const items = [...c.setup.tools, ...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs }])].map(t => ({ ...t, isTicked: !skipped.has(t.id) }))
   if (items.length === 0) return no('No AI tool was found there.')
   const ticked = items.filter(t => t.isTicked)
@@ -90,6 +90,17 @@ export function setupOf(c, skipped = new Set()) {
 }
 /** What to ask for, from what is ticked. */
 export const wantedOf = (items, off = false) => ({ tools: items.filter(t => t.isTicked && t.id !== 'docs').map(t => t.id), docs: items.some(t => t.isTicked && t.id === 'docs'), off })
+
+/** How a computer's conversations go to the history: what it can be set to, and what it is now, or why it can't be. */
+export const KEEPS = { off: 'Off', new: 'From now on', all: 'Earlier ones too' }
+export function keepOf(c) {
+  const why = !c.online ? 'Offline. It can be switched once it is on again.' : !c.setup || c.setup.history === null ? 'Its program is older than this. It updates by itself within a few hours.'
+    : !c.setup.may && c.setup.history === 'off' ? 'Its own settings do not let this page set it up.' : ''
+  return { why, now: c.setup?.history ?? 'off', ways: Object.keys(KEEPS).filter(k => k === c.setup?.history || k === 'off' || c.setup?.may) }
+}
+/** How long it is kept. */
+export const DAYS = [[0, 'For ever'], [365, 'For a year'], [90, 'For 90 days'], [30, 'For 30 days'], [7, 'For 7 days']]
+export const daysOf = now => DAYS.some(d => d[0] === now) ? DAYS : [[now, `For ${now} days`], ...DAYS]
 
 /** What else this hub can do for an AI tool, besides letting it search. */
 export function reach(tool) {
