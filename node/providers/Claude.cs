@@ -61,6 +61,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     public IReadOnlyCollection<(string About, DateTimeOffset? At)> Background => _background.Values;
 
     public WebUse? Web { get; private set; }
+    public List<Lookup> Lookups { get; } = [];
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
     public WebUse? Ai { get; private set; }
     readonly HashSet<string> _web = [];
@@ -129,6 +130,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             else if (part.Get("input") is { } input)
             {
                 if (tool is "WebSearch" or "WebFetch") { _web.Add(id); Web = WebUse.Ask(Web, at, tool == "WebSearch" ? WebUse.Search : WebUse.Page); }
+                Lookup.Add(Lookups, Lookup.Of(id, at, tool, input));
                 List.Called(tool, id, input, at);
                 if (About(tool, input) is { Length: > 0 } about) Doing = about;
                 if (tool is "Bash" or "PowerShell") _commands[id] = Doing;
@@ -358,7 +360,7 @@ public sealed class ClaudeSource(string home)
             Left = PaceOf(main) is { } rest && steps.Any(s => s.Item1 != Mark.Done) ? rest.Left(steps.Count(s => s.Item1 == Mark.Open)) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
-            Tokens = used.In + used.Out > 0 ? used : null, Web = WebUse.Sum(all.Select(a => a.Web)), Ai = WebUse.Sum(all.Select(a => a.Ai)),
+            Tokens = used.In + used.Out > 0 ? used : null, Web = WebUse.Sum(all.Select(a => a.Web)), Ai = WebUse.Sum(all.Select(a => a.Ai)), Lookups = [.. all.SelectMany(a => a.Lookups)],
             // The last ones, each once.
             Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
             Way = Way.Of(main.At),

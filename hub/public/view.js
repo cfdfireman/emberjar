@@ -1,3 +1,4 @@
+import { languageOf } from './languages.js'
 // What the page shows, worked out without the page, so that it can be tested.
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
 const rank = t => URGENCY.indexOf(t.state)
@@ -42,6 +43,25 @@ export function headline(computers) {
   const parts = [need && `${need} need${need === 1 ? 's' : ''} you`, may && `${may} may need you`, error && `${error} stopped with an error`, work && `${work} at work`].filter(Boolean)
   return parts.length ? parts.join(', ') : computers.length === 0 ? 'The jar is still empty' : computers.some(c => c.online) ? 'All is calm' : 'No computer is online'
 }
+/** The library as the page lists it: a language with all its sources is one entry, each other library its own. */
+export function shelfOf(docs) {
+  const shelf = new Map()
+  for (const d of docs) {
+    const language = languageOf(d.library.split('/')[0]), isPart = language && (d.library === language.library || language.sources.some(s => s.library === d.library)), id = isPart ? language.library : `${d.library} ${d.version}`
+    if (!shelf.has(id)) shelf.set(id, { id, name: isPart ? language.name : d.library, isLanguage: Boolean(isPart), docs: [] })
+    shelf.get(id).docs.push(d)
+  }
+  return [...shelf.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+}
+/** How the reading goes, in a line, or '' where nothing is left to read. */
+export function readingOf(docs) {
+  const n = s => docs.filter(d => d.state === s).length, [now, then, bad] = [n('reading'), n('waiting'), n('failed')]
+  return [now && `${now} being read`, then && `${then} waiting for ${then === 1 ? 'its' : 'their'} turn`, bad && `${bad} failed`].filter(Boolean).join(', ')
+}
+/** Languages by name, by another name of theirs, or by one of their sources. */
+export const languagesBy = (all, find) => { const f = find.trim().toLowerCase(); return f ? all.filter(l => [l.name, l.library, ...l.also].some(n => n.toLowerCase().includes(f))) : all }
+/** 97654 as 97.7k. */
+export const short = n => n < 1000 ? String(n) : n < 999_950 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${(n / 1e6).toFixed(1)}M`
 /** Ready-made docs by name. Before one looks for something, each name once, the newest. */
 export function presetsBy(all, find) {
   const f = find.trim().toLowerCase()
@@ -216,7 +236,8 @@ export const flowWords = f => f.isIdle ? 'No data is flowing right now' : `Data 
 /** Every part of the Live page: what it shows, and where it stands as long as nobody has moved it. Each computer has one of its own. */
 export const WIDGETS = {
   jar: { name: 'Ember jar', about: 'An ember for each AI tool', at: 'left' },
-  lookups: { name: 'Recent lookups', about: 'What your AI tools searched here last', at: 'left' },
+  lookups: { name: 'Recent lookups', about: 'What your AI tools looked up last, where and why', at: 'left' },
+  system: { name: 'System resources', about: 'Processor, memory and disk of the server and your computers', at: 'left' },
   server: { name: 'This server', about: 'Version, memory and how long it has run', at: 'left' },
   pc: { name: 'Computer', about: 'What the AI tools on a computer are doing', at: 'middle' },
   flow: { name: 'Data on its way', about: 'The picture of what flows where', at: 'right' },
@@ -295,6 +316,8 @@ export function contactOf(contact) {
 export function reportOf(raw) {
   const r = JSON.parse(raw), at = ms => ms > 0 ? new Date(ms).toLocaleTimeString() : 'never', out = []
   out.push({ title: 'The program', points: [`${r.app} on ${r.os === 'linux' ? 'Linux' : 'Windows'}`] })
+  if (r.pc) out.push({ title: 'How busy it is', points: [[typeof r.pc.cpu === 'number' && `processor ${r.pc.cpu} %`, r.pc.memory && `memory ${gb(r.pc.used)} of ${gb(r.pc.memory)} GB`, r.pc.disk && `disk ${gb(r.pc.filled)} of ${gb(r.pc.disk)} GB`].filter(Boolean).join(', ')] })
+  if (r.webs?.length) out.push({ title: 'Looked up straight on the internet', points: r.webs.map(w => `${w.by}: ${w.what}, at ${w.to}${w.why ? `, because: ${w.why}` : ''}`) })
   for (const t of (r.tools ?? []).filter(t => t.there)) out.push({ title: t.name, points: [
     [t.word || t.state, t.model && `model ${t.model}`, t.source && `in ${t.source}`, t.at && `last active ${new Date(t.at).toLocaleTimeString()}`].filter(Boolean).join(', '),
     t.web && `Last used the web at ${at(t.web.asked)}${t.web.bytes ? `, ${amount(t.web.bytes)} so far` : ''}`, t.ai && `Last asked its AI model at ${at(t.ai.asked)}, last answer at ${at(t.ai.got)}`,
@@ -321,5 +344,27 @@ export function memoryOf(all, wide = 460, high = 110) {
 }
 export const lasted = (from, now = Date.now()) => { const min = Math.floor((now - from) / 60_000); return min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.floor(min / 1440)} d ${Math.floor(min / 60) % 24} h` }
 /** What the Activity page lists, by who asked. */
-export const KINDS = { all: 'All', tools: 'By an AI tool', prompts: 'For a prompt' }
-export const logOf = (log, kind) => log.filter(l => kind === 'all' || (l.tool === 'automatic lookup') === (kind === 'prompts'))
+export const WEB = 'straight to the internet'
+export const KINDS = { all: 'All', tools: 'By an AI tool', prompts: 'For a prompt', web: 'Straight to the internet' }
+const DEEDS = { search_docs: 'Searched the docs', read_page: 'Read a docs page', add_docs: 'Added docs', fetch_page: 'Fetched a web page', search_history: 'Searched earlier conversations', read_conversation: 'Read an earlier conversation', save_note: 'Left a note', list_docs: 'Asked which docs are here', agent_status: 'Asked what the AI tools are doing', 'automatic lookup': 'Looked up a prompt by itself', [WEB]: 'Looked up on the internet' }
+const REASONS = { read_page: 'To read a page it had found in full', add_docs: 'So that the docs are here from now on', list_docs: 'To see what can be searched', agent_status: 'To see what goes on elsewhere', read_conversation: 'To read more of a conversation it had found', save_note: 'So that your other AI tools find it', 'automatic lookup': 'So that fitting docs and conversations go along with the prompt' }
+/** A lookup in words: what was done and for what, where it went, and why. */
+export function lookupOf(l) {
+  const past = l.tool === 'search_history' || l.tool === 'read_conversation' || l.tool === 'save_note', library = l.library ? ` (${l.library})` : ''
+  const where = l.tool === WEB ? `From the computer straight to ${l.to || 'the internet'}, past Emberjar`
+    : l.tool === 'fetch_page' ? `Through Emberjar to ${l.to || 'the internet'}`
+    : l.to ? `Emberjar did not have it and gets it from ${l.to}`
+    : l.tool === 'agent_status' ? 'Emberjar’s live status, nothing went to the internet'
+    : past ? 'Emberjar’s conversation history, nothing went to the internet' : `Emberjar’s own library${library}, nothing went to the internet`
+  return { deed: DEEDS[l.tool] ?? l.tool, what: l.about, where: l.ok ? where : `${where}. It failed`, why: l.why || REASONS[l.tool] || 'The AI tool gave no reason', isTold: Boolean(l.why || REASONS[l.tool]),
+    found: l.found === undefined || !l.ok ? '' : l.found === 0 ? 'nothing found' : `${l.found} ${l.found === 1 ? 'passage' : 'passages'} found` }
+}
+/** A share of something in words, such as 5.2 of 16 GB. */
+const GB = 1024 ** 3, gb = n => n >= 100 * GB ? String(Math.round(n / GB)) : (n / GB).toFixed(1).replace(/\.0$/, '')
+export function loadOf(pc) {
+  if (!pc) return []
+  const part = (name, p) => p && { name, used: Math.round(100 * p.used / p.all), words: `${gb(p.used)} of ${gb(p.all)} GB` }
+  return [pc.cpu !== null && { name: 'Processor', used: pc.cpu, words: '' }, part('Memory', pc.memory), part('Disk', pc.disk)].filter(Boolean)
+}
+const kindOf = l => l.tool === 'automatic lookup' ? 'prompts' : l.tool === WEB ? 'web' : 'tools'
+export const logOf = (log, kind) => log.filter(l => kind === 'all' || kindOf(l) === kind)

@@ -1,5 +1,6 @@
 // What goes along with a message by itself: a computer hands over what the person wrote, and gets the passages that fit, from the docs of
 // the libraries the message names and from earlier conversations. The message is used for this one search. It is neither kept nor logged.
+import { languageOf } from '../public/languages.js'
 const LIBRARIES = 2, EACH = 2, ROOM = 3600, PATIENCE = 6000, AT_ONCE = 3
 // Names that are also plain words. They count only where it is clear that the library is meant.
 const PLAIN = new Set(`
@@ -15,20 +16,23 @@ const PLAIN = new Set(`
   run rust schedule schema script select server serve session set shared sharp shell shop sign simple site slate slug socket solid
   sort source split stack star start state static store stream string style styles swift swing table tar task tape test tests text
   theme time toast token tool tools trio type types typing ui undo update url use user util utils uuid validator version view wait
-  watch web wheel window word words worker world ws zip zone`.trim().split(/\s+/))
+  watch web wheel window word words worker world ws zip zone
+  ada chapel chicken crystal cypher dart elm factor fish forth hack julia mercury mojo pascal pony processing racket reason red ruby scheme self vim`.trim().split(/\s+/))
 const KINDS = ['npm', 'pypi']
 
 const literal = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Where a message names a library, or -1. Not within a path, another name, or a file's name. */
 export function placeOf(name, message) {
+  // C#, C++ and .NET mean nothing else.
+  if (/[+#]|^\./.test(name)) return message.toLowerCase().search(new RegExp(`(?<![\\w@/.#+-])${literal(name.toLowerCase())}(?![a-z_/#+])`))
   const base = name.toLowerCase().split('/').at(-1), bare = base.replace(/[.-]?js$/, '') || base
   const text = message.toLowerCase(), all = [...new Set([name.toLowerCase(), base, bare, `${bare}.js`, `${bare}js`, base.replace(/[-_.]/g, ' ')])].map(literal)
   const at = (forms, before = '(?<![\\w@/.-])', after = '(?![\\w/-]|\\.\\w)') => text.search(new RegExp(`${before}(?:${forms.join('|')})${after}`))
   if (bare.length > 2 && !PLAIN.has(bare)) return at(all)
   // Written whole or as code, as something that is installed or imported, or called a library, or with its version.
   const clear = [at([...(name.includes('/') ? [literal(name.toLowerCase())] : []), `${literal(bare)}\\.js`, `${literal(bare)}js`]), at(all, '(?<=[`\'"])', '(?=[`\'"])'),
-    at(all, '(?<=(?:import|from|require|npm i|npm install|pnpm add|yarn add|bun add|pip install|uv add|library|package|framework) )'),
-    at(all, '(?<![\\w@/.-])', '(?= (?:library|package|framework|docs|documentation|v?\\d+(?:\\.\\d+)*\\b))')].filter(i => i >= 0)
+    at(all, '(?<=(?:import|from|require|npm i|npm install|pnpm add|yarn add|bun add|pip install|uv add|library|package|framework|language) )'),
+    at(all, '(?<![\\w@/.-])', '(?= (?:library|package|framework|language|code|compiler|program|script|docs|documentation|v?\\d+(?:\\.\\d+)*\\b))')].filter(i => i >= 0)
   return clear.length ? Math.min(...clear) : -1
 }
 
@@ -52,7 +56,10 @@ export function named(message, deps, docs) {
     if (!found.has(doc?.library ?? d.name)) found.set(doc?.library ?? d.name, { at, doc, dep: d })
   }
   for (const doc of docs) {
-    const at = found.has(doc.library) ? -1 : placeOf(doc.library, message)
+    // The other sources of a language are searched along with it. Their own names, such as guide, are plain words.
+    const root = doc.library.split('/')[0], language = languageOf(root)
+    if (root !== doc.library && language) continue
+    const places = found.has(doc.library) ? [] : [doc.library, ...(language?.library === root ? language.also : [])].map(n => placeOf(n, message)).filter(i => i >= 0), at = places.length ? Math.min(...places) : -1
     if (at >= 0) found.set(doc.library, { at, doc: docs.find(x => x.library === doc.library && x.version === '') ?? doc })
   }
   return [...found.values()].sort((a, b) => a.at - b.at)

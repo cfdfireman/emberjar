@@ -1,3 +1,4 @@
+import { machine } from './system.mjs'
 // What the computers last reported. Kept in memory only: they report again within seconds.
 export const GONE = 45_000
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
@@ -20,7 +21,7 @@ export function clean(body) {
   if (body?.v !== 1 || !Array.isArray(body.tools)) return null
   let room = 3000
   return {
-    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows', setup: setup(body.setup),
+    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows', setup: setup(body.setup), pc: machine(body.pc),
     tools: body.tools.slice(0, 30).map(t => ({
       id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
       at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
@@ -33,6 +34,10 @@ export function clean(body) {
     })),
   }
 }
+
+/** What AI tools looked up straight on the internet: what, where and why, in the order it happened. */
+export const looksOf = body => (Array.isArray(body?.webs) ? body.webs : []).slice(0, 40).map(w => ({ id: text(w?.id, 40), at: count(w?.at), by: text(w?.by, 60), what: text(w?.what, 300), to: text(w?.to, 100), why: text(w?.why, 200) }))
+  .filter(w => w.id && w.at && w.what).sort((a, b) => a.at - b.at)
 
 export class Status {
   constructor(now = Date.now) { this.now = now; this.all = new Map(); this.listeners = new Set() }
@@ -51,7 +56,7 @@ export class Status {
   view(computers = []) {
     const now = this.now()
     const known = [...this.all.values()].map(m => ({ ...m, online: now - m.seen < GONE }))
-    for (const c of computers) if (!this.all.has(c.id)) known.push({ id: c.id, name: c.name, os: c.os, app: '', setup: null, tools: [], seen: null, online: false })
+    for (const c of computers) if (!this.all.has(c.id)) known.push({ id: c.id, name: c.name, os: c.os, app: '', setup: null, pc: null, tools: [], seen: null, online: false })
     return known.sort((a, b) => a.name.localeCompare(b.name))
   }
 

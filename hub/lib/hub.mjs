@@ -13,6 +13,7 @@ import { History } from './history.mjs'
 import { Keys } from './keys.mjs'
 import { Mcp } from './mcp.mjs'
 import { EVERY, Memory } from './memory.mjs'
+import { System } from './system.mjs'
 import { meter } from './meter.mjs'
 import { Status } from './status.mjs'
 import { Traffic } from './traffic.mjs'
@@ -27,7 +28,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const hostOf = url => { try { return new URL(url).hostname } catch { return '' } }
   const traffic = new Traffic(Date.now, { reading: () => docs.reading(), model: () => hostOf(settings.value.embedUrl), isProxied: Boolean(process.env.HTTPS_PROXY) })
   const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, wire: m => traffic.wire('engine', m), ...(enginePause && { pause: enginePause }) })
-  const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel })
+  const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel, token: () => settings.value.githubToken })
   const history = new History({ path: join(data, 'history.db'), days: () => settings.value.historyDays })
   if (history.broken) log(`The conversation history was damaged and starts anew. The old file is ${history.broken}`)
   const releases = new Releases({ fetch: f })
@@ -36,7 +37,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const activity = new Activity({ path: join(data, 'activity.json'), log }), contacts = new Contacts(), memory = new Memory({ engine: () => engine.pid })
   const mcp = new Mcp({ note: e => activity.add(e), docs, engine, status, history, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
   const secure = Boolean(cert && key)
-  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, patience })
+  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, system: new System({ folder: data }), patience })
   const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)
   const clocks = []
   let deaf = () => {}

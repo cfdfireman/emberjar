@@ -1,3 +1,4 @@
+import { languageOf } from '../public/languages.js'
 // The MCP endpoint, without sessions. It speaks 2026-07-28 and, to tools that open with `initialize`, the versions before.
 const NEW = '2026-07-28', OLD = ['2025-11-25', '2025-06-18', '2025-03-26']
 const VERSION = 'io.modelcontextprotocol/protocolVersion', CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities', SERVER = 'io.modelcontextprotocol/serverInfo'
@@ -12,20 +13,21 @@ const tool = (name, title, description, properties, required, annotations) =>
   ({ name, title, description, inputSchema: { type: 'object', properties, ...(required.length && { required }), additionalProperties: false }, annotations: { title, openWorldHint: false, ...annotations } })
 const READS = { readOnlyHint: true }
 
+const WHY = text('In a few words, why you need it. The person sees it in the list of lookups.')
 export const TOOLS = [
   tool('search_history', 'Search earlier conversations', "Searches what this person and their AI tools said earlier, in all tools and on all their computers, and returns the conversations that fit best. Use it first when something may have been discussed, decided or fixed before. The present conversation may be among them.", {
     query: text('A few telling words, such as names, error messages or topics.'), tool: text('Part of a tool\'s name, such as claude or codex. Leave out for all.'), project: text('Part of the name of the project\'s folder.'), computer: text('Part of a computer\'s name.'),
-    limit: { type: 'integer', minimum: 1, maximum: 10, description: 'How many conversations, 5 if left out.' } }, ['query'], READS),
+    limit: { type: 'integer', minimum: 1, maximum: 10, description: 'How many conversations, 5 if left out.' }, why: WHY }, ['query'], READS),
   tool('read_conversation', 'Read an earlier conversation', 'Reads a conversation that search_history found, from its beginning or from one message on.', { id: text('Its id, as search_history gave it.'), from: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'The number of the message to begin with, as search_history or the last answer gave it.' }, max_chars: { type: 'integer', minimum: 500, maximum: 60000, description: 'The most characters, 20000 if left out.' } }, ['id'], READS),
   tool('save_note', 'Leave a note for the other AI tools', 'Keeps a short note in the history, such as a decision and why, for this person\'s other AI tools to find. Use it when the person asks for it. Never put passwords or keys in it.', { title: text('What it is about, in a few words.'), text: text('The note.', { maxLength: 8000 }) }, ['title', 'text']),
   tool('search_docs', 'Search docs', 'Searches the docs of a library, or of all of them, and returns the best passages with their addresses.', {
     query: text('What to find, in plain words or by the names used in the code.'), library: text('Name of the library, such as react, or npm:name or pypi:name to say which registry it is from; for Python give pypi:name. One that is not there yet is read in for the next time. Leave out to search all.'), version: text('A version, if the project uses a certain one.'),
     limit: { type: 'integer', minimum: 1, maximum: 10, description: 'How many passages, 5 if left out.' }, max_chars: { type: 'integer', minimum: 500, maximum: 40000, description: 'The most characters to return, 8000 if left out.' },
-    exclude: { type: 'array', items: { type: 'string' }, maxItems: 15, description: 'Addresses already seen, to get others.' } }, ['query'], READS),
-  tool('read_page', 'Read a docs page', 'Reads a whole page that search_docs found.', { library: text('Name of the library.'), url: text('Address of the page, as search_docs gave it.'), version: text('A version.'), max_chars: { type: 'integer', minimum: 500, maximum: 60000, description: 'The most characters, 20000 if left out.' } }, ['library', 'url'], READS),
+    exclude: { type: 'array', items: { type: 'string' }, maxItems: 15, description: 'Addresses already seen, to get others.' }, why: WHY }, ['query'], READS),
+  tool('read_page', 'Read a docs page', 'Reads a whole page that search_docs found.', { library: text('Name of the library.'), url: text('Address of the page, as search_docs gave it.'), version: text('A version.'), max_chars: { type: 'integer', minimum: 500, maximum: 60000, description: 'The most characters, 20000 if left out.' }, why: WHY }, ['library', 'url'], READS),
   tool('list_docs', 'List docs', 'Lists the libraries that are indexed, their versions, and which are being read.', {}, [], READS),
-  tool('add_docs', 'Add docs', 'Reads docs into the library: a web address (also of an llms.txt), owner/repo on GitHub, npm:name, pypi:name, devdocs:name, or just the name of a library.', { source: text('Where the docs are.'), library: text('A name for it, if another than its own.'), version: text('The version these docs are for.') }, ['source'], { openWorldHint: true, destructiveHint: false }),
-  tool('fetch_page', 'Fetch a web page', 'Fetches one public web page as Markdown, without adding it to the library.', { url: text('Its address.') }, ['url'], { ...READS, openWorldHint: true }),
+  tool('add_docs', 'Add docs', 'Reads docs into the library: a web address (also of an llms.txt), owner/repo on GitHub, npm:name, pypi:name, devdocs:name, or just the name of a library.', { source: text('Where the docs are.'), library: text('A name for it, if another than its own.'), version: text('The version these docs are for.'), why: WHY }, ['source'], { openWorldHint: true, destructiveHint: false }),
+  tool('fetch_page', 'Fetch a web page', 'Fetches one public web page as Markdown, without adding it to the library.', { url: text('Its address.'), why: WHY }, ['url'], { ...READS, openWorldHint: true }),
   tool('agent_status', 'What the AI tools are doing', "Tells what Claude Code, Codex, Gemini, Copilot, Cursor and the others are doing on this person's computers, and which of them wait for the person.", { computer: text('Part of a computer\'s name.'), tool: text('Part of a tool\'s name.'), all: { type: 'boolean', description: 'Also those that are idle.' } }, [], READS),
 ]
 
@@ -50,22 +52,28 @@ const said = m => `[message ${m.n}, ${day(m.at)}] ${m.role === 'user' ? 'Person'
 // So many at once are read in by themselves, no more.
 const AT_ONCE = 3
 
+const hostOf = url => { try { return new URL(url).hostname } catch { return '' } }
+/** The place on the internet docs are read from. */
+const placeFrom = d => d.kind === 'devdocs' ? 'devdocs.io' : hostOf(d.url)
+
 export class Mcp {
   constructor({ docs, engine, status, computers, version, history, mayAdd = () => false, now = Date.now, note = () => {}, during = (url, what, work) => work() }) { Object.assign(this, { docs, engine, status, computers, history, mayAdd, now, note, during }); this.info = { name: 'emberjar', title: 'Emberjar', version } }
 
   /** An agent looked for a library that is not there: it is read in, so that the next one finds it. */
-  async addMissing(a, error) {
+  async addMissing(a, error, seen) {
     if (!error.isMissing || !this.mayAdd() || this.docs.list().filter(d => d.state === 'reading').length >= AT_ONCE) throw error
     // Only what a registry may know by that name. Addresses and repositories are for add_docs.
-    const [, kind = '', name] = /^(npm:|pypi:)?((?:@[\w.-]{1,60}\/)?[\w.-]{1,80})$/i.exec(a.library.trim()) ?? []
+    const [, kind = '', name] = /^(npm:|pypi:)?((?:@[\w.-]{1,60}\/)?[\w.+#-]{1,80})$/i.exec(a.library.trim()) ?? []
     if (!name) throw error
     let doc
-    try { doc = await this.docs.add({ source: kind.toLowerCase() + name, library: name }) }
+    try { doc = await this.docs.add({ source: kind.toLowerCase() + name, ...(!languageOf(name) && { library: name }) }) }
     catch (e) { throw new Error(`${name} is not in the library, and could not be added by itself: ${e.message}`) }
+    seen.to = placeFrom(doc)
     return `${name} was not in the library. Its docs are being read in now from ${doc.url || doc.kind}, which takes from seconds to minutes, and stay for the next time. Go on with something else and search again later, or use fetch_page for a single page now. list_docs tells when it is ready. If that is another library of the same name, add the right one with add_docs.`
   }
 
-  async run(name, a, who = 'An AI tool') {
+  /** `seen` is told where the answer came from. */
+  async run(name, a, who = 'An AI tool', seen = {}) {
     switch (name) {
       case 'search_history': {
         const found = this.history.search({ ...a, most: 1200 })
@@ -84,14 +92,16 @@ export class Mcp {
       case 'search_docs': {
         let found
         try { found = await this.docs.search({ query: a.query, library: a.library?.replace(/^\s*(?:npm|pypi):/i, ''), version: a.version, limit: a.limit, maxChars: a.max_chars, exclude: a.exclude }) }
-        catch (e) { return this.addMissing(a, e) }
+        catch (e) { return this.addMissing(a, e, seen) }
+        Object.assign(seen, { found: found.length, library: [...new Set(found.map(r => r.library))].join(', ') || a.library })
         return found.map(r => `## ${r.library}${r.version ? ` ${r.version}` : ''}\n${r.url}\n\n${r.text}`).join('\n\n---\n\n') || `Nothing was found. Try other words${a.library ? '' : ', or give the name of the library: one that is not here yet is read in'}.`
       }
       case 'read_page': return this.docs.page(a.library, a.url, a.version, a.max_chars ?? 20_000)
-      case 'list_docs': return this.docs.list().map(d => `${d.library}${d.version ? ` ${d.version}` : ''}${d.state === 'ready' ? '' : ` (${d.state === 'reading' ? 'being read' : `failed: ${d.error}`})`}`).join('\n') || 'The docs library is empty. Add docs with add_docs.'
-      case 'add_docs': { const d = await this.docs.add({ source: a.source, library: a.library, version: a.version }); return `Reading ${d.library}${d.version ? ` ${d.version}` : ''} from ${d.url || d.kind}. list_docs tells when it is ready.` }
+      case 'list_docs': return this.docs.list().map(d => `${d.library}${d.version ? ` ${d.version}` : ''}${d.state === 'ready' ? '' : ` (${d.state === 'reading' ? 'being read' : d.state === 'waiting' ? 'waits for its turn' : `failed: ${d.error}`})`}`).join('\n') || 'The docs library is empty. Add docs with add_docs.'
+      case 'add_docs': { const d = await this.docs.add({ source: a.source, library: a.library, version: a.version }); seen.to = placeFrom(d); return `Reading ${d.library}${d.version ? ` ${d.version}` : ''} from ${d.url || d.kind}. list_docs tells when it is ready.` }
       case 'fetch_page': {
         if (!/^https?:\/\//i.test(a.url)) throw new Error('Only web addresses can be fetched.')
+        seen.to = hostOf(a.url)
         return this.during(a.url, 'web page', () => this.engine.call('fetch_url', { url: a.url }))
       }
       default: return this.status.words(a, this.computers())
@@ -126,10 +136,11 @@ export class Mcp {
         if (!t) return error(isNew ? 400 : 200, -32602, 'There is no such tool.')
         const args = params.arguments ?? {}, began = this.now()
         let said, isError = false
+        const seen = {}
         const problem = wrong(t.inputSchema, args)
-        try { said = problem ? `That can not be done: ${problem}.` : await this.run(t.name, args, who.name); isError = problem !== null }
+        try { said = problem ? `That can not be done: ${problem}.` : await this.run(t.name, args, who.name, seen); isError = problem !== null }
         catch (e) { said = e.message; isError = true }
-        this.note({ at: began, who: who.name, tool: t.name, about: String(args.query ?? args.source ?? args.url ?? args.title ?? args.computer ?? '').slice(0, 120), library: String(args.library ?? '').slice(0, 60), ms: this.now() - began, ok: !isError })
+        this.note({ at: began, who: who.name, tool: t.name, about: String(args.query ?? args.source ?? args.url ?? args.title ?? args.computer ?? '').slice(0, 300), library: String(seen.library ?? args.library ?? '').slice(0, 200), to: seen.to ?? '', why: typeof args.why === 'string' ? args.why.slice(0, 200) : '', ...(seen.found !== undefined && { found: seen.found }), ms: this.now() - began, ok: !isError })
         return right({ content: [{ type: 'text', text: said }], ...(isError && { isError }) })
       }
       default: return error(isNew ? 404 : 200, -32601, `There is no method ${m.method.slice(0, 60)}.`)

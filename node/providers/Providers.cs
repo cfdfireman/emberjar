@@ -15,7 +15,7 @@ public sealed record Found(bool IsThere, IReadOnlyList<Told> Sessions, string? P
 
     public Card Card(string name, DateTimeOffset now)
     {
-        var card = Cards.Of(name, IsThere, Sessions, now, Problem) with { Web = WebUse.Sum(Sessions.Select(s => s.Web)), Ai = WebUse.Sum(Sessions.Select(s => s.Ai)) };
+        var card = Cards.Of(name, IsThere, Sessions, now, Problem) with { Web = WebUse.Sum(Sessions.Select(s => s.Web)), Ai = WebUse.Sum(Sessions.Select(s => s.Ai)), Lookups = Lookup.Recent(Sessions.SelectMany(s => s.Lookups), now) };
         var rows = LiveStatus.Limits.Rows(Limits, LimitsAt, now);
         if (rows.Count == 0) rows = [.. LimitsHint];
         return rows.Count == 0 ? card : card with { All = [.. rows, .. card.All], Subs = [.. rows, .. card.Subs] };

@@ -31,6 +31,11 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     string _sent = "", _to = "";
     // From 0.1.9 on the hub counts running times on by itself and takes reports packed.
     bool _isApt;
+    // What was looked up on the internet stays here until the hub's owner asks for it on its page.
+    bool _wantsWebs;
+    readonly Machine _machine = new();
+    Load? _load;
+    DateTimeOffset _measuredAt;
     DateTimeOffset _sentAt, _notBefore, _notLookedBefore;
     TimeSpan _pause = First;
 
@@ -75,12 +80,14 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (url == "" || token == "") { Word = ""; _to = ""; return false; }
         // Paired anew: what went wrong with the last one does not count.
-        if (_to != url + token) (_to, _sent, _isApt, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", false, default, First, 0, default);
+        if (_to != url + token) (_to, _sent, _isApt, _wantsWebs, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", false, false, default, First, 0, default);
         if (_cards is not { } cards || now < _notBefore) return false;
         var state = Setup?.State(now);
-        var body = Body(cards, app, state);
+        if (now - _measuredAt >= Beat) (_load, _measuredAt) = (_machine.Look(), now);
+        var webs = _wantsWebs ? cards.SelectMany(c => c.Lookups.Select(l => (c.Name, l))).ToList() : null;
+        var body = Body(cards, app, state, load: _load, webs: webs);
         // A clock that only runs on is no news.
-        var news = _isApt ? Body(cards, app, state, false) : body;
+        var news = Body(cards, app, state, !_isApt, webs: webs);
         var isNew = news != _sent;
         if (!isNew && now - _sentAt < Beat) return false;
         try
@@ -92,7 +99,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (answer.IsSuccessStatusCode)
             {
                 var isApt = answer.Headers.TryGetValues("Accept-Encoding", out var forms) && forms.Any(f => f.Contains("gzip"));
-                if (isApt && !_isApt) news = Body(cards, app, state, false);
+                if (isApt && !_isApt) news = Body(cards, app, state, false, webs: webs);
+                _wantsWebs = answer.Headers.TryGetValues("Emberjar-Wants", out var wants) && wants.Any(w => w.Contains("webs"));
                 (_isApt, _sent, _sentAt, _pause, _inVain, Word) = (isApt || _isApt, news, now, First, 0, Good);
                 Reports.Add(new(now, size, isNew, body));
                 Setup?.Keep(now);
@@ -163,19 +171,21 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     public Reports Reports { get; } = new();
 
     /// <summary>The report. Without times it tells whether there is something new.</summary>
-    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null, bool hasTimes = true) => JsonSerializer.Serialize(new
+    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null, bool hasTimes = true, Load? load = null, IEnumerable<(string By, Lookup Is)>? webs = null) => JsonSerializer.Serialize(new
     {
         v = 1,
         app,
         os = OperatingSystem.IsWindows() ? "windows" : "linux",
         setup,
+        pc = load is null ? null : new { cpu = load.Cpu, used = load.Used, memory = load.Memory, filled = load.Filled, disk = load.Disk },
+        webs = webs?.Select(w => new { id = w.Is.Id, at = w.Is.At.ToUnixTimeMilliseconds(), by = w.By, what = w.Is.What, to = w.Is.Where, why = w.Is.Why }),
         tools = cards.Select(c => new
         {
             id = c.Tool, name = c.Name, state = Lower(c.State), word = c.Word, model = c.Main, source = c.Source, at = c.LastAt, there = c.IsThere,
             // Marks that only grow when something new was asked or came.
             web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
             ai = c.Ai is { } m ? new { asked = m.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = m.GotAt?.ToUnixTimeMilliseconds() ?? 0 } : null,
-            lines = c.All.Where(s => s.Key != "" ? !s.Key.EndsWith("|tips") : !s.In.EndsWith("|tips")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = hasTimes ? s.Time : "", runs = hasTimes ? s.Runs : null, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+            lines = c.All.Where(s => (s.Key != "" ? s.Key : s.In) is var of && !of.EndsWith("|tips") && !of.EndsWith("|webs")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = hasTimes ? s.Time : "", runs = hasTimes ? s.Runs : null, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
         }),
     }, Plain);
 
@@ -196,7 +206,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         return uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp && IsNear(uri.Host) ? uri.GetLeftPart(UriPartial.Authority) : null;
     }
 
-    static bool IsNear(string host)
+    public static bool IsNear(string host)
     {
         if (!IPAddress.TryParse(host.Trim('[', ']'), out var ip))
             return !host.Contains('.') || new[] { ".local", ".lan", ".home", ".internal", ".home.arpa", ".localhost" }.Any(x => host.EndsWith(x, StringComparison.OrdinalIgnoreCase));

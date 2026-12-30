@@ -40,12 +40,14 @@ try {
   const line = (mark, depth, text, more = {}) => ({ mark, depth, text, ...more })
   const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
   const setup = (tools, others = []) => ({ may: true, docs: true, first: true, others, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on, first: on })) })
+  await ask('PUT', '/api/settings', { webLog: true })
+  const GB = 1024 ** 3, began = Date.now() + 1000
   const report = async () => {
     const now = Date.now()
-    await ask('POST', '/api/report', { v: 1, app: 'tray 0.13.0', os: 'windows', setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.14.0', os: 'windows', pc: { cpu: 23, used: 11.4 * GB, memory: 32 * GB, filled: 412 * GB, disk: 931 * GB }, webs: [{ id: 'made-up', at: began, by: 'Claude', what: 'https://registry.npmjs.org/zod/latest', to: 'registry.npmjs.org', why: 'Look up the newest version of zod' }], setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
       tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), line('now', 1, 'Technician: write the prices', { time: '40s' }), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
       tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
-    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.9', os: 'linux', setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.13', os: 'linux', pc: { cpu: 8, used: 3.1 * GB, memory: 16 * GB, filled: 96 * GB, disk: 238 * GB }, setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
       tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
   }
   const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()
@@ -57,10 +59,10 @@ try {
   await ask('POST', '/api/history', { v: 1, talks: [
     talk('codex', 'Codex', 'c', 'Show the cart total in the header', 'website', 400, 'Show the cart total in the header, also on a phone.', 'It now stands beside the cart sign. On a phone only the number shows.'),
     talk('opencode', 'OpenCode', 'd', 'Move the site to the new server', 'website', 6000, 'Which steps are left for the move?', 'Two: change the DNS entry, then switch the old server off after a day.')] }, laptop)
-  await call(claude, 'search_history', { query: 'cart total rounding' })
-  await call(claude, 'search_docs', { query: 'use form actions', library: 'react' })
-  await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx' })
-  await call(claude, 'search_docs', { query: 'parse a form safely', library: 'zod' })
+  await call(claude, 'search_history', { query: 'cart total rounding', why: 'To see how it was settled before' })
+  await call(claude, 'search_docs', { query: 'use form actions', library: 'react', why: 'To send the order form without a page reload' })
+  await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx', why: 'The link check hangs on slow sites' })
+  await call(claude, 'search_docs', { query: 'parse a form safely', library: 'zod', why: 'To check the prices before they are saved' })
   await call(codex, 'agent_status', {})
   await call(claude, 'fetch_page', { url: 'https://nodejs.org/en/about' })
 
@@ -81,7 +83,7 @@ try {
       for (const x of await page.evaluate(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode().catch(() => {}) } return [...(document.body.innerText.match(/\[object \w+\]|\bundefined\b|\bNaN\b/g) ?? []).map(w => `${location.hash} says ${w}`), ...[...document.images].filter(i => !i.naturalWidth).map(i => `${location.hash} lacks ${i.src}`)] })) wrong.push(x) }
     await open('live'); await webp(await page.screenshot(), `live${end}`)
     await page.setViewportSize({ width: 1920, height: 1080 })
-    for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: `state ${i}`, library: 'react' })
+    for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: ['keep state between renders', 'lift state up', 'reset state with a key'][i], library: 'react', why: ['The cart forgets its items', 'The header needs the cart total too', 'The form must be empty after an order'][i] })
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
     await webp(await page.locator('[data-id=flow]').screenshot(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)

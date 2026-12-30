@@ -29,6 +29,7 @@ public sealed class CodexReader : ISessionReader
     public string At { get; private set; } = "";
     public Tokens? Used { get; private set; }
     public WebUse? Web { get; private set; }
+    public List<Lookup> Lookups { get; } = [];
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
     public WebUse? Ai { get; private set; }
     public IReadOnlyList<Limit> Limits { get; private set; } = [];
@@ -103,6 +104,7 @@ public sealed class CodexReader : ISessionReader
     {
         var (id, type, name) = (p.Text("call_id"), p.Text("type"), p.Text("name"));
         // Written down once it is over, without a word on how much came.
+        if (type == "web_search_call") Lookup.Add(Lookups, Lookup.Of(p.Text("id"), at, "web_search", p.Get("action") ?? p));
         if (type == "web_search_call") Web = WebUse.Answer(WebUse.Ask(Web, at, WebUse.Search), at, 0);
         if (type.EndsWith("_call_output") || type == "message" && p.Text("role") == "user") Ai = WebUse.Ask(Ai, at, WebUse.Model);
         else if (type is "reasoning" or "function_call" or "custom_tool_call" || type == "message" && p.Text("role") == "assistant") Ai = WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0);
@@ -112,8 +114,9 @@ public sealed class CodexReader : ISessionReader
         if (name == "request_user_input") _asked.Add(id);
         // Waiting for its own agents or commands is no waiting for the person.
         else if (at is { } time && !name.StartsWith("wait")) _open[id] = time;
-        if (p.Text("name") != "update_plan") return;
-        try { using var plan = JsonDocument.Parse(p.Text("arguments")); List.Put(plan.RootElement.Items("plan"), "step", at); }
+        // Only calls that may hold an address or a program that fetches are worth reading.
+        if (name != "update_plan" && p.Text("arguments") is not { Length: > 0 and < 100_000 }) return;
+        try { using var plan = JsonDocument.Parse(p.Text("arguments")); if (name != "update_plan") Lookup.Add(Lookups, Lookup.Of(id, at, name, plan.RootElement)); else List.Put(plan.RootElement.Items("plan"), "step", at); }
         catch (JsonException) { }
     }
 }
@@ -164,7 +167,7 @@ public sealed class CodexSource(string home)
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
             Left = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Left(open) : "",
-            Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Ai = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Ai).Append(r.Ai)), Way = Way.Of(r.At),
+            Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Ai = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Ai).Append(r.Ai)), Lookups = [.. agents.Where(a => a.Parent == r.Id).Append(r).SelectMany(a => a.Lookups)], Way = Way.Of(r.At),
         };
 
         IEnumerable<Sub> Under(string id, int depth)

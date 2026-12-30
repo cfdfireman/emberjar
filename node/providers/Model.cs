@@ -33,6 +33,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     /// <summary>The pieces of the task, as Sub.Bar has them. Empty: one for each step.</summary>
     public string Bar { get; init; } = "";
     public Tokens? Tokens { get; init; }
+    /// <summary>What it looked up straight on the internet of late.</summary>
+    public IReadOnlyList<Lookup> Lookups { get; init; } = [];
     public WebUse? Web { get; init; }
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
     public WebUse? Ai { get; init; }
@@ -58,6 +60,8 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public WebUse? Web { get; init; }
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
     public WebUse? Ai { get; init; }
+    /// <summary>What it looked up straight on the internet of late.</summary>
+    public IReadOnlyList<Lookup> Lookups { get; init; } = [];
     /// <summary>Not a tool, but the row that shows which way data flows.</summary>
     public Flow? Flow { get; init; }
 }
@@ -136,7 +140,7 @@ public static class Cards
         var bar = told.Bar != "" ? told.Bar : new string('d', told.Done) + new string('n', Math.Max(0, told.Total - told.Done - told.Pending)) + new string('o', told.Pending);
         if (state < State.Working) bar = bar.Replace('n', 'o');
         var inHand = state >= State.Working && told.Total > 0 ? told.Subs.FirstOrDefault(s => s is { Mark: Mark.Now, Depth: 0, Crew: null } && !s.Text.StartsWith('↳')) : null;
-        var subs = told.Subs.Select(s => ReferenceEquals(s, inHand) ? s with { Share = (double)told.Done / told.Total } : s).Concat(told.Way).Concat(TipsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
+        var subs = told.Subs.Select(s => ReferenceEquals(s, inHand) ? s with { Share = (double)told.Done / told.Total } : s).Concat(told.Way).Concat(TipsOf(told)).Concat(WebsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
         var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source, told.Tokens?.Text ?? "" }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")
@@ -154,6 +158,20 @@ public static class Cards
         {
             yield return new(Mark.Open, from, 1) { In = "tips", Copy = text };
             foreach (var line in Wrap(text, 54)) yield return new(Mark.Note, line, 2) { In = "tips", Copy = text };
+        }
+    }
+
+    // What it looked up past the hub: what for, where, why. It opens like the suggestions, and stays here too.
+    static IEnumerable<Sub> WebsOf(Told told)
+    {
+        if (told.Lookups.Count == 0) yield break;
+        yield return new(Mark.Note, $"Looked up on the internet · {told.Lookups.Count}") { Key = "webs" };
+        foreach (var l in told.Lookups.OrderByDescending(l => l.At).Take(8))
+        {
+            var lines = Wrap(l.What, 54).Take(3).ToList();
+            for (var i = 0; i < lines.Count; i++) yield return new(i == 0 ? Mark.Open : Mark.Note, lines[i], i == 0 ? 1 : 2) { In = "webs", Copy = l.What };
+            yield return new(Mark.Note, $"at {l.Where}", 2) { In = "webs", Copy = l.What };
+            foreach (var line in l.Why == "" ? [] : Wrap($"because: {l.Why}", 54).Take(3)) yield return new(Mark.Note, line, 2) { In = "webs", Copy = l.What };
         }
     }
 

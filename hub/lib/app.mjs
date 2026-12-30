@@ -5,11 +5,12 @@ import { gunzipSync } from 'node:zlib'
 import { listFiles } from './files.mjs'
 import { cleanName } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
+import { looksOf } from './status.mjs'
 import { Setups } from './setup.mjs'
 import { asked, STATUS } from './traffic.mjs'
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
-const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/help.js': 'help.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
+const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/help.js': 'help.js', '/languages.js': 'languages.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
 const SAFE = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin',
@@ -18,7 +19,7 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
 const SECRETS = ['githubToken', 'embedKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
@@ -39,7 +40,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, system, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
@@ -86,7 +87,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -157,9 +158,10 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       traffic.add(key.id, 'up', q.bytes, STATUS)
       traffic.direct(key.id, before, after)
       contacts.report(key.id, q.text, q.bytes, before, after)
-      const next = setups.next(key.id, after)
+      const next = setups.next(key.id, after), how = { 'accept-encoding': 'gzip', ...(settings.value.webLog && { 'emberjar-wants': 'webs' }) }
+      if (settings.value.webLog && activity.told(key.name, looksOf(said))) status.tell()
       // Reports may come packed from now on.
-      return next ? send(r, 200, { setup: next }, { 'accept-encoding': 'gzip' }) : send(r, 204, undefined, { 'accept-encoding': 'gzip' })
+      return next ? send(r, 200, { setup: next }, how) : send(r, 204, undefined, how)
     }
     if (is('POST', '/api/history')) {
       const key = who(q, 'computer'), sent = await json(q, 4 << 20)
@@ -211,6 +213,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     const said = /^\/api\/reports\/([0-9a-f]{12})$/.exec(at)?.[1]
     if (said && q.method === 'GET' && contacts.raw(said)) return send(r, 200, { text: contacts.raw(said) })
     if (is('GET', '/api/presets')) return send(r, 200, await docs.presets())
+    if (is('GET', '/api/github')) return send(r, 200, await docs.github(url.searchParams.get('q')))
     if (is('GET', '/api/search')) return send(r, 200, await docs.search({ query: (url.searchParams.get('q') ?? '').slice(0, 500), library: url.searchParams.get('library') ?? '', limit: 8, maxChars: 20_000 }))
     if (at === '/api/history' && q.method === 'GET') {
       const get = k => (url.searchParams.get(k) ?? '').slice(0, 500), query = get('q')
@@ -237,9 +240,16 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       return send(r, 202, { ok: true })
     }
     if (is('POST', '/api/docs')) { const { source, library, version: v, every, maxPages } = await json(q); return send(r, 200, await docs.add({ source, library, version: v, every, maxPages })) }
+    if (is('POST', '/api/languages')) {
+      const { names } = await json(q)
+      if (names !== undefined && !(Array.isArray(names) && names.length <= 500 && names.every(n => typeof n === 'string'))) throw new Refused(400, 'Names of languages are a list.')
+      return send(r, 200, { added: docs.addLanguages(names).length })
+    }
     if (is('POST', '/api/upload')) return send(r, 200, { source: await docs.upload(url.searchParams.get('name') ?? '', q) })
     if (is('PUT', '/api/settings')) {
       const next = settingsFrom(settings.value, await json(q)), isEngines = ['githubToken', 'embedUrl', 'embedModel', 'embedKey', 'allowedHosts', 'onlyAllowed'].some(k => JSON.stringify(next[k]) !== JSON.stringify(settings.value[k]))
+      // Only what is looked up from now on.
+      if (next.webLog && !settings.value.webLog) activity.from = Date.now()
       settings.set(next)
       history.trim()
       if (isEngines) engine.restart().catch(e => log(e.message))

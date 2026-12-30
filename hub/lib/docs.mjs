@@ -1,21 +1,31 @@
 // The docs library: where each set of docs comes from, when it is read again, and how a search is kept short.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
 import { open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
+import { LANGUAGES, languageOf } from '../public/languages.js'
 import { listFiles, listJson, readJson, remove, writeJson } from './files.mjs'
 
 const DAY = 86_400_000
 const LARGEST = 160 * 1024 * 1024
 export const EVERY = [0, 1, 7, 30]
+// So many are read side by side, and of a whole pile fewer, so that a single one that somebody waits for still gets its turn.
+const AT_ONCE = 3, IN_BULK = 2
+// With less room than this left on the disk nothing new is begun.
+export const ROOM = 1024 ** 3
+// Sources from the list of languages are read further down than others: they are known to be docs all through.
+const DEEP = { depth: 6, maxPages: 2000 }
+const KNOWN = new Set(LANGUAGES.flatMap(l => l.sources).filter(s => !s.source.startsWith('devdocs:')).map(s => s.source))
+// A project that is taken for a mere name must be this well known.
+const STARS = 1000
 export const FILES = /\.(zip|tar|gz|tgz|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|epub|ipynb|md|mdx|txt|html?|rst|json)$/i
 // Of a package: what is written for people, and the types. Its tests and built code would only be in the way.
 const WORDS = ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.txt', '**/*.ipynb', '**/*.d.ts', '**/*.py']
 const NOISE = ['**/test/**', '**/tests/**', '**/node_modules/**', '**/CHANGELOG*', '**/LICENSE*']
-const NAME = /^[\w.-]+$/
+const NAME = /^[\w.+#-]+$/
 const idOf = (library, version) => createHash('sha256').update(`${library}@${version}`).digest('hex').slice(0, 16)
 
 /** What a person or an AI tool typed, as one of the kinds of sources. A bare name is looked up. */
@@ -40,12 +50,14 @@ export function sourceOf(typed) {
 }
 
 export class Docs {
-  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '' }) {
-    // model: the one for search by meaning, or ''.
-    Object.assign(this, { engine, now, fetch: f, log, model })
+  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', token = () => '', free = at => { const d = statfsSync(at); return d.bavail * d.bsize } }) {
+    // model: the one for search by meaning, or ''. token: for GitHub, or ''. free: the bytes left on the disk.
+    Object.assign(this, { engine, now, fetch: f, log, model, token, free, line: Promise.resolve() })
     this.registry = join(folder, 'docs'); this.files = join(folder, 'files'); this.busy = new Set(); this.catalogue = null
     this.root = pathToFileURL(this.files + sep).href
     mkdirSync(join(this.files, 'uploads'), { recursive: true })
+    // What was about to be read when the hub ended.
+    for (const d of this.list()) if (d.state === 'reading' && !d.job) this.save({ ...d, state: 'waiting', whole: true })
   }
   /** Where the hub keeps its files is nobody's business: their addresses begin with emberjar: instead. */
   short(words) { return words.replaceAll(this.root, 'emberjar:') }
@@ -71,22 +83,49 @@ export class Docs {
   async lookUp(name, version = '') {
     const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/js$/, '')
     const all = await this.presets().catch(() => [])
-    const found = all.filter(d => flat(d.slug.split('~')[0]) === flat(name) || flat(d.name) === flat(name))
+    const known = !version && languageOf(name)?.sources[0], from = known && sourceOf(known.source)
+    if (known && from.kind !== 'devdocs') return { ...from, library: known.library }
+    const found = all.filter(d => from ? d.slug.split('~')[0] === from.slug : flat(d.slug.split('~')[0]) === flat(name) || flat(d.name) === flat(name))
     // Asked for a certain version: DevDocs' set of it, else the package itself. A home page tells of the newest only.
     const exact = version && found.find(x => [x.slug.split('~')[1], x.version, x.release].includes(version))
     if (exact) return { kind: 'devdocs', slug: exact.slug, library: name, version }
-    if (found.length && !version) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: name, version: '' } }
+    if (found.length && !version) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: known?.library ?? name, version: '' } }
     const answer = await this.fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { signal: AbortSignal.timeout(30_000) })
     if (!answer.ok) {
       if (!/^[\w.-]+$/.test(name)) return null
       const python = await this.fetch(`https://pypi.org/pypi/${name}/json`, { signal: AbortSignal.timeout(30_000) })
-      return python.ok ? { kind: 'pypi', library: name, url: `https://pypi.org/project/${name}/` } : null
+      if (python.ok) return { kind: 'pypi', library: name, url: `https://pypi.org/project/${name}/` }
+      const project = version ? undefined : (await this.github(name).catch(() => [])).find(p => p.stars >= STARS && p.repo.split('/')[1].toLowerCase() === name.toLowerCase())
+      return project ? { kind: 'github', library: name, url: `https://github.com/${project.repo}` } : null
     }
     if (version) return { kind: 'npm', library: name, url: `https://www.npmjs.com/package/${name}` }
     const { homepage, repository } = await answer.json()
     const repo = /github\.com[/:]([\w-]+\/[\w.-]+?)(?:\.git)?(?:[#/]|$)/.exec(repository?.url ?? homepage ?? '')?.[1]
     if (homepage && /^https?:\/\//.test(homepage) && !/github\.com|npmjs\.com/.test(homepage)) return { kind: 'web', library: name, url: homepage }
     return repo ? { kind: 'github', library: name, url: `https://github.com/${repo}` } : { kind: 'npm', library: name, url: `https://www.npmjs.com/package/${name}` }
+  }
+
+  /** Projects on GitHub that fit some words, the best known first. */
+  async github(words) {
+    const q = String(words ?? '').trim().slice(0, 100)
+    if (!q) return []
+    const answer = await this.fetch(`https://api.github.com/search/repositories?sort=stars&per_page=12&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(20_000), headers: { accept: 'application/vnd.github+json', ...(this.token() && { authorization: `Bearer ${this.token()}` }) } })
+    if (answer.status === 403 || answer.status === 429) throw new Error('GitHub lets nobody search that often. Try again in a minute, or set a GitHub token under Settings.')
+    if (!answer.ok) throw new Error(`GitHub answered ${answer.status}`)
+    return ((await answer.json()).items ?? []).map(r => ({ repo: r.full_name, about: String(r.description ?? '').slice(0, 200), stars: r.stargazers_count, changed: Date.parse(r.pushed_at) || null, isOld: Boolean(r.archived) }))
+  }
+
+  /** Puts languages with all their sources into the line, or every language. What is there already stays as it is. */
+  addLanguages(names) {
+    const wanted = names ? names.map(languageOf).filter(Boolean) : LANGUAGES, here = new Set(this.list().map(d => d.library)), added = []
+    // The reference of each comes first, so that every language soon has something.
+    for (const s of [...wanted.flatMap(l => l.sources.slice(0, 1)), ...wanted.flatMap(l => l.sources.slice(1))]) {
+      if (here.has(s.library)) continue
+      const from = sourceOf(s.source)
+      const doc = { id: idOf(s.library, ''), library: s.library, version: '', kind: from.kind, url: from.url ?? '', slug: from.slug ?? '', file: '', every: 30, maxPages: DEEP.maxPages, added: this.now() + added.length, last: null, state: 'waiting', whole: true, later: true, error: '', job: '' }
+      this.save(doc); added.push(doc)
+    }
+    return added
   }
 
   async add({ source, library, version = '', every = 7, maxPages = 1000 }) {
@@ -102,8 +141,9 @@ export class Docs {
     const doc = { id, library: name, version: number, kind: from.kind, url: from.url ?? '', slug: from.slug ?? '', file: from.file ?? '', every: EVERY.includes(every) ? every : 7,
       maxPages: Math.min(5000, Math.max(1, maxPages | 0 || 1000)), added: before?.added ?? this.now(), last: before?.last ?? null, state: 'reading', error: '', job: '' }
     if (doc.file && !existsSync(this.uploaded(doc.file))) throw new Error('That file was not uploaded.')
-    this.save(doc)
     this.begin(doc, true)
+    // Asked for by its name, a language comes with its other sources.
+    if (!library && !version && languageOf(source)?.library === name) this.addLanguages([name])
     return doc
   }
 
@@ -124,17 +164,38 @@ export class Docs {
   /** Reads it, in the background. What goes wrong stands beside it on the page. */
   begin(doc, isNew) {
     isNew ||= this.isBehind(doc)
+    if (!this.hasTurn(doc)) { this.save(Object.assign(doc, { state: 'waiting', whole: isNew, job: '' })); return }
     doc.model = this.model()
+    delete doc.whole
+    this.save(Object.assign(doc, { state: 'reading', job: '', error: '' }))
     const work = this.read(doc, isNew).catch(e => this.fail(doc, e.message, this.engine.state !== 'ready')).finally(() => this.busy.delete(work))
     this.busy.add(work)
   }
+  hasTurn(doc) { return !this.isFull() && this.list().filter(d => d.state === 'reading' && d.id !== doc.id).length < (doc.later ? IN_BULK : AT_ONCE) }
+  isFull() { try { return this.free(this.files) < ROOM } catch { return false } }
+  /** Read by an earlier version, which stopped at a thousand pages without a word, or three links deep. */
+  isShort(doc) { return doc.last !== null && (doc.kind === 'devdocs' ? doc.pages === undefined : doc.kind !== 'upload' && KNOWN.has(doc.url) && doc.depth === undefined) }
   /** What was read before stays searchable. The next try is a whole period away, unless only a restart came between: then it is taken up again soon. */
   fail(doc, why, isCut = false) { this.save({ ...doc, state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
   /** A reading that a restart ended. One that ends so again and again may be what brings the engine down. */
   isCut(doc) { return doc.state === 'failed' && doc.cuts > 0 && doc.cuts <= 3 }
   async read(doc, isNew) {
     let url = doc.url
-    if (doc.kind === 'devdocs') url = await this.fetchDevDocs(doc)
+    let far = {}
+    if (doc.kind === 'devdocs') {
+      // One after the other: some of these files are as large as the hub may be.
+      const mine = this.line = this.line.catch(() => {}).then(() => this.fetchDevDocs(doc))
+      const got = await mine
+      url = got.url
+      // The engine goes on with the limits of the first time.
+      if (got.pages !== doc.pages) isNew = true
+      Object.assign(doc, { pages: got.pages })
+      far = { maxPages: Math.max(1, got.pages), maxDepth: 20 }
+    } else if (KNOWN.has(doc.url)) {
+      if (doc.depth !== DEEP.depth) isNew = true
+      Object.assign(doc, DEEP)
+      far = { maxPages: doc.maxPages, maxDepth: doc.depth }
+    }
     if (doc.kind === 'upload') url = pathToFileURL(this.uploaded(doc.file)).href
     const which = { library: doc.library, ...(doc.version && { version: doc.version }) }
     let isWhole = isNew
@@ -146,7 +207,7 @@ export class Docs {
       url = pathToFileURL(file).href
     }
     const only = doc.kind === 'npm' || doc.kind === 'pypi' ? { includePatterns: WORDS, excludePatterns: NOISE } : {}
-    const said = isWhole ? await this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only }) : await this.engine.call('refresh_version', which)
+    const said = isWhole ? await this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only, ...far }) : await this.engine.call('refresh_version', which)
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
     this.save({ ...doc, state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
   }
@@ -180,12 +241,14 @@ export class Docs {
   }
 
   async fetchDevDocs(doc) {
-    const known = (await this.presets()).find(d => d.slug === doc.slug)
+    const known = (await this.presets()).find(d => d.slug === doc.slug) ?? (doc.version ? undefined : (await this.presets()).find(d => d.slug.split('~')[0] === doc.slug))
     if (!known) throw new Error(`DevDocs has no docs named ${doc.slug}.`)
+    doc.slug = known.slug
     if (known.size > LARGEST) throw new Error('These docs are too large to be read at once.')
     const at = join(this.files, 'devdocs', doc.slug.replace(/[^\w.~-]/g, '_'))
     const mark = join(at, '..', doc.slug + '.mtime')
-    if (existsSync(mark) && readFileSync(mark, 'utf8') === String(known.mtime)) return pathToFileURL(at + sep).href
+    const laid = () => ({ url: pathToFileURL(at + sep).href, pages: readdirSync(at, { recursive: true }).filter(f => f.endsWith('.html')).length })
+    if (existsSync(mark) && readFileSync(mark, 'utf8') === String(known.mtime)) return laid()
     const answer = await this.fetch(`https://documents.devdocs.io/${doc.slug}/db.json?${known.mtime}`, { signal: AbortSignal.timeout(300_000) })
     if (!answer.ok) throw new Error(`DevDocs answered ${answer.status}`)
     const pages = await answer.json()
@@ -199,19 +262,22 @@ export class Docs {
       writeFileSync(file, `<!doctype html><meta charset="utf-8"><title>${path.replace(/[<&]/g, '')}</title><main>${html}</main>`)
     }
     writeFileSync(mark, String(known.mtime))
-    return pathToFileURL(root).href
+    return laid()
   }
 
   /** Looks how the readings go, and starts those that are due. */
   async tick() {
-    const behind = this.list().find(d => d.state === 'ready' && this.isBehind(d))
+    const behind = this.list().find(d => d.state === 'ready' && (this.isBehind(d) || this.isShort(d)))
     // One after the other: a model may take its time.
     if (behind && this.engine.state === 'ready' && !this.list().some(d => d.state === 'reading')) this.refresh(behind.id)
     for (const doc of this.list()) {
       if (doc.state === 'reading' && doc.job) await this.follow(doc)
       else if (this.isCut(doc) && this.engine.state === 'ready') this.refresh(doc.id)
-      else if (doc.state !== 'reading' && doc.every && this.now() - Math.max(doc.last ?? doc.added, doc.tried ?? 0) >= doc.every * DAY && this.engine.state === 'ready') this.refresh(doc.id)
+      else if (!['reading', 'waiting'].includes(doc.state) && doc.every && this.now() - Math.max(doc.last ?? doc.added, doc.tried ?? 0) >= doc.every * DAY && this.engine.state === 'ready') this.refresh(doc.id)
     }
+    if (this.engine.state !== 'ready') return
+    const inLine = this.list().filter(d => d.state === 'waiting').sort((a, b) => Boolean(a.later) - Boolean(b.later) || a.added - b.added)
+    for (const doc of inLine) { if (!this.hasTurn(doc)) break; this.begin(doc, doc.whole) }
   }
   async follow(doc) {
     let said
@@ -231,10 +297,10 @@ export class Docs {
     const doc = this.get(id)
     if (!doc) return false
     if (doc.state === 'reading') return true
-    const next = { ...doc, state: 'reading', job: '', error: '' }
-    this.save(next)
+    // Asked for by hand, it goes before a whole pile.
+    const next = { ...doc, job: '', error: '', later: false }
     // One that never came to an end is read from the start.
-    this.begin(next, doc.last === null || doc.state === 'failed')
+    this.begin(next, doc.last === null || doc.state === 'failed' || Boolean(doc.whole) || this.isShort(doc))
     return true
   }
   setEvery(id, every) { const doc = this.get(id); if (!doc || !EVERY.includes(every)) return false; this.save({ ...doc, every }); return true }
@@ -256,21 +322,24 @@ export class Docs {
     const ready = this.list().filter(d => d.last !== null)
     let where
     if (library) {
-      const name = library.trim().toLowerCase()
+      const typed = library.trim().toLowerCase(), isHere = this.list().some(d => d.library === typed)
+      // C#, golang and js are asked for by all their names.
+      const name = isHere ? typed : languageOf(typed)?.library ?? typed
       const own = ready.filter(d => d.library === name)
+      const more = version ? [] : ready.filter(d => d.library.startsWith(name + '/') && languageOf(name))
       const near = own.length ? own : ready.filter(d => d.library.split('/').at(-1) === name.split('/').at(-1))
-      if (!near.length) {
+      if (!near.length && !more.length) {
         const reading = this.list().find(d => d.library === name)
-        throw Object.assign(new Error(reading ? `${name} is ${reading.state === 'failed' ? `not indexed, reading it failed: ${reading.error}` : 'still being read. Try again in a minute.'}` : `${name} is not in the library yet. Add it with add_docs. There are: ${[...new Set(ready.map(d => d.library))].slice(0, 60).join(', ') || 'none'}.`), { isMissing: !reading })
+        throw Object.assign(new Error(reading ? `${name} is ${reading.state === 'failed' ? `not indexed, reading it failed: ${reading.error}` : reading.state === 'waiting' ? 'not read yet. It waits for its turn.' : 'still being read. Try again in a minute.'}` : `${name} is not in the library yet. Add it with add_docs. There are: ${[...new Set(ready.map(d => d.library))].slice(0, 60).join(', ') || 'none'}.`), { isMissing: !reading })
       }
-      where = [{ library: near[0].library, version: version || (near.length === 1 ? near[0].version : '') }]
-    } else where = [...new Map(ready.map(d => [d.library, { library: d.library, version: '' }])).values()].slice(0, 20)
+      where = [...(near.length ? [{ library: near[0].library, version: version || (near.length === 1 ? near[0].version : '') }] : []), ...more.map(d => ({ library: d.library, version: '' }))]
+    } else where = [...new Map(ready.map(d => [d.library, { library: d.library, version: '' }])).values()]
     if (!where.length) throw new Error('The docs library is empty. Add docs with add_docs.')
     const seen = new Set(exclude)
-    const lists = await Promise.all(where.map(async w => {
+    const lists = await inTurn(where, 8, async w => {
       try { return parse(this.short(await this.engine.call('search_docs', { library: w.library, ...(w.version && { version: w.version }), query, limit: Math.min(20, most + seen.size) }))).filter(r => !seen.has(r.url)).map(r => ({ ...r, ...w })) }
-      catch (e) { if (library) throw e; return [] }
-    }))
+      catch (e) { if (where.length === 1 && library) throw e; return [] }
+    })
     const found = (lists.length > 1 ? merge(query, lists) : lists[0]).slice(0, most)
     let left = room
     const out = []
@@ -284,6 +353,13 @@ export class Docs {
   }
 }
 
+/** Like Promise.all over a map, but no more than so many at the same time. */
+async function inTurn(all, most, work) {
+  const out = []
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { while (next < all.length) { const i = next++; out[i] = await work(all[i]) } }))
+  return out
+}
 /** Results of several libraries as one list: those with the query's rarest words first, and where that is equal the best of each library in turn. */
 export function merge(query, lists) {
   const all = []

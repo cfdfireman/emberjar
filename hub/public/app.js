@@ -1,6 +1,7 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, arrange, besides, coals, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
+import { ago, amount, arrange, besides, coals, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, readingOf, shelfOf, short, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
+import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
 const SVG = 'http://www.w3.org/2000/svg'
@@ -57,7 +58,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all' }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, lang: '', projects: null, unfolded: new Set(), find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all' }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -183,7 +184,14 @@ function remember() {
   const at = state.memory.at; local.memory = { at, all: local.memory?.all ?? [] }
   ask('GET', '/api/memory').then(all => { local.memory.all = all; if (page === 'live') { before = ''; draw() } }, () => { local.memory = null })
 }
-const lookupLine = l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}`))
+/** One lookup: what for, where it went, why. */
+function lookupLine(l, isWhole) {
+  const w = lookupOf(l)
+  return h('li', { className: 'lookup' }, h('div', { className: 'grow' }, h('strong', {}, w.deed), w.what && h('span', { className: 'what' }, w.what),
+    h('dl', {}, h('dt', { tip: TIPS.where }, 'Where'), h('dd', { className: l.ok ? '' : 'bad' }, w.where), h('dt', { tip: TIPS.reason }, 'Why'), h('dd', { className: w.isTold ? '' : 'soft' }, w.why)),
+    h('span', { className: 'soft', tip: TIPS.took }, [l.who, ago(l.at), w.found, isWhole && l.ms !== null && `${l.ms} ms`].filter(Boolean).join(' · '))))
+}
+const loads = (name, pc, side) => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, name), side && h('span', { className: 'soft' }, side)), loadOf(pc).map(l => h('div', { className: 'limit', tip: TIPS.load }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), l.words && h('span', { className: 'soft' }, l.words))))
 const showReport = id => act(async () => { local.report = { id, at: Date.now(), ...await ask('GET', `/api/reports/${id}`) }; draw(true) })
 /** What one computer sends, why, and the last of it as it came. */
 function contactWith(c) {
@@ -214,14 +222,16 @@ const SHOWN = {
         h('li', {}, b('Internet and your computers: '), 'from what the AI tools write in their own logs. It tells when they asked and got an answer, and for some web pages how much. How much goes to an AI model is not known. Claude, Codex and Gemini CLI tell it, the others do not.'),
         h('li', {}, 'Totals count since the server started.')))) },
   contact: () => card('What your computers send', '', none('Mostly how your AI tools are doing, so that this page is right at any moment. Real lookups stand under Activity.'), state.computers.length ? state.computers.map(contactWith) : none('No computer is here yet.')),
-  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(lookupLine), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
+  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(l => lookupLine(l)), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
+  system: () => { const some = state.computers.filter(c => c.online && c.pc), silent = state.computers.filter(c => c.online && !c.pc)
+    return card('System resources', '', state.system && loads('This server', state.system), some.map(c => loads(c.name, c.pc)), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
   server: () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
     return card('This server', `version ${state.version}`, h('p', {}, `Running for ${lasted(state.began)}. The docs engine is ${state.engine === 'ready' ? 'ready' : 'starting'}. ${state.update.word || 'Not looked for updates yet'}.`), c,
       m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) },
   waiting: () => card('Waiting for you', '', list(waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))), 'No tool waits for you.')),
   left: () => card('Time left', '', list(leftOf(state.computers).map(t => entry(t.task || t.name, [`${t.name} on ${t.computer}`, t.about].filter(Boolean).join(', '), h('span', { className: 'soft', tip: TIPS.time }, t.time))), 'Nothing is at work.')),
   limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
-  docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
+  docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
   history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under History.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
 }
 const layout = () => arrange(local.layout ?? state.settings.live, state.computers)
@@ -285,6 +295,34 @@ function presetList() {
   const all = presetsBy(local.presets ?? [], local.find)
   return h('div', { className: 'presets', id: 'presets' }, all.map(p => h('button', { type: 'button', tip: `Adds the docs of ${p.name}${p.version ? ` ${p.version}` : ''} from DevDocs`, onclick: act(() => add(`devdocs:${p.slug}`)) }, `${p.name}${p.version ? ` ${p.version}` : ''}`)), all.length === 0 && h('p', { className: 'soft' }, 'None by that name.'))
 }
+/** Each language is a button that adds all its sources; one that has them says so. */
+function languageList() {
+  const some = languagesBy(LANGUAGES, local.lang)
+  return h('div', { className: 'presets tall', id: 'languages' }, some.length === 0 && h('p', { className: 'soft' }, 'None by that name. Try it on GitHub below.'), [...new Set(some.map(l => l.group))].map(g => [h('h3', {}, g), some.filter(l => l.group === g).map(l => {
+    const has = hasOf(l, state.docs), what = l.sources.map(s => s.title).join(', ')
+    return h('button', { type: 'button', id: `l-${l.library}`, className: has.here === has.of ? 'has' : '', disabled: has.here === has.of, tip: `${has.here === has.of ? 'In the library' : 'Adds'}: ${what}`, onclick: act(async () => { const { added } = await ask('POST', '/api/languages', { names: [l.library] }); toast(`${l.name}: ${added} source${added === 1 ? '' : 's'} to read`) }) },
+      `${has.here === has.of ? '✓ ' : ''}${l.name}`, has.here > 0 && has.here < has.of && h('span', { className: 'soft' }, ` ${has.here} of ${has.of}`))
+  })]))
+}
+const missingSources = () => LANGUAGES.reduce((n, l) => { const has = hasOf(l, state.docs); return n + has.of - has.here }, 0)
+const docRow = (d, title) => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, title ?? `${d.library}${d.version ? ` ${d.version}` : ''}`),
+  h('span', { className: d.state === 'failed' ? 'bad' : 'soft' }, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}, from ${{ devdocs: 'DevDocs', github: 'GitHub', npm: 'npm', pypi: 'PyPI', upload: 'a file' }[d.kind] ?? 'the web'}`)),
+h('select', { tip: TIPS.every, ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, EVERY.map(([n, w]) => h('option', { value: n, selected: n === d.every }, w))),
+h('button', { tip: TIPS.refresh, disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
+h('button', { className: 'quiet', tip: TIPS.removeDocs, onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'))
+/** A language with several sources folds them away. */
+function shelfRow(e) {
+  if (e.docs.length === 1) return docRow(e.docs[0], e.isLanguage ? `${e.name}${e.docs[0].version ? ` ${e.docs[0].version}` : ''}` : undefined)
+  const isOpen = local.unfolded.has(e.id), how = readingOf(e.docs), titles = new Map(LANGUAGES.flatMap(l => l.sources).map(s => [s.library, s.title]))
+  return [h('li', {}, h('div', { className: 'grow' }, h('strong', {}, e.name), h('span', { className: 'soft' }, `${e.docs.length} sources${how ? `, ${how}` : ''}`)),
+    h('button', { id: `s-${e.id}`, tip: TIPS.sources, ariaExpanded: String(isOpen), onclick: () => { if (!local.unfolded.delete(e.id)) local.unfolded.add(e.id); draw(true) } }, isOpen ? 'Hide sources' : 'Show sources')),
+  isOpen && h('li', { className: 'inner' }, h('ul', { className: 'list' }, e.docs.map(d => docRow(d, `${titles.get(d.library) ?? d.library}${d.version ? ` ${d.version}` : ''}`))))]
+}
+function projectList() {
+  const p = local.projects
+  return h('ul', { className: 'list', id: 'projects', ariaLive: 'polite' }, p?.all.length === 0 && h('li', {}, h('p', { className: 'soft' }, `GitHub has nothing for ${p.q}.`)), p?.all.map(r => { const isHere = state.docs.some(d => d.library === r.repo.toLowerCase()); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noreferrer', tip: 'Opens the project on GitHub' }, r.repo)), h('span', { className: 'soft' }, `${short(r.stars)} stars${r.changed ? `, changed ${ago(r.changed)}` : ''}${r.isOld ? ', no longer kept up' : ''}`), h('span', {}, r.about)),
+    h('button', { tip: TIPS.addProject, disabled: isHere, onclick: act(() => add(r.repo)) }, isHere ? 'Added' : 'Add')) }))
+}
 const docs = () => [
   h('div', { className: 'stack' }, top('Docs for all your AI tools', 'add-docs'),
     h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(); if (!q) return; local.hits = { q, in: $('#in').value, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent($('#in').value)}`) }; draw(true) }) },
@@ -296,16 +334,18 @@ const docs = () => [
     local.hits.all.map(r => h('article', { className: 'hit' }, h('h3', {}, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page this passage is from' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/')), h('pre', {}, r.text)))),
   h('div', { className: 'cols' },
     h('section', { className: 'stack' }, h('h2', {}, 'Library'), state.docs.length === 0 && h('p', { className: 'soft' }, 'Nothing here yet. Add docs, or let an AI tool add what it needs.'),
-      h('ul', { className: 'list' }, state.docs.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${d.library}${d.version ? ` ${d.version}` : ''}`),
-        h('span', { className: d.state === 'failed' ? 'bad' : 'soft' }, d.state === 'reading' ? 'Being read...' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}, from ${{ devdocs: 'DevDocs', github: 'GitHub', npm: 'npm', pypi: 'PyPI', upload: 'a file' }[d.kind] ?? 'the web'}`)),
-        h('select', { tip: TIPS.every, ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, EVERY.map(([n, w]) => h('option', { value: n, selected: n === d.every }, w))),
-        h('button', { tip: TIPS.refresh, disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
-        h('button', { className: 'quiet', tip: TIPS.removeDocs, onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'))))),
+      readingOf(state.docs) && h('p', { className: 'soft', role: 'status' }, `${readingOf(state.docs)}. ${state.isFull ? 'Less than 1 GB is free on the disk, so nothing new is begun.' : 'You can leave this page meanwhile.'}`),
+      h('ul', { className: 'list' }, shelfOf(state.docs).map(shelfRow))),
     h('section', { className: 'stack' }, h('h2', {}, 'Add docs'),
       h('form', { className: 'stack', onsubmit: act(async e => { await add($('#source').value.trim(), { version: $('#version').value.trim() }); e.target.reset() }) },
         field('Name or address', 'source', { tip: TIPS.source, required: true, placeholder: 'react, owner/repo, npm:zod, pypi:httpx, https://...' }), field('Version, if you need a certain one', 'version', { tip: TIPS.version, placeholder: 'Newest' }), h('div', {}, h('button', { className: 'main', tip: TIPS.add }, 'Add'))),
       h('div', { className: 'field', tip: TIPS.file }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) })),
-      h('div', { className: 'field', tip: TIPS.preset }, h('label', { htmlFor: 'find' }, 'Or a ready-made set from DevDocs'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
+      h('h2', {}, 'Languages'), h('p', { className: 'soft' }, 'Press one to add its reference, guides and a short overview. A search for the language then covers them all.'),
+      h('div', { className: 'field', tip: TIPS.lang }, h('label', { htmlFor: 'lang' }, 'Find a language'), h('input', { id: 'lang', type: 'search', placeholder: 'C#, Rust, WebGPU...', value: local.lang, oninput: e => { local.lang = e.target.value; $('#languages').replaceWith(languageList()) } })), languageList(),
+      missingSources() > 0 && h('div', {}, h('button', { id: 'all-languages', tip: TIPS.allLanguages, onclick: act(async () => { const n = missingSources(); if (!confirm(`Add ${n} sources of ${LANGUAGES.length} languages? Reading them all takes hours and several GB on the server’s disk. It goes on in the background.`)) return; const { added } = await ask('POST', '/api/languages', {}); toast(`${added} sources wait to be read`) }) }, `Add every language (${missingSources()} sources)`)),
+      h('h2', {}, 'Ready-made'),
+      h('form', { className: 'stack', onsubmit: act(async () => { const q = $('#project').value.trim(); if (!q) return; local.projects = { q, all: await ask('GET', `/api/github?q=${encodeURIComponent(q)}`) }; $('#projects').replaceWith(projectList()) }) }, h('div', { className: 'field', tip: TIPS.project }, h('label', { htmlFor: 'project' }, 'From GitHub: a project’s docs and code'), h('div', { className: 'row' }, h('input', { id: 'project', className: 'grow', type: 'search', placeholder: 'bun, game engine, pdf library...' }), h('button', { tip: TIPS.findProject }, 'Search GitHub')))), projectList(),
+      h('div', { className: 'field', tip: TIPS.preset }, h('label', { htmlFor: 'find' }, 'From DevDocs: libraries and tools'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
 
 // --- history ---
 const from = t => `${t.name}${t.project ? `, ${t.project}` : ''}, on ${t.computer}`
@@ -415,11 +455,12 @@ const activity = () => {
   const all = local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log, some = logOf(all, local.kind), others = besides(state.computers)
   return [h('div', { className: 'stack' }, top('What your AI tools looked up', 'activity'),
     h('p', {}, 'Every search and page your AI tools ask this server for, and every prompt that was looked up by itself. The last 1000 are kept, also when the server restarts. What a prompt said is never kept.'),
+    h('label', { className: 'check', tip: TIPS.webLog }, h('input', { type: 'checkbox', id: 'webLog', checked: state.settings.webLog, onchange: act(async e => { const on = e.target.checked; if (on && !confirm('Your computers will then also send what their AI tools look up straight on the internet: the search words or address, and the reason the tool gave. Passwords and keys are taken out where they are recognized. Go on?')) { e.target.checked = false; return } state = await ask('PUT', '/api/settings', { webLog: on }); draw(true) }) }), 'Also list what they look up straight on the internet, past Emberjar'),
     others.length > 0 && h('p', { className: 'soft' }, `Not listed here is the steady traffic of your computers, which tells how their AI tools are doing. ${others.join('. ')}. `, h('a', { href: '#live', tip: TIPS.live }, 'What and why'))),
   state.logged === 0 ? h('div', { className: 'empty' }, h('p', {}, 'No AI tool has looked anything up yet. Traffic can still show, as your computers report how their tools are doing all the time.'), h('p', {}, 'To try it, ask a connected tool: “Search the docs for how React handles form actions.”'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
     : h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(KINDS).map(([k, w]) => h('button', { id: `k-${k}`, tip: TIPS.kinds, ariaPressed: String(local.kind === k), onclick: () => { local.kind = k; draw(true) } }, w))),
-      some.length === 0 && none('None of these yet.'),
-      h('ul', { className: 'list' }, some.map(l => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${l.tool}${l.library ? `, ${l.library}` : ''}`), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.about}${l.ok ? '' : ' (failed)'}`)), h('span', { className: 'soft', tip: TIPS.took }, `${l.who}, ${ago(l.at)}, ${l.ms} ms`)))),
+      some.length === 0 && none(local.kind === 'web' && !state.settings.webLog ? 'These are not listed yet. Tick the box above.' : 'None of these yet.'),
+      h('ul', { className: 'list' }, some.map(l => lookupLine(l, true))),
       h('div', { className: 'pick' }, !local.log && state.logged > state.log.length && h('button', { tip: TIPS.allLog, onclick: act(async () => { local.log = await ask('GET', '/api/activity'); draw(true) }) }, `Show all ${state.logged}`),
         h('button', { className: 'quiet', tip: TIPS.clearLog, onclick: act(async () => { if (!confirm('Delete the whole list? This can’t be undone.')) return; state = await ask('DELETE', '/api/activity'); local.log = null; toast('Deleted'); draw(true) }) }, 'Delete the list')))]
 }

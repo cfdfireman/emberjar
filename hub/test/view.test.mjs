@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
-import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, lasted, leftOf, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { LANGUAGES } from '../public/languages.js'
+import { WEB as SAME } from '../lib/activity.mjs'
+import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, readingOf, shelfOf, short, WEB, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -121,12 +123,12 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
 test('widgets: the usual layout, and each new one in its usual place', () => {
   const usual = arrange(undefined, pcs)
-  assert.deepEqual(usual, { left: ['jar', 'lookups', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
   assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact'])
   // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
   const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
-  assert.deepEqual(got.left, ['lookups', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes']], 'kept with two columns: the computers go to the middle, all else stays');
-  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', A], middle: [B, 'contact'], right: ['server', 'flow'], off: ['lanes', 'waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes']], 'kept with two columns: the computers go to the middle, all else stays');
+  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact'], right: ['server', 'flow'], off: ['lanes', 'waiting', 'left', 'limits', 'docs', 'history'] })
   const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
   const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
 })
@@ -172,8 +174,33 @@ test('memory: two lines, from nothing up, and what the pointer finds', () => {
   assert.deepEqual([lasted(0, 59 * 60_000), lasted(0, 61 * 60_000), lasted(0, 1500 * 60_000)], ['59 min', '1 h 1 min', '1 d 1 h'])
 })
 test('the log by who asked, and routine traffic apart from the rest', () => {
-  const log = [{ tool: 'automatic lookup' }, { tool: 'search_docs' }]; assert.deepEqual(Object.keys(KINDS).map(k => logOf(log, k).length), [2, 1, 1])
+  const log = [{ tool: 'automatic lookup' }, { tool: 'search_docs' }, { tool: WEB }]; assert.deepEqual(Object.keys(KINDS).map(k => logOf(log, k).length), [3, 1, 1, 1]); assert.equal(WEB, SAME)
   const lane = (what, on = true, more) => ({ link: pcs[0].id, way: 'up', what, on, at: 5, bytes: 10, rate: 5, ...more }), two = pcs.map(p => ({ ...p, online: true }))
   let f = flows([lane('live status'), lane('react docs', false)], two); assert.deepEqual([f.isIdle, f.isRoutine, f.ways.pcs[0].pc.up.isRoutine], [false, true, true])
   f = flows([lane('live status'), lane('react docs')], two); assert.deepEqual([f.isRoutine, f.ways.pcs[0].pc.up.isRoutine, f.lines.at(-1).what], [false, false, 'live status']); assert.equal(flows([], two).isRoutine, false)
+})
+test('a lookup says what for, where it went and why', () => {
+  const of = l => { const w = lookupOf({ ok: true, about: 'q', library: '', ...l }); return [w.deed, w.where, w.why] }
+  assert.deepEqual(of({ tool: 'search_docs', library: 'react', why: 'to write a form' }), ['Searched the docs', 'Emberjar’s own library (react), nothing went to the internet', 'to write a form'])
+  assert.deepEqual(of({ tool: 'search_docs', to: 'devdocs.io' }), ['Searched the docs', 'Emberjar did not have it and gets it from devdocs.io', 'The AI tool gave no reason'])
+  assert.match(of({ tool: 'fetch_page', to: 'x.example' })[1], /^Through Emberjar to x\.example$/); assert.match(of({ tool: 'fetch_page' })[1], /to the internet/)
+  assert.match(of({ tool: 'search_history' })[1], /conversation history/); assert.match(of({ tool: 'agent_status' })[1], /live status/); assert.match(of({ tool: 'automatic lookup' })[2], /go along with the prompt/)
+  assert.deepEqual(of({ tool: WEB, to: 'api.github.com', why: 'the latest version' }), ['Looked up on the internet', 'From the computer straight to api.github.com, past Emberjar', 'the latest version']); assert.match(of({ tool: WEB })[1], /straight to the internet/)
+  assert.match(of({ tool: 'search_docs', ok: false })[1], /It failed$/); assert.equal(of({ tool: 'new_one' })[0], 'new_one')
+  const found = (n, ok = true) => lookupOf({ tool: 'search_docs', ok, found: n }).found; assert.deepEqual([found(0), found(1), found(5), found(5, false), found()], ['nothing found', '1 passage found', '5 passages found', '', ''])
+})
+test('system resources in words, and only what is known', () => {
+  const GB = 1024 ** 3
+  assert.deepEqual(loadOf({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: { used: 375 * GB, all: 931 * GB } }), [{ name: 'Processor', used: 7, words: '' }, { name: 'Memory', used: 33, words: '5.2 of 16 GB' }, { name: 'Disk', used: 40, words: '375 of 931 GB' }])
+  assert.deepEqual(loadOf({ cpu: null, memory: null, disk: null }), []); assert.deepEqual(loadOf(null), [])
+  const words = reportOf(JSON.stringify({ v: 1, app: 'a', tools: [], pc: { cpu: 3, used: GB, memory: 2 * GB, filled: null, disk: null }, webs: [{ by: 'Claude', what: 'x', to: 'y', why: 'z' }, { by: 'Codex', what: 'x', to: 'y', why: '' }] }))
+  assert.deepEqual(words.slice(1).map(p => p.points), [['processor 3 %, memory 1 of 2 GB'], ['Claude: x, at y, because: z', 'Codex: x, at y']])
+})
+test('the library: a language with its sources is one entry, and what is still to come is told', () => {
+  const d = (library, state = 'ready', version = '') => ({ library, state, version })
+  const shelf = shelfOf([d('zod'), d('rust/book', 'waiting'), d('rust', 'reading'), d('react', 'ready', '18'), d('react', 'ready', '19'), d('rust/other')])
+  assert.deepEqual(shelf.map(e => [e.name, e.docs.length]), [['react', 1], ['react', 1], ['Rust', 2], ['rust/other', 1], ['zod', 1]])
+  assert.equal(readingOf([d('a', 'reading'), d('b', 'waiting'), d('c', 'waiting'), d('d', 'failed'), d('e')]), '1 being read, 2 waiting for their turn, 1 failed'); assert.equal(readingOf([d('b', 'waiting')]), '1 waiting for its turn'); assert.equal(readingOf([d('a')]), '')
+  assert.deepEqual(languagesBy(LANGUAGES, ' c# ').map(l => l.library), ['csharp']); assert.deepEqual(languagesBy(LANGUAGES, 'golang').map(l => l.name), ['Go']); assert.equal(languagesBy(LANGUAGES, '').length, LANGUAGES.length)
+  assert.deepEqual([7, 1000, 97_654, 999_949, 1_250_000].map(short), ['7', '1k', '97.7k', '999.9k', '1.3M'])
 })

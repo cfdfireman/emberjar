@@ -87,7 +87,8 @@ Type what you want read. The hub finds out what it is:
 | `owner/repo`, a github.com or gitmcp.io address | the repository |
 | `npm:zod`, `pypi:httpx` | the package, from its registry |
 | `https://docs.example.com/` | the web site, or its `llms.txt` |
-| `devdocs:python~3.14` | that DevDocs set |
+| `devdocs:python~3.14` | that DevDocs set, whole |
+| `c#`, `webgpu` or another language | its reference, guides and a short overview. The Docs page lists more than a hundred, one press each or all at once |
 | a file | ZIP, PDF, Office, EPUB, Markdown and more |
 
 Docs are read again every week, or as often as you say. What your AI tools can call:
@@ -119,13 +120,13 @@ Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 202
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Not what was said, unless you switch on the conversation history (below), no commands, no paths. It goes to your hub and nowhere else.
 
-Also told is when an AI tool used the web by itself and how much came, but not what it looked for. The hub counts what passes through it since it started, in memory only, and never what was asked. The Activity list, its last 1000 lookups without the prompts, is kept on its disk. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
+Also told is how much of the processor, memory and disk is in use, and when an AI tool used the web by itself and how much came. What it looked for there, where and why is told only if you switch that on under Activity. The hub counts what passes through it since it started, in memory only, and never what was asked. The Activity list, its last 1000 lookups without the prompts, is kept on its disk. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
 
 Only with the **conversation history** switched on for a computer, what you and the AI tools there write to each other is sent and kept, with the title, the project folder's name and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like a password or key is replaced by `[secret]` on the computer already. The common kinds are recognized, not every one. Whoever has a sign-in key or a key for AI tools can search it, and an AI tool passes what it finds on to its own model. It stays until you delete it on the History page, or for as many days as you set there.
 
-The hub itself asks the net for the docs you add, for DevDocs' list, and GitHub for newer versions.
+The hub itself asks the net for the docs you add, for DevDocs' list, for the projects you search on GitHub, and GitHub for newer versions.
 
 ## Safe use
 
