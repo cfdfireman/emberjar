@@ -24,6 +24,8 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
     static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5), Told = TimeSpan.FromSeconds(15), Kept = TimeSpan.FromMinutes(10);
 
     public bool IsOn(string link, bool isDown, DateTimeOffset now) => Lanes.Any(l => l.Link == link && l.IsDown == isDown && IsNow(l, now));
+    /// <summary>A line is in color now, so its dots have to run.</summary>
+    public bool IsMoving(DateTimeOffset now) => Lanes.Any(l => IsNow(l, now));
     /// <summary>Nothing but this computer's own reports of how it is.</summary>
     public bool IsRoutine(string link, bool isDown, DateTimeOffset now) => Lanes.Where(l => l.Link == link && l.IsDown == isDown && IsNow(l, now)).ToList() is { Count: > 0 } all && all.TrueForAll(l => l.What == Status);
     static bool IsTalk(Lane l) => l.What.EndsWith(", " + WebUse.Model, StringComparison.Ordinal);

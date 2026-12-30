@@ -29,6 +29,10 @@ public sealed class Settings
     public bool IslandHides { get; set; }
     /// <summary>It opens to the full list by itself when a tool begins to work, and closes again when all rest.</summary>
     public bool IslandOpens { get; set; }
+    /// <summary>When the island lies above other windows: "always", "busy" (while a tool works or needs the person) or "click" (until another window is clicked).</summary>
+    public string IslandAbove { get; set => field = value is "busy" or "click" ? value : "always"; } = "always";
+    /// <summary>It stays away while a game, a film or another program fills its screen.</summary>
+    public bool IslandYields { get; set; } = true;
     /// <summary>The middle of the island's upper edge.</summary>
     public int? IslandX { get; set; }
     public int? IslandY { get; set; }
