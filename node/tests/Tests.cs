@@ -113,6 +113,13 @@ Test("conversation history: on, with earlier ones and off by a word, and only wh
     var at = DateTimeOffset.UtcNow; Settings File(string what, string token = "t") { var f = new Settings { HubToken = token }; History.Set(f, what, at); return f; }
     Node.Heed(s, File("new")); Same(("new", at), (History.Of(s), s.HistoryFrom)); at = at.AddDays(1); Node.Heed(s, File("new")); Same(at, s.HistoryFrom); Node.Heed(s, File("off", "")); Node.Heed(s, File("off", "other")); Same("new", History.Of(s)); Node.Heed(s, File("all")); Same("all", History.Of(s)); Node.Heed(s, File("off")); Same("off", History.Of(s));
 });
+Test("costs: counting tokens is on until it is switched off by a word", () =>
+{
+    var s = new Settings { HubToken = "t" }; var before = saves; Same(true, s.Costs);
+    Same((0, false, true, before + 1), (Run(s, null, 5000, "costs", "off"), s.Costs, said[0].StartsWith("Tokens are not counted"), saves)); Same((0, true, true), (Run(s, null, 5000, "costs", "on"), s.Costs, said[0].StartsWith("Tokens are counted"))); Same(2, Run(s, null, 5000, "costs", "what"));
+    // The one that runs follows what was typed.
+    Node.Heed(s, new() { HubToken = "t", Costs = false }); Same(false, s.Costs); Node.Heed(s, new() { HubToken = "other" }); Same(false, s.Costs);
+});
 Test("version and usage", () =>
 {
     Same((0, Updater.Current.ToString()), (Run(new(), null, 5000, "--version"), said[0]));

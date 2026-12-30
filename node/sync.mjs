@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const FILES = ['Advice', 'Bridge', 'Claude', 'Cline', 'Codex', 'Copilot', 'Crew', 'Cursor', 'CursorHooks', 'Demo', 'DocsHook', 'Finder', 'Flow', 'Gemini', 'Hermes', 'History', 'Host', 'Hub', 'Limits', 'Logs', 'Lookups', 'Machine', 'Model', 'OpenCode', 'Providers', 'Settings', 'Talks', 'Tasks', 'Tools', 'ToolSetup', 'Updater', 'Watcher', 'Way']
+export const FILES = ['Advice', 'Bridge', 'Claude', 'Cline', 'Codex', 'Copilot', 'Crew', 'Cursor', 'CursorHooks', 'Demo', 'DocsHook', 'Finder', 'Flow', 'Gemini', 'Hermes', 'History', 'Host', 'Hub', 'Limits', 'Local', 'Logs', 'Lookups', 'Machine', 'Model', 'OpenCode', 'Providers', 'Settings', 'Signs', 'Talks', 'Tasks', 'Tools', 'ToolSetup', 'Updater', 'Usage', 'Watcher', 'Way']
 const from = process.argv[2]
 if (!from) { console.error('usage: node node/sync.mjs <folder of Claude-Live-Status>'); process.exit(2) }
 const to = fileURLToPath(new URL('providers/', import.meta.url))

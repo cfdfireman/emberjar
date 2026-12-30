@@ -1,9 +1,12 @@
 // The web server: the page, what it asks for, the computers' reports, the MCP endpoint and the installers.
 import { createReadStream, readFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { listFiles } from './files.mjs'
-import { cleanName } from './keys.mjs'
+import { modelUrl } from './chat.mjs'
+import { isDay } from './costs.mjs'
+import { cleanName, hasFew } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
 import { looksOf } from './status.mjs'
 import { Setups } from './setup.mjs'
@@ -16,12 +19,13 @@ const SAFE = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin',
 }
+const hashOf = s => createHash('sha256').update(s).digest('hex').slice(0, 16)
 const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
-const SECRETS = ['githubToken', 'embedKey']
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
+const SECRETS = ['githubToken', 'embedKey', 'modelKey']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
   const next = { ...before }
@@ -30,6 +34,10 @@ export function settingsFrom(before, given) {
     if (k === 'live') {
       // Where each part of the Live page stands, or that it is off. What is in none of the lists is in its usual place.
       if (!v || typeof v !== 'object' || !['left,middle,off,right', 'left,off,right'].includes(Object.keys(v).sort().join()) || !Object.values(v).every(l => Array.isArray(l) && l.length <= 200 && l.every(id => typeof id === 'string' && /^[a-z]{1,20}(?::[0-9a-f]{12})?$/.test(id)))) throw new Refused(400, 'That is no layout.')
+    } else if (k === 'modelUrls') {
+      if (!Array.isArray(v) || v.length > 8) throw new Refused(400, 'There can be up to 8 addresses of models.')
+      try { next[k] = [...new Set(v.map(modelUrl))] } catch (e) { throw new Refused(400, e.message) }
+      continue
     } else if (k === 'allowedHosts') {
       if (!Array.isArray(v) || v.length > 200 || !v.every(h => typeof h === 'string' && /^[\w*.-]{1,200}$/.test(h))) throw new Refused(400, 'A host is a name such as docs.example.com or *.example.com.')
     } else if (typeof v !== typeof DEFAULTS[k] || String(v).length > 500) throw new Refused(400, `${k} can not be that.`)
@@ -41,12 +49,14 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, system, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
   const scripts = { ps1: readFileSync(join(folder, 'install', 'install.ps1'), 'utf8'), sh: readFileSync(join(folder, 'install', 'install.sh'), 'utf8') }
-  const setups = new Setups(), began = Date.now()
+  const setups = new Setups(), began = Date.now(), met = new Set()
+  /** Whether this conversation was here before. Only the newest are known, so that this can't grow. */
+  const isFirst = session => { if (typeof session !== 'string' || !session || met.has(session)) return false; met.add(session.slice(0, 300)); if (met.size > 2000) met.delete(met.values().next().value); return true }
   const computers = () => keys.list().filter(k => k.role === 'computer')
 
   function addressOf(q) {
@@ -88,8 +98,8 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
-    keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), skills: skills.view(), costs: costs.brief(),
+    keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
 
@@ -121,6 +131,16 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       r.writeHead(200, { ...SAFE, 'content-type': 'application/octet-stream', 'content-length': file.size, 'cache-control': 'no-store' })
       const to = traffic.whose(q), name = at.slice(4)
       return createReadStream(file.path).on('error', () => r.destroy()).on('data', d => traffic.add(to, 'down', d.length, name)).pipe(r)
+    }
+    // For programs that speak to a model as they would to OpenAI's: by a key only, never by the page's cookie, so that no other page can.
+    if (at.startsWith('/v1/')) {
+      const key = keys.check(bearer(q))
+      if (!key || !['tools', 'admin'].includes(key.role)) return send(r, 401, { error: { message: 'A key of Emberjar for AI tools is needed.', type: 'invalid_request_error' } })
+      try {
+        if (is('GET', '/v1/models')) return send(r, 200, { object: 'list', data: (await chat.models()).all.map(m => ({ id: m.id, object: 'model', created: 0, owned_by: 'your computers' })) })
+        if (is('POST', '/v1/chat/completions')) return await completion(q, r, key, await json(q, 20 << 20))
+      } catch (e) { if (r.headersSent) throw e; return send(r, e.status ?? 400, { error: { message: e.message, type: 'invalid_request_error' } }) }
+      return send(r, 404, { error: { message: 'Emberjar has only /v1/models and /v1/chat/completions.', type: 'invalid_request_error' } })
     }
     near(q)
     if (at === '/mcp') {
@@ -171,6 +191,13 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       if (kept === null) throw new Refused(400, 'That is no history.')
       return send(r, 200, { kept })
     }
+    if (is('POST', '/api/usage')) {
+      const key = who(q, 'computer'), sent = await json(q, 4 << 20)
+      traffic.add(key.id, 'up', q.bytes, 'token counts'); contacts.add(key.id, 'usage', q.bytes)
+      const sum = costs.put(key.name, sent)
+      if (!sum) throw new Refused(400, 'That is no count of tokens.')
+      return send(r, 200, sum)
+    }
     if (at === '/api/vault' && bearer(q) && keys.check(bearer(q))?.role === 'computer') {
       const key = who(q, 'computer')
       if (q.method === 'GET') { contacts.add(key.id, 'vault'); return send(r, 200, vault.give(url.searchParams.get('device') ?? '')) }
@@ -203,9 +230,12 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       traffic.add(key.id, 'up', q.bytes, 'lookup for a prompt'); contacts.add(key.id, 'docs', q.bytes)
       // Earlier conversations go along only on a computer that itself keeps them here.
       const past = wanted.past === true && ['new', 'all'].includes(status.all.get(key.id)?.setup?.history) ? history : null
-      const { text, libraries, coming, talks } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log, past })
+      // Work that waits in this project is told of once, when a conversation begins.
+      const places = [wanted.project].flat().filter(p => typeof p === 'string' && p).slice(0, 5).map(p => p.toLowerCase())
+      const handoffs = isFirst(wanted.session) ? history.view().handoffs.filter(h => h.state === 'open' && places.includes(h.project.toLowerCase())) : []
+      const { text, libraries, coming, talks } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log, past, handoffs })
       // Which libraries and how much, but nothing of what the person wrote.
-      const about = [talks > 0 && `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}`, coming.length > 0 && `reading ${coming.join(', ')}`, !text && 'nothing fits this prompt'].filter(Boolean).join(', ')
+      const about = [handoffs.length > 0 && 'a handoff for this project', talks > 0 && `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}`, coming.length > 0 && `reading ${coming.join(', ')}`, !text && 'nothing fits this prompt'].filter(Boolean).join(', ')
       activity.add({ at: began, who: key.name, tool: 'automatic lookup', about, library: libraries.join(', '), ms: Date.now() - began, ok: true })
       traffic.add(key.id, 'down', Buffer.byteLength(text), libraries.length ? `${libraries.join(', ')} docs` : talks > 0 ? 'earlier conversations' : 'nothing fits')
       return send(r, 200, { text })
@@ -220,6 +250,17 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     const admin = who(q, 'admin')
     if (is('GET', '/api/state')) return send(r, 200, state())
     if (is('GET', '/api/events')) return events(q, r, admin)
+    if (is('GET', '/api/costs')) return send(r, 200, costs.view(Math.min(365, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 30)), isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : undefined))
+    if (is('POST', '/api/prices')) { if (!await prices.refresh()) throw new Refused(502, 'The prices could not be fetched just now. The ones that are here stay.'); return send(r, 200, { at: prices.at }) }
+    if (is('GET', '/api/skills')) return send(r, 200, { from: skills.from, commit: skills.commit, all: url.searchParams.get('q')?.trim() ? skills.find(url.searchParams.get('q').slice(0, 300), 40) : skills.list() })
+    if (is('PUT', '/api/skills')) { const { names, on } = await json(q); skills.switch(names, on); return send(r, 200, skills.view()) }
+    if (is('POST', '/api/skills')) { skills.save(await json(q)); return send(r, 200, skills.view()) }
+    if (is('POST', '/api/skills/fetch')) return send(r, 200, await skills.fetchFrom((await json(q)).url))
+    const skill = /^\/api\/skills\/([a-z0-9-]{1,64})$/.exec(at)?.[1]
+    if (skill && q.method === 'GET') { const text = skills.text(skill, url.searchParams.get('file') || 'SKILL.md'); if (text !== null) return send(r, 200, { text }) }
+    if (skill && q.method === 'DELETE' && skills.remove(skill)) return send(r, 200, skills.view())
+    if (is('GET', '/api/models')) { const { all, problems } = await chat.models(); return send(r, 200, { all, problems }) }
+    if (is('POST', '/api/ask')) return ask(q, r, admin, await json(q, 4 << 20))
     if (is('GET', '/api/memory')) return send(r, 200, memory.all)
     if (is('GET', '/api/activity')) return send(r, 200, activity.all)
     if (is('DELETE', '/api/activity')) { activity.clear(); return send(r, 200, state()) }
@@ -237,11 +278,18 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     const talk = /^\/api\/history\/([0-9a-f]{16})$/.exec(at)?.[1]
     if (talk && q.method === 'GET') { const t = history.read(talk, { from: Number(url.searchParams.get('from')) || 0, most: 60_000 }); if (t) return send(r, 200, t) }
     if (talk && q.method === 'DELETE' && history.remove(talk)) return send(r, 200, { removed: 1 })
+    if (is('GET', '/api/notes')) return send(r, 200, history.notes({ kind: url.searchParams.get('kind') ?? '' }))
+    const note = /^\/api\/notes\/([0-9a-f]{16})$/.exec(at)?.[1]
+    if (note && q.method === 'PUT') {
+      const { state: to } = await json(q)
+      if (!['open', 'done'].includes(to)) throw new Refused(400, 'A handoff is open or done.')
+      if (history.turn(note, to, 'you')) return send(r, 200, { state: to })
+    }
     if (is('POST', '/api/code')) { const { code, until } = keys.makeCode({ all: (await json(q)).all === true }); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
     if (is('POST', '/api/keys')) {
-      const { role, name } = await json(q)
+      const { role, name, few } = await json(q)
       if (!['admin', 'tools'].includes(role)) throw new Refused(400, 'A key is for signing in or for AI tools.')
-      return send(r, 200, { ...keys.make(role, cleanName(name) || 'AI tools'), at: addressOf(q) })
+      return send(r, 200, { ...keys.make(role, cleanName(name) || 'AI tools', role === 'tools' && typeof few === 'boolean' ? { few } : {}), at: addressOf(q) })
     }
     if (is('POST', '/api/setup')) {
       const { id, tools, docs: withDocs, off, history: keep, first } = await json(q)
@@ -276,11 +324,62 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     const [, kind, id, what] = /^\/api\/(keys|docs)\/([0-9a-f]+)(?:\/(refresh))?$/.exec(at) ?? []
     let isDone = null
     if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { gone(id); status.tell() } }
+    if (kind === 'keys' && q.method === 'PATCH') isDone = keys.setFew(id, (await json(q)).few)
     if (kind === 'docs' && q.method === 'DELETE' && !what) isDone = await docs.remove(id)
     if (kind === 'docs' && q.method === 'POST' && what) isDone = docs.refresh(id)
     if (kind === 'docs' && q.method === 'PATCH') isDone = docs.setEvery(id, (await json(q)).every)
     if (!isDone) throw new Refused(404, 'There is no such thing here.')
     send(r, 200, state())
+  }
+
+  /** What is asked of a model has to look like it. */
+  function messagesOf(m) {
+    const all = m?.messages
+    if (typeof m?.model !== 'string' || !Array.isArray(all) || all.length === 0 || all.length > 2000 || !all.every(x => x && typeof x === 'object' && ['system', 'developer', 'user', 'assistant', 'tool'].includes(x.role))) throw new Refused(400, 'A chat needs a model and messages.')
+    return all
+  }
+  /** Whoever goes away does not let the model work on. */
+  const ends = r => { const stop = new AbortController(); r.on('close', () => stop.abort()); return stop.signal }
+
+  /** For a program that thinks it speaks to OpenAI. */
+  async function completion(q, r, key, asked) {
+    const messages = messagesOf(asked), from = key.of ?? traffic.whose(q), base = { id: `chatcmpl-${randomUUID()}`, created: Math.floor(Date.now() / 1000), model: asked.model }
+    const { model, messages: _, stream, stream_options: wants, ...more } = asked
+    traffic.add(from, 'up', q.bytes, 'chat with your own model')
+    let text = '', calls = null, used = { sent: 0, got: 0 }
+    const tell = (delta, end = null, extra = {}) => { const line = `data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: end }], ...extra })}\n\n`; traffic.add(from, 'down', Buffer.byteLength(line), 'chat with your own model'); r.write(line) }
+    for await (const p of chat.talk({ model, messages, more, signal: ends(r) }, { ...key, few: true })) {
+      if (stream && !r.headersSent && !p.done) { r.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); tell({ role: 'assistant', content: '' }) }
+      if (p.text) { text += p.text; if (stream) tell({ content: p.text }) }
+      if (p.think && stream) tell({ reasoning_content: p.think })
+      if (p.calls) { calls = p.calls; if (stream) tell({ tool_calls: calls.map((c, index) => ({ index, ...c })) }) }
+      if (p.done) used = p.done
+    }
+    costs.count({ tool: 'chat', session: hashOf(key.id), model, project: '', n: [used.sent, 0, 0, 0, used.got] })
+    const end = calls ? 'tool_calls' : 'stop', usage = { prompt_tokens: used.sent, completion_tokens: used.got, total_tokens: used.sent + used.got }
+    if (!stream) { const body = { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: text, ...(calls && { tool_calls: calls }) }, finish_reason: end }], usage }; traffic.add(from, 'down', Buffer.byteLength(JSON.stringify(body)), 'chat with your own model'); return send(r, 200, body) }
+    if (!r.headersSent) r.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    tell({}, end)
+    if (wants?.include_usage) r.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [], usage })}\n\n`)
+    r.end('data: [DONE]\n\n')
+  }
+
+  /** For the page Ask: a line of JSON for each piece. What was said is kept in the history. */
+  async function ask(q, r, admin, asked) {
+    const messages = messagesOf(asked).filter(m => ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(({ role, content }) => ({ role, content })), session = asked.session
+    if (messages.at(-1)?.role !== 'user' || typeof session !== 'string' || !/^[\w-]{8,60}$/.test(session)) throw new Refused(400, 'A chat ends with a question.')
+    let text = '', used = null
+    const tell = p => r.write(`${JSON.stringify(p)}\n`)
+    r.writeHead(200, { ...SAFE, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+    try {
+      for await (const p of chat.talk({ model: asked.model, messages, signal: ends(r) }, { ...admin, name: 'You, on the page Ask', few: true, session })) { if (p.text) text += p.text; if (p.done) used = p.done; tell(p) }
+    } catch (e) { if (r.destroyed) return; log(`Ask: ${e.message}`); tell({ error: e.message }) }
+    if (used) costs.count({ tool: 'ask', session: hashOf(session), model: asked.model, project: '', n: [used.sent, 0, 0, 0, used.got] })
+    if (text.trim()) {
+      const at = Date.now(), all = [...messages, { role: 'assistant', content: text }]
+      history.put('Emberjar', { v: 1, talks: [{ tool: 'ask', name: 'Ask', session, title: messages[0].content, project: '', messages: all.map((m, n) => ({ n, role: m.role, at: at - (all.length - n), text: m.content })) }] })
+    }
+    r.end()
   }
 
   /** The state, whenever it has changed, and looked at every other second for what does not tell by itself. */
@@ -296,7 +395,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }
-    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell), vault.listen(tell)], clock = setInterval(tell, 2000)
+    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell), vault.listen(tell), costs.listen(tell)], clock = setInterval(tell, 2000)
     r.on('close', () => { for (const d of deaf) d(); clearInterval(clock) })
     tell()
   }

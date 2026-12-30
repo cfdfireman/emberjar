@@ -10,6 +10,9 @@ export const ROLES = ['admin', 'tools', 'computer']
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const CODE_LIVES = 15 * 60_000
 const hash = s => createHash('sha256').update(s).digest('hex')
+/** AI tools on the person's own computer. A model there has little room, which the descriptions of all tools would fill. */
+export const LOCAL = ['lmstudio', 'jan', 'anythingllm', 'openwebui', 'ollama']
+export const hasFew = key => key.few ?? LOCAL.includes(key.tool)
 export const cleanName = s => String(s ?? '').replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 60)
 
 export class Keys {
@@ -41,6 +44,12 @@ export class Keys {
   }
 
   list() { return listJson(this.keys).map(({ hash: _, ...k }) => ({ ...k, seen: this.seen.get(k.id) ?? null })).sort((a, b) => a.made - b.made) }
+  /** Whether an AI tool is offered all that the hub can do, or only what is used most. */
+  setFew(id, few) {
+    if (!this.has(id) || typeof few !== 'boolean') return false
+    const at = join(this.keys, id + '.json'); writeJson(at, { ...readJson(at), few })
+    return true
+  }
   has(id) { return /^[0-9a-f]{12}$/.test(id) && readJson(join(this.keys, id + '.json')) !== null }
   revoke(id) {
     if (!this.has(id)) return false

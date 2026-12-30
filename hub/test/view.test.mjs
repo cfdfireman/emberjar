@@ -4,7 +4,7 @@ import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
-import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, readingOf, shelfOf, short, WEB, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, smallLoads, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { ago, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayWords, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -43,7 +43,7 @@ test('ready-made docs: each name once, or all versions of what is looked for', (
   assert.deepEqual(presetsBy(all, ' ').map(p => p.name + p.version), ['Angular', 'CSS']); assert.equal(presetsBy(all, 'angular').length, 2); assert.equal(presetsBy(all, 'ANGULAR 20')[0].version, '20')
 })
 test('each tool gets the address and the key in its own form', () => {
-  for (const k of Object.keys(TOOLS)) { const s = snippet(k, 'http://jar/mcp', 'KEY'); assert.ok(s.includes('http://jar/mcp') && s.includes(k === 'desktop' ? '"KEY"' : 'Bearer KEY'), k); assert.ok(!s.includes('undefined') && TOOLS[k].about.length > 20, k); if (s.startsWith('{')) JSON.parse(s) }
+  for (const k of Object.keys(TOOLS)) { const s = snippet(k, 'http://jar/mcp', 'KEY'); assert.ok(s.includes(k === 'openai' ? 'http://jar/v1' : 'http://jar/mcp') && s.includes({ desktop: '"KEY"', openai: 'Key:     KEY', openwebui: 'Bearer:  KEY' }[k] ?? 'Bearer KEY'), k); assert.ok(!s.includes('undefined') && TOOLS[k].about.length > 20, k); if (s.startsWith('{')) JSON.parse(s) }
   assert.equal(JSON.parse(snippet('cursor', 'u', 'k')).mcpServers.emberjar.url, 'u')
   // VS Code reads its own mcp.json only until February 2027: this is the file of its Copilot, and of the Copilot CLI.
   assert.deepEqual(JSON.parse(snippet('copilot', 'u', 'k')).mcpServers.emberjar, { type: 'http', url: 'u', headers: { Authorization: 'Bearer k' }, tools: ['*'] }); assert.match(TOOLS.copilot.about, /\.copilot\/mcp-config\.json/)
@@ -123,12 +123,12 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
 test('widgets: the usual layout, and each new one in its usual place', () => {
   const usual = arrange(undefined, pcs)
-  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes'], off: ['waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes', 'waiting', 'handoffs', 'costs'], off: ['left', 'limits', 'docs', 'history'] })
   assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact'])
   // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
   const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
-  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes']], 'kept with two columns: the computers go to the middle, all else stays');
-  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact'], right: ['server', 'flow'], off: ['lanes', 'waiting', 'left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes', 'waiting', 'handoffs', 'costs']], 'kept with two columns: the computers go to the middle, all else stays');
+  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact'], right: ['server', 'flow', 'waiting', 'handoffs', 'costs'], off: ['lanes', 'left', 'limits', 'docs', 'history'] })
   const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
   const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
 })
@@ -206,4 +206,39 @@ test('the library: a language with its sources is one entry, and what is still t
   assert.equal(readingOf([d('a', 'reading'), d('b', 'waiting'), d('c', 'waiting'), d('d', 'failed'), d('e')]), '1 being read, 2 waiting for their turn, 1 failed'); assert.equal(readingOf([d('b', 'waiting')]), '1 waiting for its turn'); assert.equal(readingOf([d('a')]), '')
   assert.deepEqual(languagesBy(LANGUAGES, ' c# ').map(l => l.library), ['csharp']); assert.deepEqual(languagesBy(LANGUAGES, 'golang').map(l => l.name), ['Go']); assert.equal(languagesBy(LANGUAGES, '').length, LANGUAGES.length)
   assert.deepEqual([7, 1000, 97_654, 999_949, 1_250_000].map(short), ['7', '1k', '97.7k', '999.9k', '1.3M'])
+})
+
+test('warnings of all computers that are on, with what they are about', () => {
+  const t = (id, lines) => ({ id, name: id, there: true, state: 'working', lines }), all = [
+    { name: 'Desk', online: true, tools: [t('Claude', [{ mark: 'head', text: 'shop' }, { mark: 'warn', text: 'The same command 6 times' }]), t('Codex')] }, { name: 'Off', online: false, tools: [t('Claude', [{ mark: 'warn', text: 'x' }])] }]
+  const found = warningsOf(all); assert.equal(found.length, 1); assert.equal(found[0].text, 'The same command 6 times'); assert.equal(found[0].computer, 'Desk'); assert.equal(found[0].name, 'Claude')
+  assert.match(headline(all), /1 warning/); assert.doesNotMatch(headline(all), /1 warnings/)
+})
+test('money and tokens in words', () => {
+  assert.deepEqual([0, 0.004, 1.5, 99.999, 1234.5].map(money), ['$0.00', 'under $0.01', '$1.50', '$100.00', '$1,235'])
+  assert.equal(costOf({ cost: 0, tokens: 5, local: 5, isKnown: true }), 'free'); assert.equal(costOf({ cost: 0, tokens: 5, local: 0, isKnown: false }), 'price not known'); assert.equal(costOf({ cost: 2, tokens: 5, local: 0, isKnown: false }), '$2.00 or more'); assert.equal(costOf({ cost: 2, tokens: 5, local: 1, isKnown: true }), '$2.00')
+  assert.deepEqual([toolName('claude'), toolName('new-one')], ['Claude Code', 'new-one'])
+})
+test('a bar for each day, the highest below a round number', () => {
+  const day = (day, cost, by = {}) => ({ day, cost, by }), b = barsOf([day('2026-12-28', 0), day('2026-12-29', 3.4, { claude: 3, codex: 0.4, qwen: 0 }), day('2026-12-30', 0.001)], 300, 100)
+  assert.equal(b.top, 5); assert.equal(b.bars[0].path, ''); assert.match(b.bars[1].path, /^M138 100V36Q138 32 142 32H158Q162 32 162 36V100Z$/); assert.match(b.bars[2].path, /V100Q/)
+  assert.equal(dayWords(b.bars[1]), 'Claude Code $3.00, Codex $0.40'); assert.match(dayName('2026-12-30'), /30/)
+  assert.equal(barsOf([day('2026-12-30', 0)]).top, 1); assert.equal(barsOf(Array.from({ length: 90 }, () => day('2026-12-30', 20))).top, 20)
+})
+test('skills by group, one\'s own first', () => {
+  const s = (name, group, more = {}) => ({ name, group, isOn: false, isRead: false, isOwn: false, ...more }), all = [s('b', 'Testing', { isOn: true, isRead: true }), s('a', 'Languages'), s('c', 'Testing'), s('d', 'Your own', { isOwn: true, isRead: true, isOn: true })], of = show => skillGroups(all, show).map(g => `${g.name} ${g.on}/${g.all.length}`)
+  assert.deepEqual(of(), ['Your own 1/1', 'Languages 0/1', 'Testing 1/2']); assert.deepEqual(of('on'), ['Your own 1/1', 'Testing 1/1']); assert.deepEqual(of('read'), ['Testing 1/1']); assert.deepEqual(of('own'), ['Your own 1/1'])
+})
+test('code stands apart in an answer, also while it is being written', () => {
+  assert.deepEqual(blocks('Do this:\n```js\nlet a = 1\n```\nDone.'), [{ text: 'Do this:' }, { code: 'let a = 1' }, { text: 'Done.' }]); assert.deepEqual(blocks('```\nx'), [{ code: 'x' }]); assert.deepEqual(blocks(''), [])
+})
+test('what the new abilities did stands in words, and each has its reason', () => {
+  for (const tool of ['leave_handoff', 'list_handoffs', 'take_handoff', 'find_skill', 'read_skill']) { const l = lookupOf({ tool, ok: true, about: 'x' }); assert.ok(l.deed !== tool && l.isTold && /nothing went to the internet/.test(l.where), tool) }
+  assert.match(lookupOf({ tool: 'find_skill', ok: true }).where, /skills/); assert.match(lookupOf({ tool: 'take_handoff', ok: true }).where, /history/)
+  for (const k of ['lmstudio', 'jan', 'anythingllm', 'openwebui', 'openai']) assert.match(reach(k), /good with tools/)
+  assert.ok(contactOf({ kinds: [{ kind: 'usage', minute: 1, bytes: 5, all: 1, sent: 5 }] }))
+})
+
+test('looking up beforehand is promised only where the question passes through the hub', () => {
+  assert.match(reach('openai'), /looks up what fits/); assert.doesNotMatch(reach('openwebui'), /looks up what fits/); assert.match(reach('openwebui'), /good with tools/)
 })

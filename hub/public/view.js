@@ -40,7 +40,8 @@ export function coals(bed, left = 32, right = 368, floor = 432) {
 export function headline(computers) {
   const all = computers.filter(c => c.online).flatMap(c => c.tools), n = (...s) => all.filter(t => s.includes(t.state)).length
   const [need, may, error, work] = [n('waiting'), n('maybe'), n('error'), n('working')]
-  const parts = [need && `${need} need${need === 1 ? 's' : ''} you`, may && `${may} may need you`, error && `${error} stopped with an error`, work && `${work} at work`].filter(Boolean)
+  const warns = warningsOf(computers).length
+  const parts = [need && `${need} need${need === 1 ? 's' : ''} you`, may && `${may} may need you`, error && `${error} stopped with an error`, work && `${work} at work`, warns && `${warns} warning${warns === 1 ? '' : 's'}`].filter(Boolean)
   return parts.length ? parts.join(', ') : computers.length === 0 ? 'The jar is still empty' : computers.some(c => c.online) ? 'All is calm' : 'No computer is online'
 }
 /** The library as the page lists it: a language with all its sources is one entry, each other library its own. */
@@ -90,10 +91,15 @@ export const TOOLS = {
   devin: { name: 'Devin Desktop (Windsurf)', about: 'Put this into mcp_config.json. The file is in %APPDATA%\\devin on Windows and in ~/.config/devin on Linux.' },
   amp: { name: 'Amp', about: 'Add this to .config/amp/settings.json in your user folder.' }, warp: { name: 'Warp', about: 'Put this into .warp/.mcp.json in your user folder.' },
   desktop: { name: 'Claude Desktop, Kiro', about: 'These can only start a program on their own computer, so the tray app or the background program has to be there and carries their questions here. Put this into claude_desktop_config.json (in Claude Desktop: Settings, Developer, Edit Config) or into .kiro/settings/mcp.json. Write the path of the program as it is on that computer.' },
+  jan: { name: 'Jan', about: 'Open Settings, MCP Servers, press the plus sign, and enter the address and the header by hand, or put this into mcp_config.json in the data folder that Jan’s settings show. Allow the tools in a chat.' },
+  anythingllm: { name: 'AnythingLLM', about: 'Put this into plugins/anythingllm_mcp_servers.json in its storage folder, then open Agent Skills and press Refresh. In a chat, begin with @agent to have it use tools.' },
+  openwebui: { name: 'Open WebUI', about: 'As its administrator, open Admin Panel, Settings, External Tools, press the plus sign and choose the type “MCP (Streamable HTTP)”. Enter the address, choose Bearer and paste the key. Then switch the tool on in a chat.' },
+  openai: { name: 'Programs for an OpenAI address', about: 'For a program that can’t use MCP but lets you set an address for OpenAI or a compatible server. Enter this address and key there, then choose one of your own models. Emberjar passes the chat on to it and lets it look things up. The models’ address has to be under Settings first.' },
   other: { name: 'Any other tool', about: 'Look in its settings for “MCP”. Choose a remote server, also called HTTP or Streamable HTTP, and give it this address and this header. If it takes JSON, this form suits most tools. The tool has to run on a computer in your own network: web sites and phone apps can’t reach this server.' },
 }
 /** Found on a computer, but not to be set up from here: which steps fit, or why there are none. */
 export const OTHERS = {
+  ollama: { name: 'Ollama’s own app', why: 'It can’t use other servers by itself. Ask its models on the page Ask instead, or start an AI tool with a model of Ollama, such as with “ollama launch”: that tool then has Emberjar by its own settings.' },
   'android-studio': { name: 'Android Studio', tool: 'studio' }, jetbrains: { name: 'JetBrains AI Assistant', tool: 'jetbrains' }, lmstudio: { name: 'LM Studio', tool: 'lmstudio' }, continue: { name: 'Continue', tool: 'continue' },
   chatgpt: { name: 'ChatGPT desktop app', why: 'It uses the settings of Codex. Where Codex is connected, it is connected too. Its ordinary chats run on OpenAI’s servers, which can’t reach this one.' },
 }
@@ -108,6 +114,10 @@ export function snippet(tool, url, key) {
     case 'cline': return json({ mcpServers: { emberjar: { type: 'streamableHttp', url, headers } } })
     case 'roo': return json({ mcpServers: { emberjar: { type: 'streamable-http', url, headers } } })
     case 'antigravity': return json({ mcpServers: { emberjar: { serverUrl: url, headers } } })
+    case 'jan': return json({ mcpServers: { emberjar: { type: 'http', url, headers, command: '', args: [], env: {}, active: true } } })
+    case 'anythingllm': return json({ mcpServers: { emberjar: { type: 'streamable', url, headers } } })
+    case 'openwebui': return `Address: ${url}\nType:    MCP (Streamable HTTP)\nBearer:  ${key}`
+    case 'openai': return `Address: ${url.replace(/\/mcp$/, '/v1')}\nKey:     ${key}`
     case 'droid': return json({ mcpServers: { emberjar: { type: 'http', url, headers } } })
     case 'devin': return json({ mcpServers: { emberjar: { url, transport: 'http', headers } } })
     case 'zed': return json({ context_servers: { emberjar: { url, headers } } })
@@ -129,7 +139,7 @@ export const PARTS = {
     ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs and earlier conversations, whichever tool they were held with, add missing docs and ask what your other tools are doing', 'Sends docs and earlier conversations that fit along with your prompt, before the AI tool starts'],
     ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
     ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to. Look in Emberjar first makes that likely', 'When your prompt names a library that your project uses or that is on this hub, or shares telling words with an earlier conversation'],
-    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code and Hermes', 'All of those, and most others that know MCP: Antigravity, Claude Desktop, Android Studio, JetBrains, Zed, Goose, LM Studio and more', 'Claude Code, Codex and Gemini CLI'],
+    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Hermes, Ollama, LM Studio and Jan', 'All of those but Ollama’s own app, and most others that know MCP: Antigravity, Claude Desktop, Android Studio, JetBrains, Zed, Goose, LM Studio and more', 'Claude Code, Codex and Gemini CLI'],
     ['Set it up', 'Once on each computer, with one line', 'With the button above, or by hand for each AI tool', 'With the button above. With the tray app it is on by itself'],
     ['Needs', 'Nothing else', 'Nothing else', 'The computer added first'],
   ],
@@ -166,9 +176,14 @@ export function keepOf(c) {
 export const DAYS = [[0, 'For ever'], [365, 'For a year'], [90, 'For 90 days'], [30, 'For 30 days'], [7, 'For 7 days']]
 export const daysOf = now => DAYS.some(d => d[0] === now) ? DAYS : [[now, `For ${now} days`], ...DAYS]
 
-const LATER = ['jetbrains', 'junie', 'zed', 'goose', 'lmstudio', 'continue', 'qwen', 'droid', 'devin', 'amp', 'warp', 'desktop']
+const LATER = ['jetbrains', 'junie', 'zed', 'goose', 'continue', 'qwen', 'droid', 'devin', 'amp', 'warp', 'desktop']
 /** What else this hub can do for an AI tool, besides letting it search. */
 export function reach(tool) {
+  if (tool === 'lmstudio') return 'It is shown on the Live page, and its chats and tokens count too. Load a model that is good with tools, with room for 8,000 tokens or more.'
+  if (tool === 'jan') return 'It is shown on the Live page, and its chats can go to the history. Choose a model that is good with tools.'
+  if (tool === 'anythingllm') return 'Its chats and tokens count too, but it is not on the Live page. Choose a model that is good with tools.'
+  if (tool === 'openwebui') return 'It can’t be shown on the Live page. Choose a model that is good with tools, or it won’t look anything up.'
+  if (tool === 'openai') return 'It can’t be shown on the Live page. Emberjar looks up what fits each question and adds it, and a model that is good with tools can look further.'
   if (tool === 'studio') return 'Its built-in Gemini can’t be shown on the Live page. Claude Code and Codex in its terminal can.'
   if (tool === 'other' || LATER.includes(tool)) return 'It can’t be shown on the Live page yet, and docs can’t go along with its prompts. Searching works all the same.'
   if (tool === 'antigravity') return 'It can’t be shown on the Live page yet, and docs can’t go along with its prompts.'
@@ -243,8 +258,10 @@ export const WIDGETS = {
   flow: { name: 'Data on its way', about: 'The picture of what flows where', at: 'right' },
   lanes: { name: 'Traffic list', about: 'The same in words, with amounts', at: 'right' },
   contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'middle' },
-  waiting: { name: 'Waiting for you', about: 'Only the tools that need an answer', at: 'off' },
+  waiting: { name: 'Needs a look', about: 'Tools that wait for you, go around in circles, hang or have a full memory', at: 'right' },
   left: { name: 'Time left', about: 'What is at work and when it may be done', at: 'off' },
+  handoffs: { name: 'Handoffs', about: 'Work one AI tool left for another', at: 'right' },
+  costs: { name: 'Costs', about: 'What today’s tokens cost at the makers’ API prices', at: 'right' },
   limits: { name: 'Usage limits', about: 'How much of your plans is used, on all computers', at: 'off' },
   docs: { name: 'Docs library', about: 'What is here, being read or failed', at: 'off' },
   history: { name: 'Conversation history', about: 'The newest conversations', at: 'off' },
@@ -287,6 +304,8 @@ export const span = s => s < 60 ? `${Math.max(0, Math.floor(s))}s` : s < 3600 ? 
 /** The time beside a line. Where it runs, it goes on here between two reports. */
 export const timeOf = (l, seen, now = Date.now()) => l.runs > 0 ? [span(l.runs + Math.max(0, now - seen) / 1000), ...l.time.split(' · ').slice(1)].join(' · ') : l.time
 
+/** Which tools go around in circles, hang, or have nearly filled their memory, and in which session. */
+export const warningsOf = computers => computers.filter(c => c.online).flatMap(c => shown(c).flatMap(t => { let task = ''; return (t.lines ?? []).flatMap(l => { if (l.mark === 'head') task = l.text; return l.mark === 'warn' ? [{ computer: c.name, name: t.name, task, text: l.text }] : [] }) }))
 const atWork = (computers, is) => computers.filter(c => c.online).flatMap(c => shown(c).filter(is).map(t => ({ computer: c.name, tool: t })))
 export const waitingOf = computers => atWork(computers, t => ['waiting', 'maybe', 'error'].includes(t.state)).map(({ computer, tool: t }) => ({ computer, name: t.name, state: t.state, word: t.word, at: t.at }))
 /** What is at work, each session with what is known of its end. */
@@ -306,6 +325,7 @@ const WHY = {
   docs: ['Lookup for a prompt', 'You sent a prompt, and what fits it was looked up.'],
   history: ['Conversation history', 'New messages, where you switched that on.'],
   setup: ['Setting up AI tools', 'It fetched a key for one of its tools.'],
+  usage: ['Token counts', 'How many tokens the AI tools used, for the costs, and the answer with today’s sum. Asked every 45 seconds.'],
   vault: ['Credentials', 'Someone looked at them there or used one. They come and go locked.'],
 }
 export function contactOf(contact) {
@@ -348,16 +368,17 @@ export const lasted = (from, now = Date.now()) => { const min = Math.floor((now 
 export const WEB = 'straight to the internet'
 export const KINDS = { all: 'All', tools: 'By an AI tool', prompts: 'For a prompt', vault: 'Credentials', web: 'Straight to the internet' }
 const GIVEN = { once: 'Used a credential: you allowed it once', hour: 'Used a credential: you allowed it for an hour', again: 'Used a credential again within the hour you allowed', no: 'Asked for a credential: you said no', late: 'Asked for a credential: nobody answered', refused: 'Asked for a credential: refused by its rules' }
-const DEEDS = { list_credentials: 'Asked which credentials there are', search_docs: 'Searched the docs', read_page: 'Read a docs page', add_docs: 'Added docs', fetch_page: 'Fetched a web page', search_history: 'Searched earlier conversations', read_conversation: 'Read an earlier conversation', save_note: 'Left a note', list_docs: 'Asked which docs are here', agent_status: 'Asked what the AI tools are doing', 'automatic lookup': 'Looked up a prompt by itself', [WEB]: 'Looked up on the internet' }
-const REASONS = { list_credentials: 'To see what it may use, by name', read_page: 'To read a page it had found in full', add_docs: 'So that the docs are here from now on', list_docs: 'To see what can be searched', agent_status: 'To see what goes on elsewhere', read_conversation: 'To read more of a conversation it had found', save_note: 'So that your other AI tools find it', 'automatic lookup': 'So that fitting docs and conversations go along with the prompt' }
+const DEEDS = { leave_handoff: 'Left work for another AI tool', list_handoffs: 'Asked which work waits', take_handoff: 'Took over work', find_skill: 'Looked for a skill', read_skill: 'Read a skill', list_credentials: 'Asked which credentials there are', search_docs: 'Searched the docs', read_page: 'Read a docs page', add_docs: 'Added docs', fetch_page: 'Fetched a web page', search_history: 'Searched earlier conversations', read_conversation: 'Read an earlier conversation', save_note: 'Left a note', list_docs: 'Asked which docs are here', agent_status: 'Asked what the AI tools are doing', 'automatic lookup': 'Looked up a prompt by itself', [WEB]: 'Looked up on the internet' }
+const REASONS = { leave_handoff: 'So that another tool can go on with it', list_handoffs: 'To see what there is to go on with', take_handoff: 'To go on with it, or because it is finished', find_skill: 'To find out how such work is done well', read_skill: 'To work by it', list_credentials: 'To see what it may use, by name', read_page: 'To read a page it had found in full', add_docs: 'So that the docs are here from now on', list_docs: 'To see what can be searched', agent_status: 'To see what goes on elsewhere', read_conversation: 'To read more of a conversation it had found', save_note: 'So that your other AI tools find it', 'automatic lookup': 'So that fitting docs and conversations go along with the prompt' }
 /** A lookup in words: what was done and for what, where it went, and why. */
 export function lookupOf(l) {
   if (l.tool === 'credential') return { deed: GIVEN[l.how] ?? 'Asked for a credential', what: l.about, where: `${l.to}, ${l.ok ? 'used on that computer. The AI tool did not get to see it' : 'not used'}`, why: l.why || 'The AI tool gave no reason', isTold: Boolean(l.why), found: '' }
-  const past = l.tool === 'search_history' || l.tool === 'read_conversation' || l.tool === 'save_note', library = l.library ? ` (${l.library})` : ''
+  const past = l.tool === 'search_history' || l.tool === 'read_conversation' || l.tool === 'save_note' || /_handoffs?$/.test(l.tool), library = l.library ? ` (${l.library})` : ''
   const where = l.tool === WEB ? `From the computer straight to ${l.to || 'the internet'}, past Emberjar`
     : l.tool === 'fetch_page' ? `Through Emberjar to ${l.to || 'the internet'}`
     : l.to ? `Emberjar did not have it and gets it from ${l.to}`
     : l.tool === 'list_credentials' ? 'Emberjar’s vault, names only'
+    : /_skill$/.test(l.tool) ? `Emberjar’s skills${library}, nothing went to the internet`
     : l.tool === 'agent_status' ? 'Emberjar’s live status, nothing went to the internet'
     : past ? 'Emberjar’s conversation history, nothing went to the internet' : `Emberjar’s own library${library}, nothing went to the internet`
   return { deed: DEEDS[l.tool] ?? l.tool, what: l.about, where: l.ok ? where : `${where}. It failed`, why: l.why || REASONS[l.tool] || 'The AI tool gave no reason', isTold: Boolean(l.why || REASONS[l.tool]),
@@ -374,3 +395,32 @@ export function loadOf(pc) {
 export const smallLoads = pc => loadOf(pc).map(l => ({ name: l.name === 'Processor' ? 'CPU' : l.name, used: l.used, tip: `${l.name} of the server: ${l.used} % in use${l.words && `, ${l.words}`}` }))
 const kindOf = l => l.tool === 'automatic lookup' ? 'prompts' : l.tool === 'credential' ? 'vault' : l.tool === WEB ? 'web' : 'tools'
 export const logOf = (log, kind) => log.filter(l => kind === 'all' || kindOf(l) === kind)
+
+// --- costs, skills, chats ---
+const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', opencode: 'OpenCode', kilo: 'Kilo Code', hermes: 'Hermes', lmstudio: 'LM Studio', anythingllm: 'AnythingLLM', ask: 'The page Ask', chat: 'Programs by way of Emberjar' }
+export const toolName = id => NAMES[id] ?? id
+/** Dollars, exact enough to compare and short enough to read. */
+export const money = n => n > 0 && n < 0.01 ? 'under $0.01' : `$${n.toLocaleString('en-US', n < 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`
+/** What to say of a sum: money, free, or that nobody knows. */
+export const costOf = x => !x.isKnown && x.cost === 0 ? 'price not known' : x.local === x.tokens && x.tokens > 0 ? 'free' : `${money(x.cost)}${x.isKnown === false ? ' or more' : ''}`
+/** A bar for each day. The top is a round number above the highest. */
+export function barsOf(days, wide = 720, high = 160) {
+  const most = Math.max(...days.map(d => d.cost), 0), step = most > 0 ? 10 ** Math.floor(Math.log10(most)) : 1, top = [1, 2, 5, 10].map(n => n * step).find(n => n >= most)
+  const slot = wide / days.length, w = Math.min(24, Math.max(2, slot - 2))
+  return { wide, high, top, bars: days.map((d, i) => { const tall = d.cost > 0 ? Math.max(2, high * d.cost / top) : 0, r = Math.min(4, w / 2, tall), x = i * slot + (slot - w) / 2, y = high - tall
+    return { ...d, x: i * slot, slot, path: tall ? `M${x} ${high}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${high}Z` : '' } }) }
+}
+/** The days a tool cost something, the dearest tool first. */
+export const dayWords = d => Object.entries(d.by).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, c]) => `${toolName(t)} ${money(c)}`).join(', ')
+export const dayName = day => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+
+export const SHOWS = { all: 'All', on: 'Switched on', read: 'Reviewed', own: 'Your own' }
+/** The skills by what they are for. Without a search only the groups that are open have their skills with them. */
+export function skillGroups(all, show = 'all') {
+  const some = all.filter(s => show === 'on' ? s.isOn : show === 'read' ? s.isRead && !s.isOwn : show === 'own' ? s.isOwn : true), groups = new Map()
+  for (const s of some) groups.set(s.group, [...groups.get(s.group) ?? [], s])
+  return [...groups].map(([name, all]) => ({ name, all, on: all.filter(s => s.isOn).length })).sort((a, b) => (b.name === 'Your own') - (a.name === 'Your own') || a.name.localeCompare(b.name))
+}
+/** Text with its blocks of code apart, also while the last one is still being written. */
+export const blocks = text => text.split(/^```/m).map((part, i) => i % 2 ? { code: part.replace(/^[^\n]*\n?/, '').replace(/\n$/, '') } : { text: part.trim() }).filter(b => b.code !== undefined || b.text)
+export const STATES = { open: 'waits', taken: 'taken', done: 'finished', replaced: 'replaced' }

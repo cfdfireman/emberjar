@@ -49,6 +49,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
 
     /// <summary>Sends what is said with the AI tools here, where the person switched that on.</summary>
     public History? History { get; init; }
+    public UsageSender? Costs { get; init; }
 
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
@@ -66,7 +67,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>The hubs on this computer's own network.</summary>
     public Task<string[]> Find(CancellationToken stop) => _finder.All(stop);
 
-    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask);
+    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask, Costs?.Run(stop) ?? Task.CompletedTask);
 
     async Task Beats(CancellationToken stop)
     {

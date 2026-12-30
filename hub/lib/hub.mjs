@@ -5,14 +5,19 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Activity } from './activity.mjs'
 import { createApp, DEFAULTS } from './app.mjs'
+import { Chat } from './chat.mjs'
 import { Contacts } from './contacts.mjs'
+import { Costs } from './costs.mjs'
 import { Docs } from './docs.mjs'
 import { Engine } from './engine.mjs'
 import { readJson, writeJson } from './files.mjs'
 import { History } from './history.mjs'
 import { Keys } from './keys.mjs'
+import { lookUp } from './lookup.mjs'
 import { Mcp } from './mcp.mjs'
 import { EVERY, Memory } from './memory.mjs'
+import { Prices } from './prices.mjs'
+import { Skills } from './skills.mjs'
 import { System } from './system.mjs'
 import { meter } from './meter.mjs'
 import { Status } from './status.mjs'
@@ -20,14 +25,14 @@ import { Traffic } from './traffic.mjs'
 import { Vault } from './vault.mjs'
 import { Programs, Releases, Update } from './update.mjs'
 
-export function createHub({ folder, data, home = '', cert = '', key = '', enginePort = 6280, engineCommand, enginePause, fetch: f = fetch, leave = () => {}, log = () => {}, run, patience }) {
+export function createHub({ folder, data, home = '', cert = '', key = '', enginePort = 6280, engineCommand, enginePause, fetch: f = fetch, leave = () => {}, log = () => {}, run, patience, skillsFolder = join(folder, 'skills') }) {
   mkdirSync(data, { recursive: true, mode: 0o700 })
   const { version } = readJson(join(folder, 'package.json'))
   const kept = join(data, 'settings.json')
   const settings = { value: { ...DEFAULTS, ...readJson(kept, {}) }, set(v) { this.value = v; writeJson(kept, v) } }
   const keys = new Keys(data), status = new Status()
   const hostOf = url => { try { return new URL(url).hostname } catch { return '' } }
-  const traffic = new Traffic(Date.now, { reading: () => docs.reading(), model: () => hostOf(settings.value.embedUrl), isProxied: Boolean(process.env.HTTPS_PROXY) })
+  const traffic = new Traffic(Date.now, { reading: () => docs.reading(), model: () => hostOf(settings.value.embedUrl), models: () => settings.value.modelUrls.map(hostOf), isProxied: Boolean(process.env.HTTPS_PROXY) })
   const engine = new Engine({ folder: data, settings: () => settings.value, port: enginePort, command: engineCommand, log, wire: m => traffic.wire('engine', m), ...(enginePause && { pause: enginePause }) })
   const docs = new Docs({ folder: data, engine, fetch: f, log, model: () => settings.value.embedModel, token: () => settings.value.githubToken })
   const history = new History({ path: join(data, 'history.db'), days: () => settings.value.historyDays })
@@ -37,21 +42,35 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const update = new Update({ home, version, releases, leave, log, ...(run && { run }) })
   const activity = new Activity({ path: join(data, 'activity.json'), log }), contacts = new Contacts(), memory = new Memory({ engine: () => engine.pid })
   const vault = new Vault({ path: join(data, 'vault.json') })
-  const mcp = new Mcp({ vault, note: e => activity.add(e), docs, engine, status, history, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
+  const skills = new Skills({ folder: skillsFolder, data, fetch: f })
+  const prices = new Prices({ path: join(data, 'prices.json'), fetch: f, log, isOn: () => settings.value.freshPrices }), costs = new Costs({ path: join(data, 'usage.db'), prices })
+  const mcp = new Mcp({ skills, vault, note: e => activity.add(e), docs, engine, status, history, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
+  const chat = new Chat({
+    urls: () => settings.value.modelUrls, key: () => settings.value.modelKey, fetch: f, tools: () => mcp.forModels(), use: async (name, args, who) => (await mcp.call(name, args, who)).said,
+    ahead: async (prompt, who) => {
+      const at = Date.now(), { text, libraries, talks } = await lookUp(docs, { prompt, session: who.session }, { mayAdd: settings.value.autoAdd, log, past: history })
+      const past = talks > 0 ? `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}` : ''
+      activity.add({ at, who: who.name, tool: 'automatic lookup', about: past || (text ? '' : 'nothing fits this prompt'), library: libraries.join(', '), ms: Date.now() - at, ok: true })
+      return { text, what: [libraries.length > 0 && `docs of ${libraries.join(' and ')}`, past].filter(Boolean).join(', ') || 'missing docs, which are being read' }
+    },
+  })
   const secure = Boolean(cert && key)
-  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, vault, system: new System({ folder: data }), patience })
+  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system: new System({ folder: data }), patience })
   const server = secure ? createSecureServer({ cert: readFileSync(cert), key: readFileSync(key) }, app) : createServer(app)
   const clocks = []
   let deaf = () => {}
   return {
-    vault, keys, status, history, traffic, activity, contacts, memory, engine, docs, update, settings, version, secure, server,
+    skills, costs, prices, chat, vault, keys, status, history, traffic, activity, contacts, memory, engine, docs, update, settings, version, secure, server,
     async start(port, host, { tick = 3000 } = {}) {
       deaf = meter(m => traffic.wire('hub', m))
       engine.start()
       clocks.push(setInterval(() => docs.tick().catch(e => log(e.message)), tick))
       memory.look(); clocks.push(setInterval(() => memory.look(), EVERY))
       const look = () => { if (settings.value.autoUpdate) update.check().catch(e => log(e.message)) }
-      history.trim(); clocks.push(setInterval(() => history.trim(), 3_600_000))
+      const trim = () => { history.trim(); costs.trim() }
+      trim(); clocks.push(setInterval(trim, 3_600_000))
+      const fresh = () => prices.refresh()
+      clocks.push(setTimeout(fresh, 30_000), setInterval(fresh, 24 * 3_600_000))
       clocks.push(setTimeout(look, 60_000), setInterval(look, 6 * 3_600_000))
       await new Promise((yes, no) => server.once('error', no).listen(port, host, yes))
       return server.address().port
@@ -63,7 +82,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
       await new Promise(r => server.close(r))
       await engine.stop()
       await Promise.all(docs.busy)
-      history.close()
+      history.close(); costs.close()
       activity.save()
     },
   }

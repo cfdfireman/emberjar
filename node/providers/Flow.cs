@@ -46,7 +46,7 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
             .Select(l => new Lane(l.Text("link"), l.Text("way") == "down", StepList.Line(l.Text("what")), now - TimeSpan.FromMilliseconds(Math.Clamp(l.Get("ago")!.Value.GetDouble(), 0, 1e11))))];
 
     /// <summary>The row over the tools, or none: without a hub it shows only while a tool uses the internet.</summary>
-    public static Card? Row(bool hasHub, IReadOnlyList<Lane> hub, IReadOnlyList<Card> cards, DateTimeOffset now)
+    public static Card? Row(bool hasHub, IReadOnlyList<Lane> hub, IReadOnlyList<Card> cards, DateTimeOffset now, Spent? spent = null)
     {
         List<Lane> all = hasHub ? [.. hub] : [];
         foreach (var c in cards)
@@ -60,6 +60,6 @@ public sealed record Flow(IReadOnlyList<Lane> Lanes, bool HasHub)
         if (!hasHub && !all.Any(l => now - l.At < Kept)) return null;
         var flow = new Flow(all, hasHub);
         var (text, when) = flow.Words(now);
-        return new("Data", State.None, when == "" ? text : $"{text}, {when}", "", "", null) { Flow = flow };
+        return new("Data", State.None, when == "" ? text : $"{text}, {when}", "", "", null) { Flow = flow, Spent = spent?.Words ?? "" };
     }
 }

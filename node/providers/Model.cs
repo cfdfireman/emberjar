@@ -44,6 +44,8 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public IReadOnlyList<Sub> Way { get; init; } = [];
     /// <summary>The program it runs in, one of Apps, or empty where that is not known.</summary>
     public string App { get; init; } = "";
+    /// <summary>That it goes around in circles, hangs, or has nearly filled its memory.</summary>
+    public IReadOnlyList<Warn> Warns { get; init; } = [];
 }
 
 public sealed record Card(string Name, State State, string Word, string Main, string Source, DateTimeOffset? LastAt)
@@ -62,8 +64,12 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public WebUse? Ai { get; init; }
     /// <summary>What it looked up straight on the internet of late.</summary>
     public IReadOnlyList<Lookup> Lookups { get; init; } = [];
+    /// <summary>The warnings of its sessions at work, each with the session it is from.</summary>
+    public IReadOnlyList<(string Session, Warn Is)> Warns { get; init; } = [];
     /// <summary>Not a tool, but the row that shows which way data flows.</summary>
     public Flow? Flow { get; init; }
+    /// <summary>With it: what all the computers' AI tools cost, or empty.</summary>
+    public string Spent { get; init; } = "";
 }
 
 public static class Cards
@@ -119,7 +125,7 @@ public static class Cards
         var left = active.Count == 1 && state == State.Working ? shown.Left : "";
         if (left != "" && !subs.Any(s => s.Mark == Mark.Head)) word += $" · {left}";
         if (shown.Tokens is { } used && active.Count <= 1 && !subs.Any(s => s.Mark == Mark.Head)) source = source == "" ? used.Text : $"{source} · {used.Text}";
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, All = subs, Subs = Fold(subs, new HashSet<string>()) };
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, All = subs, Subs = Fold(subs, new HashSet<string>()), Warns = [.. active.SelectMany(x => x.told.Warns.Select(w => (x.told.Id != "" ? x.told.Id : x.told.Folder, w)))] };
     }
 
     static string WordOf(State state) => state switch
@@ -140,7 +146,8 @@ public static class Cards
         var bar = told.Bar != "" ? told.Bar : new string('d', told.Done) + new string('n', Math.Max(0, told.Total - told.Done - told.Pending)) + new string('o', told.Pending);
         if (state < State.Working) bar = bar.Replace('n', 'o');
         var inHand = state >= State.Working && told.Total > 0 ? told.Subs.FirstOrDefault(s => s is { Mark: Mark.Now, Depth: 0, Crew: null } && !s.Text.StartsWith('↳')) : null;
-        var subs = told.Subs.Select(s => ReferenceEquals(s, inHand) ? s with { Share = (double)told.Done / told.Total } : s).Concat(told.Way).Concat(TipsOf(told)).Concat(WebsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
+        var warns = state >= State.Working ? told.Warns.Select(w => new Sub(Mark.Warn, w.Text)) : [];
+        var subs = warns.Concat(told.Subs).Select(s => ReferenceEquals(s, inHand) ? s with { Share = (double)told.Done / told.Total } : s).Concat(told.Way).Concat(TipsOf(told)).Concat(WebsOf(told)).Select(s => s with { Key = s.Key == "" ? "" : whose + s.Key, In = s.In == "" ? "" : whose + s.In }).ToList();
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
         var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source, told.Tokens?.Text ?? "" }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")

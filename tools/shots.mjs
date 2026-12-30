@@ -3,6 +3,7 @@
 // SHOTS_DATA names a folder to keep: the docs in it are not read again the next time.
 // Needs Microsoft Edge or, named by SHOTS_BROWSER, another browser that Playwright knows. It fills a hub of its own in a temporary folder.
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,7 @@ const { chromium } = createRequire(join(hub, 'package.json'))('playwright')
 const pause = ms => new Promise(r => setTimeout(r, ms))
 mkdirSync(to, { recursive: true })
 const kept = process.env.SHOTS_DATA, data = kept || mkdtempSync(join(tmpdir(), 'emberjar-shots-'))
-if (kept) for (const old of ['keys', 'codes', 'history.db', 'activity.json']) rmSync(join(kept, old), { recursive: true, force: true })
+if (kept) for (const old of ['keys', 'codes', 'history.db', 'activity.json', 'usage.db', 'skills', 'skills.json']) rmSync(join(kept, old), { recursive: true, force: true })
 const admin = new Keys(data).make('admin', 'Sign-in').token
 // As the installer sets it up.
 mkdirSync(join(data, 'home/releases'), { recursive: true })
@@ -25,6 +26,16 @@ const ask = async (method, path, body, token = admin) => {
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 200)}`)
   return text ? JSON.parse(text) : null
 }
+// In place of Ollama: a model that looks something up and then answers.
+const model = createServer(async (q, r) => {
+  if (q.url === '/v1/models') return r.end(JSON.stringify({ data: ['qwen3:8b', 'gemma3:4b'].map(id => ({ id })) }))
+  let text = ''; for await (const c of q) text += c
+  const isBack = JSON.parse(text).messages.at(-1).role === 'tool', say = d => r.write(`data: ${JSON.stringify(d.usage ? d : { choices: [{ delta: d }] })}\n\n`)
+  if (isBack) say({ content: 'Round only once, after the sum. You settled this for the shop: lines are added in tenths of a cent, and the total is rounded half up.\n\n```js\nconst total = Math.round(lines.reduce((sum, l) => sum + l.tenths, 0) / 10)\n```\nThat way prices with three decimals no longer add up to a cent too much.' })
+  else say({ tool_calls: [{ index: 0, id: 'a', function: { name: 'search_history', arguments: JSON.stringify({ query: 'round cart total' }) } }] })
+  say({ usage: { prompt_tokens: 2100, completion_tokens: 120 } }); r.end('data: [DONE]\n\n')
+})
+await new Promise(r => model.listen(8432, '127.0.0.1', r))
 let browser, isOver = false
 try {
   for (let i = 0; ; i++) { try { if ((await ask('GET', '/healthz')).engine === 'ready') break } catch { /* not yet */ } if (i > 90) throw new Error('The hub did not start'); await pause(1000) }
@@ -65,6 +76,16 @@ try {
   for (const [n, name, about, env, only] of [[1, 'github-token', 'Releases and issues of the shop', 'GITHUB_TOKEN', ['gh release', 'gh issue']], [2, 'npm-publish', 'Publishes the website’s packages', 'NPM_TOKEN', ['npm publish']], [3, 'weather-api', 'Test key for the weather service', 'WEATHER_KEY', []]]) await safe('put', { item: { id: String(n).repeat(16), name, about, env, only, changed: Date.now() - n * 86_400_000, box } })
   await safe('ask', { device: 'c3'.repeat(8), pub: box, proof: box }, laptop)
   await safe('used', { names: ['npm-publish'], how: 'no', by: 'Copilot', what: 'npm publish --access public', why: 'To release version 2' }); await safe('used', { names: ['github-token'], how: 'once', by: 'Claude Code', what: 'gh release list --repo shop/web', why: 'To see which version is out' })
+  await ask('PUT', '/api/settings', { modelUrls: ['http://127.0.0.1:8432'] })
+  await call(claude, 'save_note', { kind: 'decision', title: 'Prices are kept in tenths of a cent', text: 'Rounded once, half up, after the sum.', project: 'shop' })
+  await call(codex, 'save_note', { kind: 'fact', title: 'The test server is rebuilt every night', text: 'At 2:00. Data on it is gone then.', project: 'website' })
+  await call(claude, 'leave_handoff', { title: 'Cart total: the header is left', project: 'shop', text: 'Goal: the same total everywhere. Done and tested: the sum. Left: use it in the header, also on a phone.', to: 'Codex' })
+  // Made-up work of a month: more on some days, less at the end of each week.
+  const dayOf = n => new Date(Date.now() - n * 86_400_000).toLocaleDateString('sv'), hex = (a, n) => `${a}${n}`.padEnd(16, '0').replace(/[^0-9a-f]/g, 'a')
+  const rows = (tool, model, project, size, more = {}) => Array.from({ length: 30 }, (_, n) => ({ tool, session: hex(tool.length + project.length, n), day: dayOf(n), model, kind: '', local: false, project, n: [12e3, 9e5, 5e4, 0, 1.1e4].map(x => Math.round(x * size * (1 + Math.sin(n * 1.7) * .6) * ([5, 6].includes(n % 7) ? .15 : 1))), ...more }))
+  await ask('POST', '/api/usage', { v: 1, day: dayOf(0), rows: [...rows('claude', 'claude-opus-5-6', 'shop', 5), ...rows('claude', 'claude-sonnet-5-6', 'website', 3), ...rows('gemini', 'gemini-3.1-pro-preview', 'shop', 1), ...rows('lmstudio', 'qwen/qwen3-8b', '', .4, { local: true })] }, desk)
+  await ask('POST', '/api/usage', { v: 1, day: dayOf(0), rows: rows('codex', 'gpt-5.1-codex', 'website', 4) }, laptop)
+  await call(codex, 'find_skill', { task: 'write unit tests for a C# class', why: 'The price sum has no tests yet' })
   await call(claude, 'search_history', { query: 'cart total rounding', why: 'To see how it was settled before' })
   await call(claude, 'search_docs', { query: 'use form actions', library: 'react', why: 'To send the order form without a page reload' })
   await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx', why: 'The link check hangs on slow sites' })
@@ -91,10 +112,16 @@ try {
     await page.setViewportSize({ width: 1920, height: 1080 })
     for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: ['keep state between renders', 'lift state up', 'reset state with a key'][i], library: 'react', why: ['The cart forgets its items', 'The header needs the cart total too', 'The form must be empty after an order'][i] })
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
-    await webp(await page.locator('[data-id=flow]').screenshot(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
+    // The page draws itself anew when something moves; a picture taken in that moment is taken again.
+    const flow = async (left = 5) => { try { return await page.locator('[data-id=flow]').screenshot() } catch (e) { if (left === 0 || !/not attached/.test(e.message)) throw e; return flow(left - 1) } }
+    await webp(await flow(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
     await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)
+    await open('ask'); await page.waitForSelector('#aq'); await page.fill('#aq', 'How do we round the cart total?'); await page.click('#main form .main'); await page.waitForSelector('.said pre'); await pause(500); await webp(await page.screenshot(), `ask${end}`)
+    await open('costs'); await page.waitForSelector('.bars'); await pause(300); await webp(await page.screenshot(), `costs${end}`)
+    await open('skills'); await page.waitForSelector('.group'); await page.locator('.group summary').first().click(); await open('skills'); await page.fill('#sq', 'write tests for C#'); await page.click('#main form .main'); await page.waitForSelector('.list .switch'); await pause(300); await webp(await page.screenshot(), `skills${end}`)
+    await page.locator('.list .open').first().click(); await page.waitForSelector('pre.text'); await open('skills'); await page.locator('#main button').first().click(); await page.getByRole('button', { name: 'Write one' }).click(); await page.waitForSelector('textarea'); await open('skills'); await page.locator('#main button').first().click(); await page.getByRole('button', { name: 'Clear' }).click()
     for (const name of ['vault', 'connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
     await page.evaluate(() => { location.hash = 'howto' }); await pause(400); await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true })); await open('howto'); await open('about')
     await context.close()
@@ -106,6 +133,6 @@ try {
   if (bare.size || wrong.length) process.exitCode = 1
 } finally {
   isOver = true
-  await browser?.close(); server.kill(); await pause(1500)
+  await browser?.close(); server.kill(); model.close(); await pause(1500)
   if (!kept) rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 }

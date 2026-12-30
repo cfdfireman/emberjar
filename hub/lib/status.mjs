@@ -2,7 +2,7 @@ import { machine } from './system.mjs'
 // What the computers last reported. Kept in memory only: they report again within seconds.
 export const GONE = 45_000
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
-const MARKS = ['open', 'now', 'done', 'note', 'head']
+const MARKS = ['open', 'now', 'done', 'note', 'head', 'warn']
 const text = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, most) : ''
 const count = v => Number.isSafeInteger(v) && v > 0 ? v : 0
 const state = v => URGENCY.includes(v) ? v : 'none'
@@ -70,7 +70,7 @@ export class Status {
       out.push(`${m.name}: ${tools.length ? '' : 'nothing at work'}`.trim())
       for (const t of tools) {
         out.push(`  ${t.name}: ${t.word || t.state}${t.model ? ` (${t.model}${t.source ? ', ' + t.source : ''})` : ''}`)
-        for (const l of t.lines.filter(l => !l.in).slice(0, 30)) out.push(`    ${'  '.repeat(l.depth)}${{ done: '[x] ', open: '[ ] ', now: '[>] ' }[l.mark] ?? ''}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)
+        for (const l of t.lines.filter(l => !l.in).slice(0, 30)) out.push(`    ${'  '.repeat(l.depth)}${{ done: '[x] ', open: '[ ] ', now: '[>] ', warn: '[!] ' }[l.mark] ?? ''}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)
       }
     }
     return out.join('\n') || 'No computer is paired with this hub that fits.'

@@ -60,13 +60,20 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     /// <summary>Commands that go on in the background and have not told their end.</summary>
     public IReadOnlyCollection<(string About, DateTimeOffset? At)> Background => _background.Values;
 
+    readonly Rounds _rounds = new();
+    /// <summary>How much of its memory the last answer had before it, with the answer itself.</summary>
+    long _size;
+    public Warn? Loop => Turn == Turn.Running ? _rounds.Loop() : null;
+    public Warn? HangAt(DateTimeOffset now) => Turn == Turn.Running ? _rounds.Hang(now) : null;
+    public Warn? Full => Room.Full(_size, Room.Of(Model));
+
     public WebUse? Web { get; private set; }
     public List<Lookup> Lookups { get; } = [];
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
     public WebUse? Ai { get; private set; }
     readonly HashSet<string> _web = [];
 
-    public bool Wants(string line) => line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("-title\"") || line.Contains("task-notification");
+    public bool Wants(string line) => line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("-title\"") || line.Contains("task-notification") || line.Contains("compact_boundary");
 
     [GeneratedRegex(@"<task-id>([^<]+)</task-id>(?:(?!</task-notification>).)*<status>", RegexOptions.Singleline)] private static partial Regex Ended();
     void Over(string said) { if (said.StartsWith("<task-notification>", StringComparison.Ordinal)) foreach (Match m in Ended().Matches(said)) _background.Remove(m.Groups[1].Value); }
@@ -79,6 +86,12 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             // A name the person gave counts more than one made up for it.
             if (type == "custom-title") (Title, _isNamed) = (StepList.Line(line.Text("customTitle")), true);
             else if (!_isNamed) Title = StepList.Line(line.Text("aiTitle"));
+            return;
+        }
+        if (type == "system" && line.Text("subtype") == "compact_boundary" && line.Get("compactMetadata") is { } cut)
+        {
+            if (cut.Text("trigger") == "auto") Room.Learn(Model, Json.Later(null, line.Text("timestamp")), cut.Count("preTokens"));
+            _size = cut.Count("postTokens");
             return;
         }
         // The end of a background command comes in between, or waits in the queue.
@@ -112,6 +125,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             var count = new Tokens(usage.Count("input_tokens") + usage.Count("cache_creation_input_tokens"), usage.Count("output_tokens"), usage.Count("cache_read_input_tokens"));
             if (_last.Id == answer) Used = new(Used.In - _last.Count.In, Used.Out - _last.Count.Out, Used.Cached - _last.Count.Cached);
             Used += count;
+            if (count.In + count.Cached > 0) _size = count.In + count.Cached + count.Out;
             _last = (answer, count);
         }
         foreach (var part in message.Items("content"))
@@ -132,7 +146,10 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
                 if (tool is "WebSearch" or "WebFetch") { _web.Add(id); Web = WebUse.Ask(Web, at, tool == "WebSearch" ? WebUse.Search : WebUse.Page); }
                 Lookup.Add(Lookups, Lookup.Of(id, at, tool, input));
                 List.Called(tool, id, input, at);
-                if (About(tool, input) is { Length: > 0 } about) Doing = about;
+                var about = About(tool, input);
+                if (about != "") Doing = about;
+                // Beside a command stand words that may differ each time; the command is what counts.
+                _rounds.Called(id, tool, tool is "Bash" or "PowerShell" ? input.Text("command") : input.GetRawText(), about, at, TimeSpan.FromMilliseconds(Math.Min(input.Count("timeout"), 86_400_000)));
                 if (tool is "Bash" or "PowerShell") _commands[id] = Doing;
                 else if (tool is "TaskStop" or "KillShell") _background.Remove(input.Text("task_id") is { Length: > 0 } stopped ? stopped : input.Text("shell_id"));
             }
@@ -156,6 +173,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             if (part.Text("type") == "tool_result")
             {
                 _open.Remove(part.Text("tool_use_id"));
+                _rounds.Answered(part.Text("tool_use_id"), part.IsTrue("is_error"));
                 if (_web.Remove(part.Text("tool_use_id"))) Web = WebUse.Answer(Web, at, SizeOf(part, line.Get("toolUseResult")));
                 if (_commands.Remove(part.Text("tool_use_id"), out var command) && line.Get("toolUseResult")?.Text("backgroundTaskId") is { Length: > 0 } task) _background[task] = (command, at);
                 List.Answered(part.Text("tool_use_id"), line.Get("toolUseResult"));
@@ -173,6 +191,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             if (_turn != Turn.Running) (Began, Percent, PercentAt, Says) = (at, null, null, "");
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
             if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; AskedAt = at; }
+            if (!said.StartsWith("<task-notification", StringComparison.Ordinal)) _rounds.Begin();
         }
         _turn = _isHandedIn ? Turn.Done : Turn.Running;
         // What was said, or what a tool brought, goes to the model.
@@ -188,7 +207,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     void End(Turn how, DateTimeOffset? at)
     {
         if (_turn == Turn.Running && how == Turn.Done && at - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
-        _open.Clear(); _turn = how; Doing = "";
+        _open.Clear(); _rounds.End(); _turn = how; Doing = "";
     }
 
     // The words Claude itself puts beside a command, or a file's name. Never the command: it may hold a password.
@@ -342,6 +361,10 @@ public sealed class ClaudeSource(string home)
         var app = main.App != Apps.Desktop && host != "" ? host : main.App;
         // While its agents work, a session is at work, however long it has said nothing itself.
         var turn = main.Turn is Turn.Done or Turn.Failed && atWork.Count > 0 ? Turn.Running : main.Turn;
+        // A call without an answer keeps an open session from looking as if it had gone.
+        var hang = since is not null ? main.HangAt(now) : null;
+        if (hang is not null) turn = Turn.Unsure;
+        List<Warn> warns = [.. new[] { hang, main.Loop, main.Full }.OfType<Warn>(), .. atWork.Select(a => a.Log.Loop is { } loop ? loop with { Text = $"{NameOf(a.Path)}: {loop.Text}" } : null).OfType<Warn>()];
         var used = all.Aggregate(new Tokens(0, 0), (sum, x) => sum + x.Used);
         var lastAt = atWork.Select(a => a.Log.LastAt).Append(main.LastAt).Max();
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
@@ -365,6 +388,7 @@ public sealed class ClaudeSource(string home)
             Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
             Way = Way.Of(main.At),
             App = app,
+            Warns = warns,
         };
     }
 

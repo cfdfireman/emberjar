@@ -28,6 +28,9 @@ public sealed class CodexReader : ISessionReader
     /// <summary>The whole path of its folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens? Used { get; private set; }
+    readonly Rounds _rounds = new();
+    (long Used, long Size) _room;
+    public IEnumerable<Warn> WarnsAt(DateTimeOffset now) => _turn != Turn.Running ? [] : new[] { _neverAsks || Turn == Turn.Running ? _rounds.Hang(now) : null, _rounds.Loop(), Room.Full(_room.Used, _room.Size) }.OfType<Warn>();
     public WebUse? Web { get; private set; }
     public List<Lookup> Lookups { get; } = [];
     /// <summary>When it last sent something to its AI model, and when that last answered. How much it was stands in no log.</summary>
@@ -87,9 +90,11 @@ public sealed class CodexReader : ISessionReader
                 // Here the input holds what came from the cache.
                 if (p.Get("info")?.Get("total_token_usage") is { ValueKind: JsonValueKind.Object } sum)
                     Used = new(Math.Max(0, sum.Count("input_tokens") - sum.Count("cached_input_tokens")), sum.Count("output_tokens"), sum.Count("cached_input_tokens"));
+                // Codex shortens a conversation before all of it is used.
+                if (p.Get("info") is { ValueKind: JsonValueKind.Object } info && info.Get("last_token_usage") is { ValueKind: JsonValueKind.Object } last) _room = (last.Count("total_tokens"), info.Count("model_context_window"));
                 if (p.Get("rate_limits") is { } limits && LiveStatus.Limits.OfCodex(limits, at) is { Count: > 0 } known) (Limits, LimitsAt) = (known, at);
                 break;
-            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) List.Begin(); _turn = Turn.Running; break;
+            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) List.Begin(); _rounds.Begin(); _turn = Turn.Running; break;
             case "task_complete" or "turn_complete":
                 Clear();
                 _turn = p.Get("error") is { ValueKind: not JsonValueKind.Null } ? Turn.Failed : Turn.Done;
@@ -98,7 +103,7 @@ public sealed class CodexReader : ISessionReader
         }
     }
 
-    void Clear() { _asked.Clear(); _open.Clear(); }
+    void Clear() { _asked.Clear(); _open.Clear(); _rounds.End(); }
 
     void Item(JsonElement p, DateTimeOffset? at)
     {
@@ -109,11 +114,15 @@ public sealed class CodexReader : ISessionReader
         if (type.EndsWith("_call_output") || type == "message" && p.Text("role") == "user") Ai = WebUse.Ask(Ai, at, WebUse.Model);
         else if (type is "reasoning" or "function_call" or "custom_tool_call" || type == "message" && p.Text("role") == "assistant") Ai = WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0);
         if (id == "") return;
-        if (type.EndsWith("_call_output")) { _asked.Remove(id); _open.Remove(id); return; }
+        if (type.EndsWith("_call_output")) { _asked.Remove(id); _open.Remove(id); _rounds.Answered(id); return; }
         if (type is not ("function_call" or "custom_tool_call")) return;
         if (name == "request_user_input") _asked.Add(id);
         // Waiting for its own agents or commands is no waiting for the person.
-        else if (at is { } time && !name.StartsWith("wait")) _open[id] = time;
+        else if (at is { } time && !name.StartsWith("wait"))
+        {
+            _open[id] = time;
+            _rounds.Called(id, name, p.Text("arguments") is { Length: > 0 } given ? given : p.Text("input"), name is "shell" or "exec_command" or "local_shell" or "shell_command" ? "Run a command" : "", time);
+        }
         // Only calls that may hold an address or a program that fetches are worth reading.
         if (name != "update_plan" && p.Text("arguments") is not { Length: > 0 and < 100_000 }) return;
         try { using var plan = JsonDocument.Parse(p.Text("arguments")); if (name != "update_plan") Lookup.Add(Lookups, Lookup.Of(id, at, name, plan.RootElement)); else List.Put(plan.RootElement.Items("plan"), "step", at); }
@@ -167,7 +176,7 @@ public sealed class CodexSource(string home)
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
             Left = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Left(open) : "",
-            Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Ai = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Ai).Append(r.Ai)), Lookups = [.. agents.Where(a => a.Parent == r.Id).Append(r).SelectMany(a => a.Lookups)], Way = Way.Of(r.At),
+            Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Ai = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Ai).Append(r.Ai)), Lookups = [.. agents.Where(a => a.Parent == r.Id).Append(r).SelectMany(a => a.Lookups)], Way = Way.Of(r.At), Warns = [.. r.WarnsAt(now)],
         };
 
         IEnumerable<Sub> Under(string id, int depth)

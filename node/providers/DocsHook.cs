@@ -133,7 +133,7 @@ public static partial class DocsHook
         using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) }, via is null) { Timeout = Patience, MaxResponseContentBufferSize = 100_000 };
         // What a person pastes can be long; its beginning says what it is about.
         if (prompt.Length > 8000) prompt = prompt[..8000];
-        var body = JsonSerializer.Serialize(new { prompt, session, past = settings.History, deps = DepsOf(folder).Where(d => IsIn(d.Name, prompt)).Take(Most).Select(d => new { name = d.Name, kind = d.Kind, version = d.Version }) });
+        var body = JsonSerializer.Serialize(new { prompt, session, project = ProjectOf(folder), past = settings.History, deps = DepsOf(folder).Where(d => IsIn(d.Name, prompt)).Take(Most).Select(d => new { name = d.Name, kind = d.Kind, version = d.Version }) });
         using var ask = new HttpRequestMessage(HttpMethod.Post, settings.HubUrl + "/api/lookup") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.HubToken);
         using var answer = await web.SendAsync(ask).ConfigureAwait(false);
@@ -149,6 +149,16 @@ public static partial class DocsHook
         var bare = JsEnd().Replace(last, "");
         return Flat(prompt).Contains(Flat(bare == "" ? last : bare), StringComparison.Ordinal);
         static string Flat(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+    }
+
+    /// <summary>The names a project goes by: of the folder, and of the one its repository begins in. Work left for it is found by them.</summary>
+    public static string[] ProjectOf(string folder)
+    {
+        if (folder == "" || !Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) return [];
+        List<string> names = [Files.NameOf(folder)];
+        var at = new DirectoryInfo(folder);
+        for (var up = 0; up < Highest && at is not null; up++, at = at.Parent) if (Path.Exists(Path.Combine(at.FullName, ".git"))) { names.Add(at.Name); break; }
+        return [.. names.Where(n => n != "").Distinct()];
     }
 
     public sealed record Dep(string Name, string Kind, string Version);

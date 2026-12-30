@@ -23,7 +23,7 @@ const isNear = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100
 
 export class Traffic {
   /** `reading` are the docs the engine fetches right now, `model` is the host of the model for searching by meaning. */
-  constructor(now = Date.now, { reading = () => [], model = () => '', isProxied = false } = {}) { Object.assign(this, { now, reading, model, isProxied }); this.notes = new Set(); this.lanes = new Map(); this.homes = new Map(); this.listeners = new Set() }
+  constructor(now = Date.now, { reading = () => [], model = () => '', models = () => [], isProxied = false } = {}) { Object.assign(this, { now, reading, model, models, isProxied }); this.notes = new Set(); this.lanes = new Map(); this.homes = new Map(); this.listeners = new Set() }
 
   /** `link` is `net` for the internet, `lan` for one's own network, a computer's id, or `other`. The amount is null where nobody can tell it. */
   add(link, way, bytes, what) {
@@ -81,7 +81,7 @@ export class Traffic {
   }
   about(by, host) {
     for (const n of this.notes) if (n.host === host) return n.what
-    if (by === 'hub') return HOSTS[host] ?? host
+    if (by === 'hub') return this.models().includes(host) ? 'your own AI model' : HOSTS[host] ?? host
     if (host === this.model()) return 'search by meaning'
     const all = this.reading(), its = all.filter(d => hostOf(d.url) === host)
     if (its.length === 1) return `${its[0].library} docs`

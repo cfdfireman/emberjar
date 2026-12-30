@@ -57,6 +57,8 @@ public sealed class Settings
     /// <summary>What is said with the AI tools here goes to the hub, for all of them to search: from this time on, or, with none, also what was said before.</summary>
     public bool History { get; set; }
     public DateTimeOffset? HistoryFrom { get; set; }
+    /// <summary>How many tokens the AI tools here use goes to the hub, for the costs: numbers, models and names of projects only.</summary>
+    public bool Costs { get; set; } = true;
 
     public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
 

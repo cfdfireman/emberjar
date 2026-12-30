@@ -2,9 +2,13 @@
 
 All your AI coding tools in one jar. A small server of your own, made for an LXC container on Proxmox, that
 
-- **shows what every AI tool is doing on every computer**: working, waiting for you, stopped with an error, done. Each tool is an ember in the jar. For Claude, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Kilo Code, Cline, Roo Code and Hermes Agent.
+- **shows what every AI tool is doing on every computer**: working, waiting for you, stopped with an error, done. Each tool is an ember in the jar. For Claude, Codex, Gemini, GitHub Copilot, Cursor, OpenCode, Kilo Code, Cline, Roo Code and Hermes Agent, and for models of your own in Ollama, LM Studio and Jan.
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
 - **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search, whichever tool a conversation was held with.
+- **hands work over** from one AI tool to the next, on any computer: what is done, what is left, what did not work.
+- **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
+- **tells what it costs**, by day, project, tool and computer.
+- **works with your own models**: ask them on its page, or let other programs use them with your docs and history.
 - **keeps itself up to date**, and the programs on your computers too.
 
 No account, no cloud, no telemetry.
@@ -27,6 +31,7 @@ The server explains itself: **About** shows what it does, with pictures, **How-t
 - **A Live page of your own.** It is made of widgets: move them, take them off, or add usage limits, time left, recent lookups, memory and more.
 - **See data on its way.** The Live page shows which way data flows between the internet, the hub and your computers, what it is and how much. The hub counts what really goes over its own connections. What an AI tool sends to its model shows only as a direction, because no tool tells how much it is. For each computer you can read how often it reports, why, and the last report itself.
 - **What was worked out once can be found again.** What you decided or fixed in one tool, every other one can look up, on every computer.
+- **Know when one is stuck.** The page warns when Claude or Codex goes around in circles, a command hangs, or the memory is nearly full.
 - **Agents know of each other.** One can ask what the others are doing, on all computers.
 - **It is yours.** No account, no credits, no limit on searches. Docs, prompts and status stay on your server.
 - **It looks after itself:** docs are read again every week, and the hub and its programs update themselves, checked first.
@@ -71,8 +76,8 @@ paired with, before they send anything there. From tray app 0.13.0 or `emberjar-
 then also set it right in the AI tools they connected. Tools connected by hand can't follow, so a fixed address for the container is still a good idea.
 
 **Which AI tools:** the programs connect Claude Code, Codex (and with it the ChatGPT desktop app, which uses the same settings), Gemini CLI, Antigravity, GitHub Copilot, Cursor, OpenCode, Kilo Code, Roo Code, Cline and Hermes; from tray app 0.13.0 or
-`emberjar-node` 0.1.9 on also Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Android Studio, JetBrains AI Assistant, LM Studio and Continue are found, but have to be
-connected by hand. **Connect** has the steps for each of them, and a text for any other tool that knows MCP. Web sites and phone apps are outside of this: they run on their makers' servers, which can't reach a hub in your network.
+`emberjar-node` 0.1.9 on also Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Android Studio, JetBrains AI Assistant, and Continue are found, but have to be
+connected by hand; from tray app 0.17.0 or `emberjar-node` 0.2.0 on, LM Studio, Jan and AnythingLLM are connected like the others. **Connect** has the steps for each of them, and a text for any other tool that knows MCP. Web sites and phone apps are outside of this: they run on their makers' servers, which can't reach a hub in your network.
 
 **Look in Emberjar first:** the same programs add a few lines to the instructions a connected tool reads in every project, between two marks or in a file `emberjar.md` of their own, with a copy of the file as it was. Under **Set up everything**, in the tray app's
 settings or with `emberjar-node first off` you take them out again. An AI decides itself which tool it calls: the lines make it likely, not certain. Cursor, Amp, Warp, Claude Desktop and Android Studio take such lines only in their own windows.
@@ -102,7 +107,9 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `agent_status` | what the other AI tools are doing, on all computers |
 | `search_history` | what was said earlier, in all tools and on all computers that send it |
 | `read_conversation` | one of those conversations |
-| `save_note` | leaves a short note there for the other AI tools |
+| `save_note` | keeps a decision, a fact or a note there for the other AI tools, and marks what it replaces |
+| `leave_handoff`, `list_handoffs`, `take_handoff` | hands work to another tool or a later session |
+| `find_skill`, `read_skill` | the guides that are switched on |
 | `list_credentials` | the names of the credentials it may ask to use, and how. Never a credential |
 
 ### Without asking
@@ -116,6 +123,29 @@ It works in Claude Code, Codex (type `/hooks` there once to allow it) and Gemini
 Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. Docs you already have are then read again for it.
 
 Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 2025-03-26.
+
+## Skills
+
+A skill is a guide to a kind of work, such as testing C#. 328 of the 329 skills of the ECC project come with the hub, as they were at one commit, under its MIT license. One was left out,
+because its license does not fit and it is about gathering information on people. The 11 that were read to the last line are on from the start. The others were only searched for risky
+commands: the **Skills** page shows what to watch out for, and you switch on what you have read. None changes by itself except with a new version of the hub, and then your choice stays.
+ECC's agents and commands are made for one certain tool and are not in it.
+
+## Costs
+
+The programs on your computers add up the tokens in the logs of Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Hermes, LM Studio and AnythingLLM. The hub multiplies
+them with the makers' API prices, which the LiteLLM project keeps and the hub fetches once a day. On a subscription this is not your bill. Copilot, Cursor, Cline, Roo Code, Jan and Ollama's own app
+write no tokens down, so they are missing.
+
+## Your own models
+
+Under **Settings**, name the address of Ollama, LM Studio or another server that speaks the OpenAI way, in your own network only. Then:
+
+- **Ask** on the hub's page chats with them. What fits your question is looked up in docs and history first, and a model that is good with tools can look further.
+- Programs that can't use MCP can take `http://<hub>:8420/v1` as an OpenAI address, with a key for AI tools, and get the same.
+- LM Studio, Jan, AnythingLLM and Open WebUI are connected by MCP like any other tool, and are offered the main abilities only, so that a small model keeps its room.
+
+The program with the models has to answer in your network. Ollama then has no password there: never open its port to the internet.
 
 ## Credentials
 
@@ -133,13 +163,13 @@ A command you allow has the credential, and harmful software under your own name
 
 The tool, its state and model, the program it runs in, and the names of projects, sessions, steps and agents. For Claude Code also what it is doing: the name of a file, or the few words Claude puts beside a command. Not what was said, unless you switch on the conversation history (below), no commands, no paths. It goes to your hub and nowhere else.
 
-Also told is how much of the processor, memory and disk is in use, and when an AI tool used the web by itself and how much came. What it looked for there, where and why is told only if you switch that on under Activity. The hub counts what passes through it since it started, in memory only, and never what was asked. The Activity list, its last 1000 lookups without the prompts, is kept on its disk. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
+Also told is how many tokens each AI tool used, with the names of the model and the project; `emberjar-node costs off` or the tray app's settings end that. Also how much of the processor, memory and disk is in use, and when an AI tool used the web by itself and how much came. What it looked for there, where and why is told only if you switch that on under Activity. The hub counts what passes through it since it started, in memory only, and never what was asked. The Activity list, its last 1000 lookups without the prompts, is kept on its disk. For the talk of a tool with its AI model it is told only when it asked and when it got an answer, not how much. What an agent fetches with a command is not known.
 
 Only with **docs for each prompt** switched on, each prompt is sent to the hub as well, up to 8,000 characters, with the names of the packages in it that the project uses. The hub searches with it once. It is neither kept nor logged; the Activity page shows only which libraries were looked up. With search by meaning, the first 300 characters of it also go to the embedding server you set.
 
 Only with the **conversation history** switched on for a computer, what you and the AI tools there write to each other is sent and kept, with the title, the project folder's name and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like a password or key is replaced by `[secret]` on the computer already. The common kinds are recognized, not every one. Whoever has a sign-in key or a key for AI tools can search it, and an AI tool passes what it finds on to its own model. It stays until you delete it on the History page, or for as many days as you set there.
 
-The hub itself asks the net for the docs you add, for DevDocs' list, for the projects you search on GitHub, and GitHub for newer versions.
+The hub itself asks the net for the docs you add, for DevDocs' list, for the projects you search on GitHub, and GitHub for newer versions and for the prices of models. What you ask your own models goes to the address you set, and nowhere else.
 
 ## Safe use
 

@@ -50,7 +50,6 @@ public static partial class ToolSetup
         if (Has(Path.Combine(apps, "Google"), "AndroidStudio") || Has(Path.Combine(local, "Google"), "AndroidStudio")) all.Add("android-studio");
         // Each of its programs has a folder with its year in the name.
         if (Files.Dirs(new(Path.Combine(apps, "JetBrains"))).Any(d => Regex.IsMatch(d.Name, @"\d{4}\.\d$"))) all.Add("jetbrains");
-        if (Directory.Exists(Path.Combine(home, ".lmstudio"))) all.Add("lmstudio");
         if (Directory.Exists(Path.Combine(home, ".continue"))) all.Add("continue");
         if (Has(Path.Combine(local, "Packages"), "OpenAI.ChatGPT")) all.Add("chatgpt");
         return [.. all];
@@ -112,6 +111,10 @@ public static partial class ToolSetup
             In("devin", "Devin Desktop (Windsurf)", Path.Combine(isWindows ? apps : config, "devin"), "mcp_config.json", (url, key) => Keyed(key, ("url", url), ("transport", "http"))),
             In("amp", "Amp", Path.Combine(config, "amp"), "settings.json", Plain, "amp.mcpServers"),
             In("warp", "Warp", At(".warp"), ".mcp.json", Plain),
+            // Programs whose models run on this computer.
+            In("lmstudio", "LM Studio", At(".lmstudio"), "mcp.json", Plain),
+            In("jan", "Jan", Path.Combine(isWindows ? apps : Var("XDG_DATA_HOME") ?? At(".local", "share"), "Jan", "data"), "mcp_config.json", (url, key) => Keyed(key, ("type", "http"), ("url", url), ("command", ""), ("args", new JsonArray()), ("env", new JsonObject()), ("active", true))),
+            In("anythingllm", "AnythingLLM", Path.Combine(isWindows ? apps : config, "anythingllm-desktop", "storage"), Path.Combine("plugins", "anythingllm_mcp_servers.json"), (url, key) => Keyed(key, ("type", "streamable"), ("url", url))),
         ]);
         return all;
     }

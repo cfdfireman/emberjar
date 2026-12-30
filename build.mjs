@@ -31,7 +31,7 @@ for (const [rid, file, as] of [['win-x64', 'emberjar-node.exe', 'emberjar-node-w
   copyFileSync(join(to, file), join(out, as))
 }
 for (const f of ['LICENSE', 'THIRD-PARTY.md']) copyFileSync(join(root, f), join(hub, f))
-run('tar', ['-czf', '../out/emberjar-hub.tar.gz', 'package.json', 'package-lock.json', 'server.mjs', 'cli.mjs', 'lib', 'public', 'install', 'LICENSE', 'THIRD-PARTY.md'], hub)
+run('tar', ['-czf', '../out/emberjar-hub.tar.gz', 'package.json', 'package-lock.json', 'server.mjs', 'cli.mjs', 'lib', 'public', 'install', 'skills', 'LICENSE', 'THIRD-PARTY.md'], hub)
 for (const f of ['LICENSE', 'THIRD-PARTY.md']) rmSync(join(hub, f))
 
 // What was packed is unpacked and started, as an update would do it.

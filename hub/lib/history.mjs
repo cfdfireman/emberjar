@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, renameSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
+/** What an AI tool leaves on purpose: a note, a decision, a fact, or work for another to go on with. */
+export const KINDS = ['note', 'decision', 'fact', 'handoff']
 const DAY = 86_400_000, LONGEST = 20_000, TOOL = /^[a-z-]{1,30}$/
 const line = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, most) : ''
 const body = v => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '') : ''
@@ -55,6 +57,7 @@ export class History {
       CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, tool TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, opening TEXT NOT NULL, project TEXT NOT NULL, computer TEXT NOT NULL, began INTEGER NOT NULL, last INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY, talk TEXT NOT NULL, n INTEGER NOT NULL, role TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, UNIQUE (talk, n));
       CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, wants TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS talks_last ON talks (last);
       CREATE VIRTUAL TABLE IF NOT EXISTS found USING fts5 (text, content = 'said', content_rowid = 'id', tokenize = 'porter unicode61 remove_diacritics 2');
       CREATE TRIGGER IF NOT EXISTS said_in AFTER INSERT ON said BEGIN INSERT INTO found (rowid, text) VALUES (new.id, new.text); END;
@@ -70,6 +73,8 @@ export class History {
       from: 'SELECT n, role, at, text FROM said WHERE talk = ? AND n >= ? ORDER BY n LIMIT ?', before: 'SELECT COUNT(*) AS c FROM said WHERE talk = ? AND n < ?', count: 'SELECT COUNT(*) AS c FROM said WHERE talk = ?',
       with: 'SELECT rowid AS id FROM found WHERE found MATCH ? LIMIT ?', one: 'SELECT s.n, s.role, s.at, s.text, t.id, t.tool, t.name, t.title, t.opening, t.project, t.computer, t.began, t.last FROM said s JOIN talks t ON t.id = s.talk WHERE s.id = ?',
       forget: 'INSERT INTO gone VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', dropSaid: 'DELETE FROM said WHERE talk = ?', drop: 'DELETE FROM talks WHERE id = ?',
+      mark: 'INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?)', kind: 'SELECT * FROM notes WHERE id = ?', turn: 'UPDATE notes SET state = ?, by = ?, at = ? WHERE id = ?', dropNote: 'DELETE FROM notes WHERE id = ?', anew: "UPDATE notes SET state = 'open', by = '' WHERE by = ? AND state = 'replaced'", lost: 'DELETE FROM notes WHERE id NOT IN (SELECT id FROM talks)',
+      notes: `SELECT t.*, COALESCE(n.kind, 'note') AS kind, COALESCE(n.state, 'open') AS state, COALESCE(n.wants, '') AS wants, COALESCE(n.by, '') AS by FROM talks t LEFT JOIN notes n ON n.id = t.id WHERE t.tool = 'note' ORDER BY t.last DESC, t.rowid DESC`,
       old: 'DELETE FROM said WHERE at < ?', empty: 'DELETE FROM talks WHERE id NOT IN (SELECT talk FROM said)', aged: 'SELECT 1 FROM said WHERE at < ? LIMIT 1',
       sum: 'SELECT (SELECT COUNT(*) FROM talks) AS talks, (SELECT COUNT(*) FROM said) AS said, (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size) AS bytes',
       computers: 'SELECT computer AS name, COUNT(*) AS talks, MAX(last) AS last FROM talks GROUP BY computer ORDER BY computer', tools: 'SELECT tool, MAX(name) AS name FROM talks GROUP BY tool ORDER BY name',
@@ -105,7 +110,31 @@ export class History {
   }
 
   /** A note an AI tool leaves for the others. */
-  note(who, title, text) { return this.put(who, { v: 1, talks: [{ tool: 'note', name: 'Note', session: randomUUID(), title, messages: [{ n: 0, role: 'assistant', at: this.now(), text }] }] }) }
+  note(who, title, text, { kind = 'note', project = '', wants = '', replaces = '' } = {}) {
+    const old = replaces && this.q.talk.get(replaces)
+    if (replaces && old?.tool !== 'note') throw new Error('There is no note with the id that is to be replaced.')
+    const session = randomUUID(), id = idOf('note', session)
+    this.put(who, { v: 1, talks: [{ tool: 'note', name: kind[0].toUpperCase() + kind.slice(1), session, title, project: project || (old ? old.project : ''), messages: [{ n: 0, role: 'assistant', at: this.now(), text }] }] })
+    this.all(() => {
+      this.q.mark.run(id, kind, 'open', line(wants, 60), '', this.now())
+      if (old) this.set(old.id, 'replaced', id)
+    })
+    this.changed()
+    return id
+  }
+  set(id, state, by) { if (!this.q.kind.get(id)) this.q.mark.run(id, 'note', 'open', '', '', this.now()); this.q.turn.run(state, by, this.now(), id) }
+  /** What was left on purpose, the newest first. */
+  notes({ kind = '', project = '', open = false, limit = 100 } = {}) {
+    return this.q.notes.all().filter(n => (!kind || n.kind === kind) && (!project || n.project.toLowerCase() === project.toLowerCase()) && (!open || n.state === 'open' || n.state === 'taken')).slice(0, limit)
+      .map(n => ({ ...shape(n), kind: n.kind, state: n.state, wants: n.wants, by: n.by }))
+  }
+  /** Somebody goes on with it (`taken`), it is finished (`done`), or nobody does after all (`open`). Returns how it stood before, or null. */
+  turn(id, state, by = '') {
+    const n = this.q.kind.get(id)
+    if (n?.kind !== 'handoff') return null
+    this.q.turn.run(state, line(by, 100), this.now(), id); this.changed()
+    return { ...n }
+  }
 
   /** The conversations where the words were said, the best first, each with its best passages. */
   search({ query, tool = '', project = '', computer = '', limit = 5, most = 1200 }) {
@@ -113,7 +142,7 @@ export class History {
     if (w.length === 0) return []
     const out = new Map(), has = (column, v) => v === '' ? '' : ` AND instr(lower(${column}), lower(?)) > 0`
     const ask = this.db.prepare(`SELECT s.n, s.role, s.at, s.text, t.id, t.tool, t.name, t.title, t.opening, t.project, t.computer, t.began, t.last FROM found JOIN said s ON s.id = found.rowid JOIN talks t ON t.id = s.talk
-      WHERE found MATCH ?${has("t.tool || ' ' || t.name", tool)}${has('t.project', project)}${has('t.computer', computer)} ORDER BY found.rank LIMIT 300`)
+      WHERE found MATCH ? AND t.id NOT IN (SELECT id FROM notes WHERE state = 'replaced')${has("t.tool || ' ' || t.name", tool)}${has('t.project', project)}${has('t.computer', computer)} ORDER BY found.rank LIMIT 300`)
     // First where all the words stand together, then where some do.
     for (const by of w.length > 1 ? [' ', ' OR '] : [' ']) {
       if (out.size >= limit) break
@@ -131,7 +160,7 @@ export class History {
    * prompt's telling words stand in one message. A word that is in many messages tells nothing. `not` is the conversation it was asked in.
    */
   recall({ prompt, not = '', limit = 2, most = 700 }) {
-    const total = this.view().said, often = Math.max(20, total * .03), own = new Set(['claude', 'codex', 'gemini'].map(t => idOf(t, not))), hits = new Map()
+    const total = this.view().said, often = Math.max(20, total * .03), own = new Set(['claude', 'codex', 'gemini', 'ask'].map(t => idOf(t, not))), hits = new Map()
     const all = words(String(prompt ?? '').replace(/```[\s\S]*?(?:```|$)/g, ' ').slice(0, 4000)).filter(w => w.length > 2 && !PLAIN.has(w))
     if (total === 0 || all.length < 2) return []
     let telling = 0
@@ -144,7 +173,7 @@ export class History {
     const need = telling > 5 ? 3 : 2, out = new Map()
     for (const [id, h] of [...hits].filter(([, h]) => h.n >= need).sort(([a, x], [b, y]) => y.n - x.n || y.weight - x.weight || b - a).slice(0, 60)) {
       const r = this.q.one.get(id)
-      if (out.size < limit && !out.has(r.id) && !own.has(r.id)) out.set(r.id, { ...shape(r), n: r.n, role: r.role, at: r.at, text: around(r.text, h.words, most) })
+      if (out.size < limit && !out.has(r.id) && !own.has(r.id) && !(r.tool === 'note' && this.q.kind.get(r.id)?.state === 'replaced')) out.set(r.id, { ...shape(r), n: r.n, role: r.role, at: r.at, text: around(r.text, h.words, most) })
     }
     return [...out.values()]
   }
@@ -171,7 +200,8 @@ export class History {
     this.all(() => this.drop(id)); this.changed()
     return true
   }
-  drop(id) { this.q.forget.run(id, this.now()); this.q.dropSaid.run(id); this.q.drop.run(id) }
+  /** What it had replaced holds again. */
+  drop(id) { this.q.forget.run(id, this.now()); this.q.dropSaid.run(id); this.q.drop.run(id); this.q.dropNote.run(id); this.q.anew.run(id) }
   /** All of it, or all from one computer. Returns how many conversations that were. */
   clear(computer = '') {
     const ids = this.db.prepare(`SELECT id FROM talks${computer ? ' WHERE computer = ?' : ''}`).all(...computer ? [computer] : [])
@@ -182,9 +212,9 @@ export class History {
   trim() {
     const oldest = this.now() - this.days() * DAY
     if (this.days() <= 0 || !this.q.aged.get(oldest)) return false
-    this.all(() => { this.q.old.run(oldest); this.q.empty.run() }); this.changed()
+    this.all(() => { this.q.old.run(oldest); this.q.empty.run(); this.q.lost.run() }); this.changed()
     return true
   }
 
-  view() { return this.known ??= { ...this.q.sum.get(), computers: this.q.computers.all().map(c => ({ ...c })), tools: this.q.tools.all().map(c => ({ ...c })) } }
+  view() { return this.known ??= { ...this.q.sum.get(), computers: this.q.computers.all().map(c => ({ ...c })), tools: this.q.tools.all().map(c => ({ ...c })), handoffs: this.notes({ kind: 'handoff', open: true, limit: 20 }), notes: this.q.notes.all().length } }
 }

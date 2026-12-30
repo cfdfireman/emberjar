@@ -16,7 +16,7 @@ const sent = (...talks) => ({ v: 1, talks })
 
 test('history: it is kept once, however often it is sent, and found by its words', t => {
   const h = open(t)
-  assert.deepEqual(h.view(), { talks: 0, said: 0, bytes: h.view().bytes, computers: [], tools: [] })
+  assert.deepEqual(h.view(), { talks: 0, said: 0, bytes: h.view().bytes, computers: [], tools: [], handoffs: [], notes: 0 })
   const first = talk('s1', [say(0, 'user', 'Why does the Résumé parser run twice?'), say(5, 'assistant', 'Because the hook is registered two times.')])
   assert.equal(h.put('Desk', sent(first)), 2); assert.equal(h.put('Desk', sent(first)), 2)
   assert.deepEqual([h.view().talks, h.view().said], [1, 2])
@@ -112,7 +112,7 @@ test('history: from a computer to the page and to the AI tools', async t => {
   assert.match(found, /^## How do we round the cart total\?\nClaude Code, project shop, on Desk, \S+ \S+ to \S+ \S+ UTC\nid/); assert.match(found, /\[message 0, .+\] Person: How do we/)
   assert.match((await call('read_conversation', { id }))[0], /2 messages\n\n\[message 0.+Person.+\n\n\[message 1.+AI: Half up, in cents\.$/s); assert.match((await call('read_conversation', { id, from: 1 }))[0], /messages\n\n\[message 1/)
   assert.deepEqual(await call('read_conversation', { id: 'x' }), ['There is no conversation with that id.', true]); assert.match((await call('search_history', { query: 'unicorn' }))[0], /Nothing was said/)
-  assert.deepEqual(await call('save_note', { title: 'Rounding', text: 'Always half up' }), ['The note is kept. search_history finds it.', false]); assert.match((await call('search_history', { query: 'half up', tool: 'note' }))[0], /Rounding\nNote, on Codex, [^o]+UTC/)
+  { const [kept, isWrong] = await call('save_note', { title: 'Rounding', text: 'Always half up' }); assert.match(kept, /^Kept, with the id [\w-]+\. search_history finds it\.$/); assert.equal(isWrong, false) } assert.match((await call('search_history', { query: 'half up', tool: 'note' }))[0], /Rounding\nNote, on Codex, [^o]+UTC/)
   assert.equal((await call('save_note', { title: ' ', text: 'x' }))[1], true); assert.match((await call('save_note', { title: 'x', text: 'x'.repeat(8001) }))[0], /8000/); assert.equal((await call('save_note', { title: 'long', text: 'x '.repeat(3999) }))[1], false)
   h.history.put('Desk', sent(talk('big', [say(0, 'user', 'walrus '.repeat(100), at), say(1, 'user', 'later', at)]))); assert.match((await call('read_conversation', { id: h.history.search({ query: 'walrus' })[0].id, max_chars: 500 }))[0], /It goes on from message 1\.$/)
 

@@ -23,11 +23,12 @@ public static partial class Talks
 {
     const long Whole = 64 * 1024 * 1024;
 
-    public sealed record Places(string Claude, string Codex, string Gemini, string Copilot, IReadOnlyList<string> Editors, string Cursor, string OpenCode, string Kilo, string Cline, IReadOnlyList<(string Dir, string Source)> Tasks, IReadOnlyList<string> Hermes, string Qwen = "", string Goose = "", string Continue = "")
+    public sealed record Places(string Claude, string Codex, string Gemini, string Copilot, IReadOnlyList<string> Editors, string Cursor, string OpenCode, string Kilo, string Cline, IReadOnlyList<(string Dir, string Source)> Tasks, IReadOnlyList<string> Hermes, string Qwen = "", string Goose = "", string Continue = "", string LmStudio = "", string Ollama = "", string Jan = "", string AnythingLlm = "")
     {
         public static Places Default() => new(ClaudeSource.DefaultHome(), CodexSource.DefaultHome(), GeminiSource.DefaultFolder(), CopilotSource.DefaultHome(), CopilotSource.DefaultEditors(), CursorSource.DefaultHome(),
             OpenCodeSource.DefaultPath(), OpenCodeSource.KiloPath(), ClineSource.DefaultSessions(), ClineSource.DefaultTasks(), HermesSource.DefaultHomes(),
-            InHome(".qwen"), Path.Combine(Environment.GetFolderPath(OperatingSystem.IsWindows() ? Environment.SpecialFolder.ApplicationData : Environment.SpecialFolder.LocalApplicationData), OperatingSystem.IsWindows() ? Path.Combine("Block", "goose", "data") : "goose", "sessions", "sessions.db"), InHome(".continue"));
+            InHome(".qwen"), Path.Combine(Environment.GetFolderPath(OperatingSystem.IsWindows() ? Environment.SpecialFolder.ApplicationData : Environment.SpecialFolder.LocalApplicationData), OperatingSystem.IsWindows() ? Path.Combine("Block", "goose", "data") : "goose", "sessions", "sessions.db"), InHome(".continue"),
+            LmStudioSource.DefaultHome(), OllamaSource.DefaultPath(), JanSource.DefaultData(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "anythingllm-desktop", "storage", "anythingllm.db"));
         static string InHome(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), name);
     }
 
@@ -39,6 +40,7 @@ public static partial class Talks
             ("claude", () => Claude(p.Claude)), ("codex", () => Codex(p.Codex)), ("gemini", () => Gemini(p.Gemini)), ("copilot", () => Copilot(p.Copilot).Concat(CodeChats(p.Editors))), ("cursor", () => Cursor(p.Cursor)),
             ("opencode", () => OpenCode(p.OpenCode, "opencode", "OpenCode")), ("kilo", () => OpenCode(p.Kilo, "kilo", "Kilo Code")), ("cline", () => Cline(p.Cline, p.Tasks)), ("hermes", () => Hermes(p.Hermes)),
             ("qwen", () => Qwen(p.Qwen)), ("goose", () => Goose(p.Goose)), ("continue", () => Continue(p.Continue)),
+            ("lmstudio", () => LmStudio(p.LmStudio)), ("ollama", () => OllamaChats(p.Ollama)), ("jan", () => Jan(p.Jan)), ("anythingllm", () => AnythingLlm(p.AnythingLlm)),
         ];
         return all.Where(a => !off.Contains(a.Id)).SelectMany(a =>
         {
@@ -344,6 +346,67 @@ public static partial class Talks
             yield return new("goose", "Goose", r[0], $"{r[4]} {r[5]} {r[6]}", Either(r[4]) ?? default, Either(r[3]) ?? default, true, from =>
                 Rest(new(r[1], Files.NameOf(r[2]), Rows(Sqlite.All(uri, $"SELECT id, role, CASE WHEN created_timestamp < 10000000000 THEN created_timestamp * 1000 ELSE created_timestamp END, content_json FROM messages WHERE session_id = {Q(r[0])} AND role IN ('user', 'assistant') ORDER BY id", 100_000), 1), 0), from));
         static DateTimeOffset? Either(string s) => Ms(s, double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var t) && t < 1e10 ? 1000 : 1);
+    }
+
+    // --- programs whose models run on this computer ---
+
+    static IEnumerable<Talk> LmStudio(string home) => home == "" ? [] : Local.Chats(home).Select(f => Doc("lmstudio", "LM Studio", f, f.Name.Split('.')[0], false, () =>
+    {
+        var title = "";
+        List<Said> all = [];
+        Parsed(Text(f.FullName), e =>
+        {
+            title = e.Text("name");
+            foreach (var (n, m) in e.Items("messages").Index())
+            {
+                if (Local.Shown(m) is not { } said) continue;
+                if (said.Text("role") == "user") { if (Words(said.Get("content")) is { Length: > 0 } typed) all.Add(new(n, true, null, typed)); continue; }
+                // Its thoughts, and what tools gave back, are steps of their own.
+                var steps = said.Items("steps").Where(s => s.Text("type") == "contentBlock" && s.Get("style")?.Text("type") != "thinking").ToList();
+                if (string.Join("\n\n", steps.Select(s => Words(s.Get("content"))).Where(w => w != "")) is { Length: > 0 } words) all.Add(new(n, false, steps.Select(Local.Began).FirstOrDefault(t => t is not null), words));
+            }
+        });
+        return new(title, "", all, 0);
+    }));
+
+    static IEnumerable<Talk> OllamaChats(string path)
+    {
+        if (path == "" || Open(path) is not var (uri, tables) || !tables.Contains("chats") || !tables.Contains("messages")) yield break;
+        foreach (var r in Sqlite.All(uri, "SELECT c.id, c.title, strftime('%s', MIN(m.created_at)), strftime('%s', MAX(m.updated_at)) AS at, MAX(m.id) FROM chats c JOIN messages m ON m.chat_id = c.id GROUP BY c.id HAVING SUM(m.stream) = 0 ORDER BY at DESC", 5000))
+            yield return new("ollama", "Ollama", r[0], $"{r[3]} {r[4]}", Ms(r[3], 1000) ?? default, Ms(r[2], 1000) ?? default, true, from =>
+                Rest(new(r[1], "", Rows(Sqlite.All(uri, $"SELECT id, role, strftime('%s', created_at), content FROM messages WHERE chat_id = {Q(r[0])} AND role IN ('user', 'assistant') AND content <> '' ORDER BY id", 100_000), 1000), 0), from));
+    }
+
+    static IEnumerable<Talk> Jan(string data) => data == "" ? [] : Local.Threads(data).Select(f => Doc("jan", "Jan", f, f.Directory!.Name, true, () =>
+    {
+        var title = "";
+        if (Files.In(f.Directory!, "thread.json").FirstOrDefault() is { } about) Parsed(Text(about.FullName), e => title = e.Text("title"));
+        List<Said> all = [];
+        foreach (var line in Text(f.FullName).Split('\n'))
+            Parsed(line, e =>
+            {
+                if (e.Text("role") is not (("user" or "assistant") and var who)) return;
+                // The words of a part stand one level deeper than elsewhere.
+                var words = string.Join("\n\n", e.Items("content").Where(p => p.Text("type") == "text").Select(p => p.Get("text") is { ValueKind: JsonValueKind.Object } t ? t.Text("value") : p.Text("text"))).Trim();
+                var at = e.Get("created_at") is { ValueKind: JsonValueKind.Number } n && n.TryGetDouble(out var t) ? Ms(t.ToString(CultureInfo.InvariantCulture), t < 1e11 ? 1000 : 1) : null;
+                if (words != "") all.Add(new(all.Count, who == "user", at, words));
+            });
+        return new(title, "", all, 0);
+    }));
+
+    /// <summary>A time in a database of AnythingLLM: a number, or, from its older versions, text.</summary>
+    public static string MsOf(string column) => $"CASE WHEN typeof({column}) = 'text' THEN strftime('%s', {column}) * 1000 ELSE {column} END";
+
+    static IEnumerable<Talk> AnythingLlm(string path)
+    {
+        if (path == "" || Open(path) is not var (uri, tables) || !tables.Contains("workspace_chats") || !tables.Contains("workspaces")) yield break;
+        // A row holds a question and its answer. Those by way of its programming interface have no thread, and are other programs' own.
+        foreach (var r in Sqlite.All(uri, $"SELECT c.workspaceId || '-' || COALESCE(c.thread_id, 0), COALESCE(w.name, ''), MIN({MsOf("c.createdAt")}), MAX({MsOf("c.createdAt")}) AS at, MAX(c.id), COALESCE(c.thread_id, 0), c.workspaceId FROM workspace_chats c JOIN workspaces w ON w.id = c.workspaceId WHERE c.api_session_id IS NULL GROUP BY c.workspaceId, c.thread_id ORDER BY at DESC", 5000))
+            yield return new("anythingllm", "AnythingLLM", r[0], $"{r[3]} {r[4]}", Ms(r[3]) ?? default, Ms(r[2]) ?? default, true, from =>
+            {
+                var rows = Sqlite.All(uri, $"SELECT id, prompt, {MsOf("createdAt")}, CASE WHEN json_valid(response) THEN COALESCE(json_extract(response, '$.text'), '') ELSE '' END FROM workspace_chats WHERE workspaceId = {r[6]} AND COALESCE(thread_id, 0) = {r[5]} AND api_session_id IS NULL ORDER BY id", 100_000);
+                return Rest(new("", r[1], [.. rows.SelectMany(x => new Said[] { new(long.Parse(x[0], CultureInfo.InvariantCulture) * 2, true, Ms(x[2]), x[1].Trim()), new(long.Parse(x[0], CultureInfo.InvariantCulture) * 2 + 1, false, Ms(x[2]), x[3].Trim()) }).Where(m => m.Text != "")], 0), from);
+            });
     }
 
     static List<Said> Rows(List<string[]> rows, double unit) => [.. rows.Select(r => (Row: r, Text: Plain(r[3]))).Where(x => x.Text != "" && x.Row[1] is ("user" or "assistant") && long.TryParse(x.Row[0], out _))

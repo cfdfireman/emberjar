@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace LiveStatus;
 
-public enum Mark { Open, Now, Done, Note, Head }
+public enum Mark { Open, Now, Done, Note, Head, Warn }
 
 /// <summary>A line beneath a tool: one of its steps, or an agent at work.</summary>
 public sealed record Sub(Mark Mark, string Text, int Depth = 0)
@@ -30,7 +30,7 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     public string Copy { get; init; } = "";
     /// <summary>For an agent at work: all that is known of how it gets on.</summary>
     public Crew? Crew { get; init; }
-    public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", _ => "" };
+    public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", Mark.Warn => "!", _ => "" };
 }
 
 public sealed class Step

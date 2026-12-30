@@ -25,7 +25,7 @@ export async function hub(t, { answers = {}, programs = {}, tick = 40, ...more }
   mkdirSync(join(own, 'dist'))
   for (const [n, body] of Object.entries(programs)) writeFileSync(join(own, 'dist', n), body)
   const said = [], enginePort = await freePort()
-  const h = createHub({ folder: own, data: join(at, 'data'), enginePort, enginePause: 20, engineCommand: [process.execPath, join(root, 'test/fake-engine.mjs')], fetch: net(answers), log: l => said.push(l), ...more })
+  const h = createHub({ folder: own, data: join(at, 'data'), enginePort, enginePause: 20, engineCommand: [process.execPath, join(root, 'test/fake-engine.mjs')], fetch: net(answers), log: l => said.push(l), skillsFolder: join(root, 'skills'), ...more })
   const port = await h.start(0, '127.0.0.1', { tick })
   // Its database is open until it stops: only then can the folder go.
   t.after(async () => { await h.stop(); rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })

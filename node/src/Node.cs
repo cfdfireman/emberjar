@@ -61,14 +61,20 @@ public static class Node
                 save();
                 say($"Conversations are {History.Told(History.Of(settings))}.{(settings.History ? " The program that runs here takes this up within seconds." : " What was sent stays on the hub until you delete it there.")}");
                 return 0;
+            // Whether the tokens that the AI tools used are counted for the hub.
+            case ["costs", "on" or "off"]:
+                settings.Costs = args[1] == "on";
+                save();
+                say(settings.Costs ? "Tokens are counted for the hub. The program that runs here takes this up within seconds." : "Tokens are not counted any more. What was sent stays on the hub.");
+                return 0;
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
                 Hub? hub = null;
-                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? Here() : null };
+                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Costs = Settings.IsOwn ? new(settings, new(Talks.Places.Default(), Ollama.Here.Has, () => settings.OffTools), () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? Here() : null };
                 await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | costs on | costs off | --pair <address> <code> | --version]");
                 return 2;
         }
 
@@ -90,8 +96,8 @@ public static class Node
     /// <summary>Takes over whether conversations are sent. A file that belongs to another pairing, or could not be read, tells nothing.</summary>
     public static void Heed(Settings settings, Settings told)
     {
-        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom, told.First) == (settings.History, settings.HistoryFrom, settings.First)) return;
-        (settings.First, settings.Advised) = (told.First, told.Advised);
+        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom, told.First, told.Costs) == (settings.History, settings.HistoryFrom, settings.First, settings.Costs)) return;
+        (settings.First, settings.Advised, settings.Costs) = (told.First, told.Advised, told.Costs);
         History.Set(settings, History.Off, default);
         History.Set(settings, History.Of(told), told.HistoryFrom ?? default);
     }
