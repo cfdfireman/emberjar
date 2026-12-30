@@ -22,7 +22,8 @@ test('it names the libraries with the best passages, while the engine writes, an
   add(4, 'zorb', '1', 'buffer buffer buffer'); assert.ok((await finder.near('buffer', 5)).has('zorb@1'), 'also what came since'); assert.deepEqual([...await finder.near('zebra', 5)], [])
   assert.equal(await finder.near('?', 5), null)
   // The thread ends, and is there again the next time.
-  const waits = finder.near('buffer', 5); await finder.worker.terminate(); assert.equal(await waits, null); assert.match(said.at(-1), /it ended/); assert.ok(await finder.near('buffer', 5))
+  // The question does not get there: a fast machine would answer it first.
+  finder.worker.postMessage = () => {}; const waits = finder.near('buffer', 5); await finder.worker.terminate(); assert.equal(await waits, null); assert.match(said.at(-1), /it ended/); assert.ok(await finder.near('buffer', 5))
   finder.patience = 0; const { worker } = finder; worker.postMessage = () => {}; assert.equal(await finder.near('buffer', 5), null); assert.match(said.at(-1), /too long/); finder.answer(999, null)
   const odd = join(at, 'odd.db'); writeFileSync(odd, 'x'.repeat(5000)); const other = new Finder({ path: odd, log: m => said.push(m) }); assert.equal(await other.near('buffer', 5), null); assert.match(said.at(-1), /could not be looked into: .*not a database/); await other.close(); await finder.close(); db.close()
 })
