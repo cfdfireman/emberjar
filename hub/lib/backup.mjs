@@ -204,6 +204,9 @@ parentPort.postMessage(said)`
 /** Whether a database that nobody writes to is sound. */
 const isSound = path => new Promise((yes, no) => { new Worker(LOOK, { eval: true, workerData: `${pathToFileURL(path).href}?immutable=1` }).once('message', said => yes(said === 'ok')).once('error', no) })
 
+// All that is left in one step. SQLite itself takes -1 for that, but newer versions of Node.js refuse it.
+export const WHOLE = 2 ** 31 - 1, STEPS = [4000, 40_000, WHOLE]
+
 /** Copies a database that others write to. `steps`: so many pages at a time, and what to go on with when writers keep coming between. */
 async function copy(from, to, steps) {
   // Not for reading only: after a crash whoever opens a database has to put it right first. It is never made anew where it is gone.
@@ -211,7 +214,7 @@ async function copy(from, to, steps) {
   try {
     // With a log beside it (WAL) a reader is in nobody's way, and one step sees one state. Else a step keeps writers waiting, so it has to be
     // short, but each write between two steps makes the copy begin anew. After some such the steps get larger, and at last it is a single one.
-    const all = db.prepare('PRAGMA journal_mode').get().journal_mode === 'wal' ? [-1] : steps
+    const all = db.prepare('PRAGMA journal_mode').get().journal_mode === 'wal' ? [WHOLE] : steps
     for (const [i, rate] of all.entries()) {
       let left = Infinity, again = 0
       const isLast = i === all.length - 1, tired = new Error('others keep writing')
@@ -248,7 +251,7 @@ const times = data => listFiles(data).map(n => BEFORE.exec(n)).filter(Boolean).m
 
 export class Backup {
   // free: the bytes left on the disk. steps: see copy.
-  constructor({ data, version, now = Date.now, log = () => {}, free = at => { const d = statfsSync(at); return d.bavail * d.bsize }, platform = process.platform, steps = [4000, 40_000, -1] }) {
+  constructor({ data, version, now = Date.now, log = () => {}, free = at => { const d = statfsSync(at); return d.bavail * d.bsize }, platform = process.platform, steps = STEPS }) {
     Object.assign(this, { data, version, now, log, free, platform, steps, reading: null })
   }
   /** Not every place tells how full it is. */

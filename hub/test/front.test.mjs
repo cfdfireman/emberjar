@@ -63,6 +63,9 @@ test('only https: who comes by http is sent on, or told', async t => {
   const s = net.connect(f.port, '127.0.0.1', () => s.write('GET /old HTTP/1.0\r\n\r\n')); let got = ''; for await (const c of s) got += c; assert.match(got, new RegExp(`https://${NAME}:${f.port}/old`))
   const no = await f.ask('http', '/api', { method: 'POST', body: Buffer.alloc(2_000_000) }); assert.equal(no.status, 426); assert.match(JSON.parse(no.text).error, /only to be reached by https now.*https:\/\/my-hub/); assert.equal((await f.ask('http', '/healthz', { method: 'POST' })).status, 426)
   for (const p of ['/healthz', '/healthz?x']) assert.equal((await f.ask('http', p)).text, 'in'); assert.equal((await f.ask('http', '/healthz/x')).status, 308); assert.equal((await f.ask('https', '/a')).text, 'in')
+  // Told only once all has arrived. Before, whoever was still sending lost the answer now and then.
+  const slow = net.connect(f.port, '127.0.0.1'); let told = ''; slow.on('data', d => { told += d }); slow.write('POST /api HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\nhalf.')
+  await new Promise(r => setTimeout(r, 120)); assert.equal(told, ''); slow.write('.half'); await till(() => told.startsWith('HTTP/1.1 426')); slow.destroy()
   name = ''; assert.equal((await f.ask('http', '/a')).status, 426); only = false; assert.equal((await f.ask('http', '/a')).text, 'in')
   const plain = createFront(() => {}, { secure: () => null }); assert.equal(plain.renew(), false)
 })

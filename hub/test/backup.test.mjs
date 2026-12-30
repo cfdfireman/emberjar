@@ -9,7 +9,7 @@ import { PassThrough, Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import test from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { Backup, belongs, DISK, FORMAT, heads, MANIFEST, SPARE } from '../lib/backup.mjs'
+import { Backup, belongs, DISK, FORMAT, heads, MANIFEST, SPARE, STEPS, WHOLE } from '../lib/backup.mjs'
 import { Docs } from '../lib/docs.mjs'
 import { History } from '../lib/history.mjs'
 import { Keys } from '../lib/keys.mjs'
@@ -129,7 +129,7 @@ test('of a locked file with several pieces none can be left out, moved or taken 
 })
 
 test('databases that are being written to are copied whole, both kinds, also when writers never rest', async t => {
-  const from = fresh(t, { steps: [2, 4, -1] }), b = fresh(t), open = {}
+  const from = fresh(t, { steps: [2, 4, WHOLE] }), b = fresh(t), open = {}
   for (const [name, mode] of [['history.db', 'TRUNCATE'], ['index/documents.db', 'WAL']]) {
     mkdirSync(dirname(join(from.data, name)), { recursive: true })
     const db = open[name] = new DatabaseSync(join(from.data, name))
@@ -154,6 +154,10 @@ test('the real history survives with its search', async t => {
   const file = await made(from); h.close()
   await b.take(Readable.from([file])); Backup.finish(b.data)
   const back = new History({ path: join(b.data, 'history.db') }); assert.equal(back.broken, undefined); assert.equal(back.q.with.all('elephant', 5).length, 1); back.close()
+})
+test('so many pages at a time as every version of Node.js takes: 24.18 still took -1, later ones do not', () => {
+  for (const n of [...STEPS, WHOLE]) assert.ok(Number.isInteger(n) && n > 0 && n < 2 ** 31, String(n))
+  assert.ok(!/rate: -|, -1\]|\[-1/.test(readFileSync(new URL('../lib/backup.mjs', import.meta.url), 'utf8')))
 })
 test('docs that were being read while the index was copied are read again after a restore', async t => {
   const from = fresh(t), b = fresh(t), at = i => join(from.data, 'docs', `${i.repeat(16)}.json`)

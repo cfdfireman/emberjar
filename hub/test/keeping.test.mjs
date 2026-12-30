@@ -41,7 +41,7 @@ test('a backup is made, fetched once, read in and put in place at the next start
   assert.equal((await h.ask('DELETE', '/api/restore')).json.backup.staged, null); assert.ok(existsSync(join(h.data, 'keys')), 'nothing was replaced')
   // One that nobody fetches goes by itself.
   const left = await hub(t, { patience: 30 }), at = (await left.ask('POST', '/api/backup', {})).json.at
-  await till(() => !readdirSync(left.data).some(n => n.startsWith('backup-work-'))); assert.equal((await left.ask('GET', at)).status, 404); assert.equal((await left.ask('POST', '/api/restore/start', {})).status, 409)
+  await new Promise(r => setTimeout(r, 200)); assert.ok(!readdirSync(left.data).some(n => n.startsWith('backup-work-'))); assert.equal((await left.ask('GET', at)).status, 404); assert.equal((await left.ask('POST', '/api/restore/start', {})).status, 409)
 })
 test('a hub of the installer starts anew by itself for a restore; one started by hand says that it does not', async t => {
   let left = 0
