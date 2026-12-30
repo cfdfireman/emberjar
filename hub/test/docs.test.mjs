@@ -6,16 +6,19 @@ import test from 'node:test'
 import { cut, Docs, merge, parse, sourceOf } from '../lib/docs.mjs'
 import { folder, net } from './kit.mjs'
 
-const DAY = 86_400_000, JOB = '00000000-0000-4000-8000-000000000001'
+const DAY = 86_400_000, JOB = '00000000-0000-4000-8000-000000000001', TRIAL = '00000000-0000-4000-8000-000000000002'
 const CATALOGUE = [{ slug: 'react', name: 'React', db_size: 10, mtime: 5 }, { slug: 'vue~3', name: 'Vue', version: '3', db_size: 10, mtime: 5 }, { slug: 'vue~2', name: 'Vue', version: '2', db_size: 10, mtime: 5 }, { slug: 'huge', name: 'Huge', db_size: 1e12, mtime: 5 }]
 const DEVDOCS = { 'https://devdocs.io/docs.json': CATALOGUE, 'https://documents.devdocs.io/react/db.json': { index: '<h1>React</h1>', 'hooks/use-state': '<p>state</p>', '../../../../evil': 'x' } }
 function make(t, { answers = DEVDOCS, does = {}, model } = {}) {
   let now = 1e12
-  const calls = [], asked = [], jobs = { status: 'completed' }
-  const engine = { state: 'ready', async call(name, a) { calls.push([name, a]); if (does[name]) return does[name](a); return { scrape_docs: `started with ID: ${JOB}.`, refresh_version: `started with ID: ${JOB}.`, get_job_info: `Status: ${jobs.status}\n  Error: broken site` }[name] ?? 'ok' } }
-  const at = folder(t), docs = new Docs({ folder: at, engine, now: () => now, fetch: net(answers, asked), model })
+  const calls = [], asked = [], trials = [], jobs = { status: 'completed', trial: 'completed' }
+  const engine = { state: 'ready', async call(name, a) {
+    // The trial before a reading goes by its own book, so that calls tells of the readings themselves.
+    if (a?.library?.startsWith('emberjar-try-') || a?.jobId === TRIAL) { trials.push([name, a]); return name === 'scrape_docs' ? `started with ID: ${TRIAL}.` : name === 'get_job_info' ? `Status: ${typeof jobs.trial === 'function' ? jobs.trial() : jobs.trial}` : 'ok' }
+    calls.push([name, a]); if (does[name]) return does[name](a); return { scrape_docs: `started with ID: ${JOB}.`, refresh_version: `started with ID: ${JOB}.`, get_job_info: `Status: ${jobs.status}\n  Error: broken site` }[name] ?? 'ok' } }
+  const at = folder(t), docs = new Docs({ folder: at, engine, now: () => now, fetch: net(answers, asked), model, pause: 1 })
   const done = async () => { await Promise.all(docs.busy); await docs.tick(); await Promise.all(docs.busy) }
-  return { docs, calls, asked, jobs, engine, at, done, later: ms => { now += ms } }
+  return { docs, calls, asked, trials, jobs, engine, at, done, later: ms => { now += ms } }
 }
 
 test('what is typed is known for what it is', () => {
@@ -73,7 +76,7 @@ test('a reading that a restart cut short is taken up again, but not without end'
   engine.state = 'ready'; engine.call = call; await done(); await done(); assert.equal(docs.get(other).state, 'ready')
 })
 test('an llms.txt is read by the folder it lies in, since the engine passes over the file itself', async t => {
-  const does = {}, { docs, calls, done, later } = make(t, { does }), last = () => calls.filter(c => c[0] === 'scrape_docs').at(-1)[1]
+  const { docs, calls, jobs, trials, done, later } = make(t), last = () => calls.filter(c => c[0] === 'scrape_docs').at(-1)[1]
   for (const [source, url, far] of [
     ['https://docs.example.com/llms.txt', 'https://docs.example.com/', [undefined, undefined]], ['https://docs.example.com/LLMS.txt?v=2#x', 'https://docs.example.com/', [undefined, undefined]],
     ['https://example.com/a/docs/llms.txt', 'https://example.com/a/docs/', ['hostname', 0]],
@@ -88,9 +91,9 @@ test('an llms.txt is read by the folder it lies in, since the engine passes over
     const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
     docs.refresh(id); await done(); assert.deepEqual([last().url, last().scope, scrapes(), docs.get(id).state], [url, 'hostname', before + 1, 'ready'])
     // Not while the site is away, for that would throw away what is stored.
-    does.fetch_url = () => { throw new Error('no answer') }; docs.refresh(id); await done()
-    assert.deepEqual([docs.get(id).state, docs.get(id).error, docs.get(id).last !== null, scrapes()], ['failed', 'no answer', true, before + 1])
-    docs.refresh(id); await done(); assert.equal(scrapes(), before + 1, 'nor at the second try'); delete does.fetch_url
+    jobs.trial = 'failed'; docs.refresh(id); await done(); docs.refresh(id); await done()
+    assert.deepEqual([docs.get(id).state, docs.get(id).last !== null, scrapes()], ['failed', true, before + 1]); jobs.trial = 'completed'
+    assert.deepEqual(trials.at(-3)[1], { library: `emberjar-try-${id}`, url, scope: 'hostname', maxDepth: 0, maxPages: 1, replace: true })
     docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 2])
   }
   // One that an earlier version read has nothing in it, though it says ready: it is read whole by itself, once.
@@ -100,6 +103,32 @@ test('an llms.txt is read by the folder it lies in, since the engine passes over
   for (let i = 0; i < 4; i++) await done()
   assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, before + 1); assert.deepEqual([docs.get(id).state, docs.get(id).index, index], ['ready', true, true])
   later(7 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1, 'from then on it is refreshed as any other')
+})
+test('while a site is away, what was read of it stays, however long that lasts', async t => {
+  const { docs, calls, jobs, trials, done, later, engine } = make(t), touched = () => calls.filter(c => /scrape|refresh|remove/.test(c[0])).length
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }), repo = (await docs.add({ source: 'a/b' })).id
+  await done(); assert.deepEqual([trials.length, touched()], [0, 2], 'the first time there is nothing to lose')
+  jobs.trial = 'failed\n  Error: Root page not found'
+  // Weeks of it, by itself and by hand.
+  for (let i = 0; i < 3; i++) { later(7 * DAY); await done(); await done() }
+  docs.refresh(id); await done()
+  for (const d of [docs.get(id), docs.get(repo)]) assert.deepEqual([d.state, d.last, d.error, d.cuts], ['failed', 1e12, 'The site can not be read now, so what was read before stays. Root page not found', 0])
+  assert.equal(touched(), 2); assert.match((await docs.search({ query: 'q', library: 'x' }).catch(e => e.message)).toString(), /^$/, 'it is still searched')
+  assert.deepEqual([...new Set(trials.map(c => c[0]))], ['scrape_docs', 'get_job_info', 'remove_docs'], 'and nothing of a trial is left')
+  assert.equal(trials.filter(c => c[0] === 'remove_docs').length, trials.filter(c => c[0] === 'scrape_docs').length)
+  jobs.trial = 'cancelled'; docs.refresh(id); await done(); assert.equal(docs.get(id).error, 'The site can not be read now, so what was read before stays.')
+  // Slow is not away, but there is an end to it.
+  let looks = 0; jobs.trial = () => ++looks < 4 ? 'running' : 'completed'; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).error, touched()], ['ready', '', 3])
+  jobs.trial = 'running'; docs.pause = 0; docs.refresh(id); await done(); assert.match(docs.get(id).error, /too long/); assert.equal(trials.at(-2)[0], 'cancel_job'); assert.equal(touched(), 3)
+  // Changed or taken away while the trial ran.
+  jobs.trial = () => { docs.setEvery(id, 30); return 'completed' }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).every], ['ready', 30])
+  const now = touched(); let gone; jobs.trial = () => { gone ??= docs.remove(id); return 'completed' }; docs.refresh(id); await done(); await gone
+  assert.deepEqual([docs.get(id), touched()], [null, now + 1], 'only its removal')
+  const third = (await docs.add({ source: 'https://example.com/3', library: 'z' })).id; await done()
+  gone = null; jobs.trial = () => { gone ??= docs.remove(third); return 'failed' }; docs.refresh(third); await done(); await gone; assert.equal(docs.get(third), null, 'it does not come back by failing')
+  // The engine ends in the middle of a trial: it is taken up again when it is back.
+  jobs.trial = () => { engine.state = 'starting'; throw new Error('gone') }; docs.refresh(repo); await Promise.all(docs.busy); assert.equal(docs.get(repo).cuts, 1)
+  engine.state = 'ready'; jobs.trial = 'completed'; await done(); await done(); assert.equal(docs.get(repo).state, 'ready')
 })
 test('docs of which nothing was stored are not called ready', async t => {
   const gone = () => { throw new Error('Library x not found in store. Did you mean: y?') }
@@ -121,7 +150,8 @@ test('docs of which nothing was stored are not called ready', async t => {
   // Emptied behind the hub's back: there is nothing to refresh, so it is read from the start. Another trouble stays one.
   const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
   does.refresh_version = gone; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 1])
-  does.refresh_version = () => { throw new Error('the disk is full') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).error, scrapes()], ['the disk is full', before + 1])
+  does.refresh_version = () => { throw new Error('No pages found for x@latest. Use scrape_docs to index it first.') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 2])
+  does.refresh_version = () => { throw new Error('the disk is full') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).error, scrapes()], ['the disk is full', before + 2])
   assert.equal(engine.state, 'ready')
 })
 test('docs that fail are tried again a period later, not at every look', async t => {

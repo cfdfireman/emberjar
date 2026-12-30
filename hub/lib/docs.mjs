@@ -27,7 +27,9 @@ const WORDS = ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.txt', '**/*.ipynb', '**/
 const NOISE = ['**/test/**', '**/tests/**', '**/node_modules/**', '**/CHANGELOG*', '**/LICENSE*']
 const NAME = /^[\w.+#-]+$/
 // What the engine says of a library that it has nothing of.
-const NOTHING = /not found in store/i
+const NOTHING = /not found in store|^No pages found/i
+// So many looks a trial may take, which is about four minutes.
+const TRIES = 480
 /** The folder of an llms.txt, or null. The engine passes over such a file itself, and reads what it lists only when asked for the folder that it lies in. */
 const indexOf = url => { const m = /^(https?:\/\/[^/?#]+)(\/(?:[^?#]*\/)?)llms\.txt(?:[?#].*)?$/i.exec(url ?? ''); return m && { url: m[1] + m[2], isTop: m[2] === '/' } }
 const idOf = (library, version) => createHash('sha256').update(`${library}@${version}`).digest('hex').slice(0, 16)
@@ -54,9 +56,9 @@ export function sourceOf(typed) {
 }
 
 export class Docs {
-  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', token = () => '', free = at => { const d = statfsSync(at); return d.bavail * d.bsize } }) {
-    // model: the one for search by meaning, or ''. token: for GitHub, or ''. free: the bytes left on the disk.
-    Object.assign(this, { engine, now, fetch: f, log, model, token, free, line: Promise.resolve() })
+  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', token = () => '', free = at => { const d = statfsSync(at); return d.bavail * d.bsize }, pause = 500 }) {
+    // model: the one for search by meaning, or ''. token: for GitHub, or ''. free: the bytes left on the disk. pause: between two looks at a trial.
+    Object.assign(this, { pause, engine, now, fetch: f, log, model, token, free, line: Promise.resolve() })
     this.registry = join(folder, 'docs'); this.files = join(folder, 'files'); this.busy = new Set(); this.catalogue = null
     this.root = pathToFileURL(this.files + sep).href
     mkdirSync(join(this.files, 'uploads'), { recursive: true })
@@ -172,7 +174,7 @@ export class Docs {
     doc.model = this.model()
     delete doc.whole
     this.save(Object.assign(doc, { state: 'reading', job: '', error: '' }))
-    const work = this.read(doc, isNew).catch(e => this.fail(doc, e.message, this.engine.state !== 'ready')).finally(() => this.busy.delete(work))
+    const work = this.read(doc, isNew).catch(e => this.get(doc.id) && this.fail(doc, e.message, this.engine.state !== 'ready')).finally(() => this.busy.delete(work))
     this.busy.add(work)
   }
   hasTurn(doc) { return !this.isFull() && this.list().filter(d => d.state === 'reading' && d.id !== doc.id).length < (doc.later ? IN_BULK : AT_ONCE) }
@@ -209,10 +211,14 @@ export class Docs {
     }
     if (doc.kind === 'upload') url = pathToFileURL(this.uploaded(doc.file)).href
     const which = { library: doc.library, ...(doc.version && { version: doc.version }) }
-    let isWhole = isNew
-    if (index && !index.isTop && doc.last !== null) {
-      // Such a folder often has no page of its own, at which a refresh would stop. It is read anew, but only when the site is there: else what is stored would be lost.
-      await this.engine.call('fetch_url', { url: doc.url }); isWhole = true
+    // The folder of an index often has no page of its own, at which a refresh would stop.
+    let isWhole = isNew || Boolean(index && !index.isTop)
+    if (doc.last !== null && (doc.kind === 'web' || doc.kind === 'github')) {
+      await this.tryOut(doc, { url, ...far })
+      // Meanwhile it may have been taken away, or its period changed.
+      const now = this.get(doc.id)
+      if (!now) return
+      doc.every = now.every
     }
     if (doc.kind === 'npm' || doc.kind === 'pypi') {
       const { file, version, isSame } = await this.fetchPackage(doc)
@@ -227,6 +233,24 @@ export class Docs {
     const said = isWhole ? await whole() : await this.engine.call('refresh_version', which).catch(e => { if (NOTHING.test(e.message)) return whole(); throw e })
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
     this.save({ ...doc, state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
+  }
+
+  /**
+   * Reads one page under another name, to see that the site is there. A whole reading throws away what is stored before it has a single page,
+   * and a refresh takes out each page that the site says it does not have: with a site that is away, all would be lost. Throws when it is.
+   */
+  async tryOut(doc, how) {
+    const library = `emberjar-try-${doc.id}`
+    const job = /ID:\s*([0-9a-f-]{36})/i.exec(await this.engine.call('scrape_docs', { library, ...how, maxPages: 1, replace: true }))?.[1]
+    try {
+      for (let i = 0; job; i++) {
+        const said = await this.engine.call('get_job_info', { jobId: job }), state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
+        if (state === 'completed') return
+        if (state === 'failed' || state === 'cancelled') throw new Error(`The site can not be read now, so what was read before stays. ${/Error:\s*(.+)/i.exec(said)?.[1] ?? ''}`.trim())
+        if (i >= TRIES) { await this.engine.call('cancel_job', { jobId: job }); throw new Error('The site takes too long to answer, so what was read before stays.') }
+        await new Promise(r => setTimeout(r, this.pause))
+      }
+    } finally { await this.engine.call('remove_docs', { library }).catch(() => {}) }
   }
 
   /** The package itself, as the registry has it: its site keeps programs out, and this is the exact version. */
@@ -315,7 +339,7 @@ export class Docs {
   }
   /** The engine calls a reading completed also when it brought nothing at all. */
   async isEmpty(doc) {
-    try { return /^No pages found/.test(await this.engine.call('list_pages', { library: doc.library, ...(doc.version && { version: doc.version }), limit: 1 })) }
+    try { return NOTHING.test(await this.engine.call('list_pages', { library: doc.library, ...(doc.version && { version: doc.version }), limit: 1 })) }
     catch (e) { if (NOTHING.test(e.message)) return true; throw e }
   }
   /** The libraries that the engine fetches by itself right now: a site or a repository. The others are fetched here. */
