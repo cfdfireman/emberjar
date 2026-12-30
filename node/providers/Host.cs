@@ -38,6 +38,19 @@ public static class Host
         return app;
     }
 
+    /// <summary>The programs above a process, itself first, up to the desktop.</summary>
+    public static string[] Above(int pid)
+    {
+        var (all, names, time) = (Snapshot(), new List<string>(), StartOf(pid));
+        for (var at = pid; names.Count < 12 && all.TryGetValue(at, out var p); at = p.Parent)
+        {
+            if (at != pid) { if (StartOf(at) is not { } older || older > time) break; time = older; }
+            if (p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) break;
+            names.Add(p.Name);
+        }
+        return [.. names];
+    }
+
     static DateTime? StartOf(int pid)
     {
         try { using var p = Process.GetProcessById(pid); return p.StartTime; }

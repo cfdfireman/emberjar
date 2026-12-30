@@ -32,7 +32,7 @@ test('every label of the tray app stands in it', t => {
 })
 test('every way within the page leads somewhere', () => {
   const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
-  const known = new Set([...['live', 'docs', 'history', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const known = new Set([...['live', 'docs', 'history', 'vault', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
   const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
   assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
   for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)
@@ -75,13 +75,19 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  const byName = ['live', 'docs', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })
 test('what happens when the address changes is told the same way everywhere', () => {
   const told = JSON.stringify(tasks.find(i => i.id === 'address').more), hub = read('node/providers/Hub.cs')
   assert.match(hub, /Setup\?\.Follow\(url, found\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/); assert.match(read('hub/public/app.js'), /set it right in the AI tools they connected/)
+})
+test('what is told of the vault is so', () => {
+  const vault = read('hub/lib/vault.mjs'), told = JSON.stringify(tasks.filter(i => i.id.startsWith('vault')))
+  assert.match(vault, /TRIES = 5, REST = 10 \* 60_000/); assert.match(told, /After 5 wrong tries the server waits 10 minutes/); assert.match(vault, /HOUR = 3_600_000/)
+  const at = join(root, '../Claude-Live-Status/tray')
+  if (existsSync(join(at, 'src/Vault.cs'))) { const s = ['src/Vault.cs', 'src/AskWindow.cs', 'src/Runner.cs', 'cli/emberjar.cs'].map(f => readFileSync(join(at, f), 'utf8')).join(''); for (const part of ['ShortestMaster = 16', 'FromMinutes(5)', 'Refused = 125', 'args[0] == "list"', '"--why"']) assert.ok(s.includes(part), part) }
 })
 test('a task is found by words from anywhere in it', () => {
   assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['meaning'])

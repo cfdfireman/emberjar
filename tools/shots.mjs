@@ -15,7 +15,7 @@ const { chromium } = createRequire(join(hub, 'package.json'))('playwright')
 const pause = ms => new Promise(r => setTimeout(r, ms))
 mkdirSync(to, { recursive: true })
 const kept = process.env.SHOTS_DATA, data = kept || mkdtempSync(join(tmpdir(), 'emberjar-shots-'))
-if (kept) for (const old of ['keys', 'codes', 'history.db']) rmSync(join(kept, old), { recursive: true, force: true })
+if (kept) for (const old of ['keys', 'codes', 'history.db', 'activity.json']) rmSync(join(kept, old), { recursive: true, force: true })
 const admin = new Keys(data).make('admin', 'Sign-in').token
 // As the installer sets it up.
 mkdirSync(join(data, 'home/releases'), { recursive: true })
@@ -59,6 +59,12 @@ try {
   await ask('POST', '/api/history', { v: 1, talks: [
     talk('codex', 'Codex', 'c', 'Show the cart total in the header', 'website', 400, 'Show the cart total in the header, also on a phone.', 'It now stands beside the cart sign. On a phone only the number shows.'),
     talk('opencode', 'OpenCode', 'd', 'Move the site to the new server', 'website', 6000, 'Which steps are left for the move?', 'Two: change the DNS entry, then switch the old server off after a day.')] }, laptop)
+  const V = 'a1'.repeat(8), D = 'b2'.repeat(8), box = Buffer.from('made up, nothing is in it').toString('base64'), safe = (what, more, pc = desk) => ask('POST', '/api/vault', { do: what, vault: V, device: D, ...more }, pc)
+  if (kept) await ask('DELETE', '/api/vault')
+  await safe('make', { rescue: { box, check: '0'.repeat(64) } })
+  for (const [n, name, about, env, only] of [[1, 'github-token', 'Releases and issues of the shop', 'GITHUB_TOKEN', ['gh release', 'gh issue']], [2, 'npm-publish', 'Publishes the website’s packages', 'NPM_TOKEN', ['npm publish']], [3, 'weather-api', 'Test key for the weather service', 'WEATHER_KEY', []]]) await safe('put', { item: { id: String(n).repeat(16), name, about, env, only, changed: Date.now() - n * 86_400_000, box } })
+  await safe('ask', { device: 'c3'.repeat(8), pub: box, proof: box }, laptop)
+  await safe('used', { names: ['npm-publish'], how: 'no', by: 'Copilot', what: 'npm publish --access public', why: 'To release version 2' }); await safe('used', { names: ['github-token'], how: 'once', by: 'Claude Code', what: 'gh release list --repo shop/web', why: 'To see which version is out' })
   await call(claude, 'search_history', { query: 'cart total rounding', why: 'To see how it was settled before' })
   await call(claude, 'search_docs', { query: 'use form actions', library: 'react', why: 'To send the order form without a page reload' })
   await call(codex, 'search_docs', { query: 'timeouts', library: 'httpx', why: 'The link check hangs on slow sites' })
@@ -89,7 +95,7 @@ try {
     await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
     await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)
-    for (const name of ['connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
+    for (const name of ['vault', 'connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
     await page.evaluate(() => { location.hash = 'howto' }); await pause(400); await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true })); await open('howto'); await open('about')
     await context.close()
   }

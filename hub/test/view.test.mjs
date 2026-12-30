@@ -4,7 +4,7 @@ import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
-import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, readingOf, shelfOf, short, WEB, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
+import { ago, amount, arrange, besides, coals, contactOf, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, readingOf, shelfOf, short, WEB, limitsOf, logOf, memoryOf, moved, OTHERS, PARTS, presetsBy, reach, reportOf, route, setupOf, shown, smallLoads, snippet, span, speed, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -158,7 +158,7 @@ test('what a computer sends is told in plain words', () => {
   const c = contactOf({ since: 0, why: [], at: 0, kinds: [kind('changed', 3), kind('regular', 1), kind('picture', 9), kind('docs', 2)] }); assert.equal(c.words, '4 status reports, 4 KB, in the last minute'); assert.equal(c.real, 2); assert.match(c.all[0].title, /something changed/)
   assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since the server started', []])
   assert.deepEqual(besides([{ name: 'Desk', contact: { kinds: [kind('changed', 2)] } }, { name: 'New', contact: null }]), ['Desk: 2 status reports, 2 KB, in the last minute'])
-  for (const k of ['changed', 'clock', 'regular', 'picture', 'docs', 'history', 'setup']) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 7)
+  for (const k of CONTACTS) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 8)
 })
 test('a report is readable, and nothing in it is left out', () => {
   const raw = JSON.stringify({ v: 1, app: 'tray 0.13.0', os: 'windows', setup: { history: 'new', tools: [{ name: 'Codex', on: true }, { name: 'Cursor', on: false }] }, tools: [{ name: 'Claude', state: 'working', word: '', model: 'Opus', source: 'VS Code', at: '2026-12-28T12:00:00Z', there: true, web: { asked: 1000, got: 0, bytes: 5000 }, ai: { asked: 0, got: 1000 }, lines: [{ text: 'shop', depth: 0, about: '1 of 2', time: '' }, { text: 'Build', depth: 1, time: '5s' }] }, { name: 'Codex', there: false }] })
@@ -174,7 +174,7 @@ test('memory: two lines, from nothing up, and what the pointer finds', () => {
   assert.deepEqual([lasted(0, 59 * 60_000), lasted(0, 61 * 60_000), lasted(0, 1500 * 60_000)], ['59 min', '1 h 1 min', '1 d 1 h'])
 })
 test('the log by who asked, and routine traffic apart from the rest', () => {
-  const log = [{ tool: 'automatic lookup' }, { tool: 'search_docs' }, { tool: WEB }]; assert.deepEqual(Object.keys(KINDS).map(k => logOf(log, k).length), [3, 1, 1, 1]); assert.equal(WEB, SAME)
+  const log = [{ tool: 'credential' }, { tool: 'automatic lookup' }, { tool: 'search_docs' }, { tool: WEB }]; assert.deepEqual(Object.keys(KINDS).map(k => logOf(log, k).length), [4, 1, 1, 1, 1]); assert.equal(WEB, SAME)
   const lane = (what, on = true, more) => ({ link: pcs[0].id, way: 'up', what, on, at: 5, bytes: 10, rate: 5, ...more }), two = pcs.map(p => ({ ...p, online: true }))
   let f = flows([lane('live status'), lane('react docs', false)], two); assert.deepEqual([f.isIdle, f.isRoutine, f.ways.pcs[0].pc.up.isRoutine], [false, true, true])
   f = flows([lane('live status'), lane('react docs')], two); assert.deepEqual([f.isRoutine, f.ways.pcs[0].pc.up.isRoutine, f.lines.at(-1).what], [false, false, 'live status']); assert.equal(flows([], two).isRoutine, false)
@@ -184,6 +184,8 @@ test('a lookup says what for, where it went and why', () => {
   assert.deepEqual(of({ tool: 'search_docs', library: 'react', why: 'to write a form' }), ['Searched the docs', 'Emberjar’s own library (react), nothing went to the internet', 'to write a form'])
   assert.deepEqual(of({ tool: 'search_docs', to: 'devdocs.io' }), ['Searched the docs', 'Emberjar did not have it and gets it from devdocs.io', 'The AI tool gave no reason'])
   assert.match(of({ tool: 'fetch_page', to: 'x.example' })[1], /^Through Emberjar to x\.example$/); assert.match(of({ tool: 'fetch_page' })[1], /to the internet/)
+  for (const [how, words] of [['once', /allowed it once/], ['no', /you said no/], ['odd', /^Asked/]]) assert.match(lookupOf({ tool: 'credential', how, to: 'github-token', ok: how === 'once' }).deed, words)
+  assert.match(lookupOf({ tool: 'credential', how: 'once', to: 'github-token', ok: true, why: 'x' }).where, /^github-token, used on that computer/); assert.match(lookupOf({ tool: 'credential', how: 'no', to: 'a', ok: false }).where, /not used/); assert.match(lookupOf({ tool: 'list_credentials', ok: true }).where, /names only/)
   assert.match(of({ tool: 'search_history' })[1], /conversation history/); assert.match(of({ tool: 'agent_status' })[1], /live status/); assert.match(of({ tool: 'automatic lookup' })[2], /go along with the prompt/)
   assert.deepEqual(of({ tool: WEB, to: 'api.github.com', why: 'the latest version' }), ['Looked up on the internet', 'From the computer straight to api.github.com, past Emberjar', 'the latest version']); assert.match(of({ tool: WEB })[1], /straight to the internet/)
   assert.match(of({ tool: 'search_docs', ok: false })[1], /It failed$/); assert.equal(of({ tool: 'new_one' })[0], 'new_one')
@@ -193,6 +195,7 @@ test('system resources in words, and only what is known', () => {
   const GB = 1024 ** 3
   assert.deepEqual(loadOf({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: { used: 375 * GB, all: 931 * GB } }), [{ name: 'Processor', used: 7, words: '' }, { name: 'Memory', used: 33, words: '5.2 of 16 GB' }, { name: 'Disk', used: 40, words: '375 of 931 GB' }])
   assert.deepEqual(loadOf({ cpu: null, memory: null, disk: null }), []); assert.deepEqual(loadOf(null), [])
+  assert.deepEqual(smallLoads({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: null }), [{ name: 'CPU', used: 7, tip: 'Processor of the server: 7 % in use' }, { name: 'Memory', used: 33, tip: 'Memory of the server: 33 % in use, 5.2 of 16 GB' }]); assert.deepEqual(smallLoads(null), [])
   const words = reportOf(JSON.stringify({ v: 1, app: 'a', tools: [], pc: { cpu: 3, used: GB, memory: 2 * GB, filled: null, disk: null }, webs: [{ by: 'Claude', what: 'x', to: 'y', why: 'z' }, { by: 'Codex', what: 'x', to: 'y', why: '' }] }))
   assert.deepEqual(words.slice(1).map(p => p.points), [['processor 3 %, memory 1 of 2 GB'], ['Claude: x, at y, because: z', 'Codex: x, at y']])
 })

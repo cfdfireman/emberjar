@@ -103,6 +103,7 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `search_history` | what was said earlier, in all tools and on all computers that send it |
 | `read_conversation` | one of those conversations |
 | `save_note` | leaves a short note there for the other AI tools |
+| `list_credentials` | the names of the credentials it may ask to use, and how. Never a credential |
 
 ### Without asking
 
@@ -115,6 +116,18 @@ It works in Claude Code, Codex (type `/hooks` there once to allow it) and Gemini
 Search is by words. For search by meaning too, name an embedding model in the settings, such as one in your own Ollama. Docs you already have are then read again for it.
 
 Both kinds of MCP are spoken: 2026-07-28 and the versions before it, back to 2025-03-26.
+
+## Credentials
+
+Tokens and keys that AI tools and your own scripts may use without seeing them. It needs Windows and tray app 0.15.0: right-click its icon,
+choose **Credentials...** and pick a passphrase. An AI tool runs its command through `emberjar run --with <name> -- <command>`; the tray app shows
+you the exact command, and only when you allow it runs it with the credential and hides that in the output. Each request stands under Activity.
+
+This server is only the place where they are kept. It gets them locked and has no key, so a stolen server or backup shows names and rules, not
+credentials. That is also why they can't be typed on its page. The recovery code, or a master password if you set one, brings them back after a new
+Windows. The server gives out what these open only to who has shown to know them, and allows 5 wrong tries in 10 minutes.
+
+A command you allow has the credential, and harmful software under your own name on the PC is not kept out. Use tokens you can replace.
 
 ## What leaves a computer
 

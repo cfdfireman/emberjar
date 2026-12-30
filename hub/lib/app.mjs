@@ -8,6 +8,7 @@ import { lookUp } from './lookup.mjs'
 import { looksOf } from './status.mjs'
 import { Setups } from './setup.mjs'
 import { asked, STATUS } from './traffic.mjs'
+import { NotSo } from './vault.mjs'
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', json: 'application/json', ps1: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8' }
 const PAGE = { '/': 'index.html', '/app.js': 'app.js', '/view.js': 'view.js', '/help.js': 'help.js', '/languages.js': 'languages.js', '/style.css': 'style.css', '/icon.svg': 'icon.svg', '/manifest.json': 'manifest.json' }
@@ -40,7 +41,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, system, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, system, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
@@ -87,7 +88,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(),
     keys: keys.list().filter(k => k.role !== 'computer'), update: { ...update.state, isPossible: update.isPossible },
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -169,6 +170,19 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const kept = history.put(key.name, sent)
       if (kept === null) throw new Refused(400, 'That is no history.')
       return send(r, 200, { kept })
+    }
+    if (at === '/api/vault' && bearer(q) && keys.check(bearer(q))?.role === 'computer') {
+      const key = who(q, 'computer')
+      if (q.method === 'GET') { contacts.add(key.id, 'vault'); return send(r, 200, vault.give(url.searchParams.get('device') ?? '')) }
+      if (q.method !== 'POST') throw new Refused(405, 'That is not how to ask.')
+      const m = await json(q, 200_000)
+      contacts.add(key.id, 'vault', q.bytes)
+      if (m.do === 'used') {
+        const line = vault.used({ ...m, by: `${key.name}: ${m.by}` })
+        if (!line) throw new Refused(400, 'That is no use of a credential.')
+        activity.add(line)
+      } else try { vault.act(key.name, m) } catch (e) { throw e instanceof NotSo ? new Refused(409, e.message) : e }
+      return send(r, 200, vault.give(typeof m.device === 'string' ? m.device : ''))
     }
     if (is('POST', '/api/connect')) {
       const key = who(q, 'computer'), token = keys.connect(key, await json(q, 10_000))
@@ -256,6 +270,9 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       return send(r, 200, state())
     }
     if (is('POST', '/api/update')) { update.check().catch(e => log(e.message)); return send(r, 202, { ok: true }) }
+    if (is('DELETE', '/api/vault')) { vault.clear(); return send(r, 200, state()) }
+    const [, part, one] = /^\/api\/vault\/(items|devices)\/([0-9a-f]{16})$/.exec(at) ?? []
+    if (part && q.method === 'DELETE' && vault.remove(part, one)) return send(r, 200, state())
     const [, kind, id, what] = /^\/api\/(keys|docs)\/([0-9a-f]+)(?:\/(refresh))?$/.exec(at) ?? []
     let isDone = null
     if (kind === 'keys' && q.method === 'DELETE') { isDone = keys.revoke(id); if (isDone) { gone(id); status.tell() } }
@@ -279,7 +296,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }
-    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell)], clock = setInterval(tell, 2000)
+    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell), vault.listen(tell)], clock = setInterval(tell, 2000)
     r.on('close', () => { for (const d of deaf) d(); clearInterval(clock) })
     tell()
   }

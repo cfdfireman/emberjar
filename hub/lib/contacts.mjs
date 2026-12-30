@@ -3,7 +3,7 @@
 export const MINUTE = 60_000
 const LARGEST = 200_000, MOST = 600
 /** Why a computer calls. The first three are its report on how the AI tools are, which goes on all the time. */
-export const KINDS = ['changed', 'clock', 'regular', 'picture', 'docs', 'history', 'setup']
+export const KINDS = ['changed', 'clock', 'regular', 'picture', 'docs', 'history', 'setup', 'vault']
 
 const line = l => ({ ...l, time: '', runs: 0 })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)

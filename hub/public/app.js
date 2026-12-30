@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, arrange, besides, coals, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, readingOf, shelfOf, short, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
+import { ago, amount, arrange, besides, coals, COLUMNS, contactOf, daysOf, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, readingOf, shelfOf, short, smallLoads, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, WAYS, widgetName, WIDGETS } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -224,7 +224,7 @@ const SHOWN = {
   contact: () => card('What your computers send', '', none('Mostly how your AI tools are doing, so that this page is right at any moment. Real lookups stand under Activity.'), state.computers.length ? state.computers.map(contactWith) : none('No computer is here yet.')),
   lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(l => lookupLine(l)), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
   system: () => { const some = state.computers.filter(c => c.online && c.pc), silent = state.computers.filter(c => c.online && !c.pc)
-    return card('System resources', '', state.system && loads('This server', state.system), some.map(c => loads(c.name, c.pc)), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
+    return card('System resources', '', state.computers.every(c => !c.online) && none('No computer is online.'), some.map(c => loads(c.name, c.pc)), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
   server: () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
     return card('This server', `version ${state.version}`, h('p', {}, `Running for ${lasted(state.began)}. The docs engine is ${state.engine === 'ready' ? 'ready' : 'starting'}. ${state.update.word || 'Not looked for updates yet'}.`), c,
       m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) },
@@ -280,7 +280,7 @@ function widget(id, column) {
 }
 function live() {
   const at = layout(), some = COLUMNS.filter(c => local.isArranging || at[c].length > 0)
-  return [h('div', { className: 'top' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), h('div', { className: 'row' }, h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
+  return [h('div', { className: 'top' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), h('div', { className: 'row' }, state.system && h('div', { className: 'mini', role: 'group', ariaLabel: 'How busy the server is' }, smallLoads(state.system).map(l => h('div', { className: 'limit', tip: l.tip }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used)))), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
     local.isArranging && h('section', { className: 'shelf stack' }, h('p', {}, 'Drag a widget by its name, or use its buttons or the arrow keys. It stays that way on every device that opens this page.'),
       at.off.length > 0 && h('h2', {}, 'Widgets you can add'), at.off.length > 0 && h('div', { className: 'offers' }, at.off.map(id => h('button', { id: `w-show-${id}`, tip: TIPS.showWidget, onclick: () => { const name = widgetName(id, state.computers), to = WIDGETS[id.split(':')[0]].at; place(moved(layout(), id, to === 'off' ? 'right' : to, 0), `${name} is back at the top`) } }, h('strong', {}, `+ ${widgetName(id, state.computers)}`), h('span', { className: 'soft' }, WIDGETS[id.split(':')[0]].about)))),
@@ -387,6 +387,26 @@ const history = () => {
       h('p', { className: 'soft' }, `${talks} conversation${talks === 1 ? '' : 's'} with ${count} message${count === 1 ? '' : 's'}, ${amount(bytes)}. Whoever has a key for AI tools can search them.`),
       computers.length > 0 && h('div', { className: 'pick' }, computers.map(c => h('button', { className: 'quiet', tip: TIPS.forgetPc, onclick: act(async () => { if (confirm(`Delete all ${c.talks} conversations from ${c.name}? This can’t be undone.`)) { await ask('DELETE', `/api/history?computer=${encodeURIComponent(c.name)}`); local.past = null; toast('Deleted') } }) }, `Delete those from ${c.name}`)),
         h('button', { className: 'quiet', tip: TIPS.forgetAll, onclick: act(async () => { if (confirm(`Delete the whole history, ${talks} conversations? This can’t be undone.`)) { await ask('DELETE', '/api/history'); local.past = null; toast('Deleted') } }) }, 'Delete all')))))] }
+
+// --- vault ---
+const drop = (kind, x, words) => act(async () => { if (!confirm(words)) return; state = await ask('DELETE', `/api/vault/${kind}/${x.id}`); toast('Removed'); draw(true) })
+const vault = () => {
+  const v = state.vault, inIt = v?.devices.filter(d => d.state === 'in') ?? []
+  return [h('div', { className: 'stack' }, top('Credentials for your AI tools', 'vault-use'), h('p', { className: 'soft' }, 'Tokens and keys your AI tools and scripts may use, each time with your permission in the tray app, without ever seeing them. This server only keeps them locked and can’t open them, so you add and change them in the tray app.')),
+    !v ? h('section', { className: 'stack' }, h('h2', {}, 'There is no vault yet'), steps(['On a Windows PC with the tray app, connected to this server, right-click its icon by the clock.'], ['Choose ', b('Credentials...'), ' and pick a passphrase.'], ['Write down the recovery code it shows.'], ['Add a token, and ask your AI tool to use it.']), h('div', {}, h('a', { href: '#howto/vault-start', tip: TIPS.steps }, 'All steps')))
+    : h('div', { className: 'cols' },
+      h('section', { className: 'stack' }, h('h2', {}, 'What is in it'), v.items.length === 0 ? h('p', { className: 'soft' }, 'Nothing yet. Add a credential in the tray app, under Credentials.')
+        : h('ul', { className: 'list' }, v.items.map(i => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, i.name), h('span', {}, i.about || 'No description'),
+          h('span', { className: 'soft' }, `As ${i.env}, for ${i.only.length ? `commands that begin with ${i.only.join(' or ')}` : 'any command you allow'}. Changed ${ago(i.changed)} on ${i.by}, ${i.used ? `last used ${ago(i.used)}` : 'not used yet'}.`)),
+          h('button', { className: 'quiet', tip: TIPS.dropItem, ariaLabel: `Remove ${i.name}`, onclick: drop('items', i, `Delete ${i.name} for all your computers? This can’t be undone.`) }, 'Remove')))),
+        h('p', {}, h('a', { href: '#activity', tip: TIPS.activity }, 'What they were used for'))),
+      h('div', { className: 'stack wide' },
+        h('section', { className: 'stack' }, h('h2', {}, 'Computers'), h('ul', { className: 'list' }, v.devices.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, d.name), h('span', { className: 'soft' }, d.state === 'in' ? `Let in ${ago(d.made)}` : 'Asks to be let in. Type its code on a computer that is in the vault')),
+          h('button', { className: 'quiet', tip: TIPS.dropPc, ariaLabel: `Remove ${d.name}`, onclick: drop('devices', d, `${d.name} gets nothing from the vault any more. ${inIt.length === 1 && d.state === 'in' ? 'It is the only computer in it: without the recovery code or master password nobody can open the vault again. ' : ''}If it was lost or stolen, also replace the credentials themselves where you got them. Remove it?`) }, 'Remove')))) ),
+        h('section', { className: 'stack' }, h('h2', {}, 'If you get locked out'), h('p', {}, `The recovery code opens the vault on any computer. ${v.hasMaster ? 'So does your master password.' : 'You can also set a master password: there is none yet.'} Both are looked after in the tray app, under Credentials, Ways back in. This server knows neither.`),
+          h('p', {}, h('a', { href: '#howto/vault-back', tip: TIPS.steps }, 'Get back in'))),
+        h('section', { className: 'stack' }, h('h2', {}, 'Start over'), h('p', { className: 'soft' }, 'Deletes the vault with all that is in it, for all computers.'), h('div', {}, h('button', { className: 'quiet', tip: TIPS.dropVault, onclick: act(async () => { if (prompt('This deletes all credentials for all computers and can’t be undone. Type delete to go on.')?.trim().toLowerCase() !== 'delete') return; state = await ask('DELETE', '/api/vault'); toast('Deleted'); draw(true) }) }, 'Delete the vault')))))]
+}
 
 // --- connect ---
 const TRAY = 'https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray'
@@ -512,7 +532,7 @@ const about = () => [h('div', { className: 'stack' }, h('h1', {}, 'About Emberja
     h('section', { className: 'stack' }, h('h2', {}, 'Links'), h('ul', { className: 'plain' }, ABOUT.links.map(([words, link]) => h('li', {}, rich(`[${words}](${link})`)))), h('p', { className: 'soft' }, 'Free and open source, under the MIT licence.')))]
 
 // --- all of it ---
-const PAGES = { live, docs, history, connect, activity, settings, howto, about }
+const PAGES = { live, docs, history, vault, connect, activity, settings, howto, about }
 const pageOf = hash => { const at = hash.slice(1).split('/')[0]; return Object.hasOwn(PAGES, at) ? at : 'live' }
 let drawn = '', isPressed = false
 // A button that is being pressed must not be replaced under the finger.
