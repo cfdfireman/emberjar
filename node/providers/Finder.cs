@@ -54,7 +54,13 @@ public sealed class Finder(HttpMessageHandler? via = null, Func<IPAddress, int, 
     public async Task<bool> IsOurs(string url, string token, CancellationToken stop) =>
         !Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != Uri.UriSchemeHttp || !IPAddress.TryParse(at.Host.Trim('[', ']'), out _) || await IsSame(url, token, stop).ConfigureAwait(false);
 
-    async Task<bool> IsSame(string hub, string token, CancellationToken stop)
+    /// <summary>Whether the hub of this key stands behind this https address: its certificate shows only that the name is right, not whose it is.</summary>
+    public Task<bool> IsSecure(string url, string token, CancellationToken stop) => IsSame(url, token, stop, "https", url);
+
+    /// <summary>Whether the hub takes this computer without encryption. It says no where the person wants only https, and nobody else can say yes for it.</summary>
+    public Task<bool> IsPlain(string url, string token, CancellationToken stop) => IsSame(url, token, stop, "plain", new Uri(url).Authority + " plain");
+
+    async Task<bool> IsSame(string hub, string token, CancellationToken stop, string field = "proof", string? of = null)
     {
         if (token.Split('_', 3) is not ["ej", var id, var secret]) return false;
         var nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -63,7 +69,7 @@ public sealed class Finder(HttpMessageHandler? via = null, Func<IPAddress, int, 
         try
         {
             using var doc = JsonDocument.Parse(text);
-            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(doc.RootElement.Text("proof")), Encoding.UTF8.GetBytes(Proof(secret, nonce, new Uri(hub).Authority)));
+            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(doc.RootElement.Text(field)), Encoding.UTF8.GetBytes(Proof(secret, nonce, of ?? new Uri(hub).Authority)));
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
     }

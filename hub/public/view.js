@@ -259,6 +259,7 @@ export const WIDGETS = {
   lanes: { name: 'Traffic list', about: 'The same in words, with amounts', at: 'right' },
   contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'middle' },
   waiting: { name: 'Needs a look', about: 'Tools that wait for you, go around in circles, hang or have a full memory', at: 'right' },
+  day: { name: 'Your day', about: 'When which AI tool worked today', at: 'middle' },
   left: { name: 'Time left', about: 'What is at work and when it may be done', at: 'off' },
   handoffs: { name: 'Handoffs', about: 'Work one AI tool left for another', at: 'right' },
   costs: { name: 'Costs', about: 'What today’s tokens cost at the makers’ API prices', at: 'right' },
@@ -424,3 +425,52 @@ export function skillGroups(all, show = 'all') {
 /** Text with its blocks of code apart, also while the last one is still being written. */
 export const blocks = text => text.split(/^```/m).map((part, i) => i % 2 ? { code: part.replace(/^[^\n]*\n?/, '').replace(/\n$/, '') } : { text: part.trim() }).filter(b => b.code !== undefined || b.text)
 export const STATES = { open: 'waits', taken: 'taken', done: 'finished', replaced: 'replaced' }
+
+// --- the day's timeline ---
+export const DID = { working: 'Working', waiting: 'Waiting for you', stuck: 'Stuck or stopped' }
+const HOUR = 3_600_000, MOST_LANES = 5
+/** From one midnight to the next where the person is. A day may have 23 or 25 hours. */
+export function dayRange(day) { const [y, m, d] = day.split('-').map(Number); return { from: new Date(y, m - 1, d).getTime(), to: new Date(y, m - 1, d + 1).getTime() } }
+/** How many hours of work, in words. */
+export const workedFor = ms => { const min = Math.round(ms / 60_000); return min < 1 ? 'under 1 min' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` }
+/** The timeline as it is drawn: only the hours that have something, places in percent, and sessions at the same time beneath each other. */
+export function timelineOf(day) {
+  const every = day.computers.flatMap(c => c.tools.flatMap(t => t.stretches))
+  if (every.length === 0) return null
+  const first = every.reduce((n, s) => Math.min(n, s.from), Infinity), last = every.reduce((n, s) => Math.max(n, s.to), 0), hourOf = (at, way) => day.from + Math[way]((at - day.from) / HOUR) * HOUR
+  // A few minutes alone would fill the whole width and look like a day of work.
+  let from = hourOf(first, 'floor'), to = Math.min(day.to, Math.max(hourOf(last, 'ceil'), from + 4 * HOUR))
+  from = Math.max(day.from, Math.min(from, to - 4 * HOUR))
+  const wide = to - from, at = x => (x - from) / wide * 100, hours = wide / HOUR, step = hours <= 6 ? 1 : hours <= 12 ? 2 : hours <= 18 ? 3 : 4
+  const ticks = []; for (let x = from; x < to; x += step * HOUR) ticks.push({ at: x, x: at(x) })
+  const rows = day.computers.flatMap(c => c.tools.map(t => {
+    const ends = []
+    const marks = [...t.stretches].sort((a, b) => a.from - b.from).map(s => {
+      let lane = ends.findIndex(e => e <= s.from)
+      if (lane < 0) lane = ends.length < MOST_LANES ? ends.length : ends.indexOf(Math.min(...ends))
+      ends[lane] = Math.max(ends[lane] ?? 0, s.to)
+      return { ...s, lane, x: at(s.from), wide: Math.max(.35, at(s.to) - at(s.from)) }
+    })
+    return { computer: c.name, name: t.name, worked: t.worked, waited: t.waited, lanes: ends.length, marks }
+  })).sort((a, b) => b.worked - a.worked)
+  return { from, to, ticks, rows }
+}
+/** One stretch in words. */
+export function stretchWords(s, clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) {
+  const what = [s.title, s.project !== s.title && s.project].filter(Boolean).join(', ')
+  return `${clock(s.from)} to ${clock(s.to)}, ${workedFor(s.to - s.from)}: ${DID[s.state].toLowerCase()}${what ? `. ${what}` : ''}`
+}
+
+// --- https, messages and backups in the settings ---
+/** How https stands, and whether that is good, bad or on its way. */
+export function httpsWords(v, date = at => new Date(at).toLocaleDateString()) {
+  if (v.state === 'ready') return { look: v.error ? 'bad' : 'good', text: `On. The certificate for ${v.name} is good until ${date(v.until)} and is renewed by itself.${v.error ? ` The last try to renew it failed: ${v.error}` : ''}` }
+  if (v.state === 'getting') return { look: 'soft', text: `Getting the certificate for ${v.name}. This takes a few minutes.` }
+  if (v.state === 'failed') return { look: 'bad', text: `It did not work: ${v.error} It is tried again by itself, and at once when you save.` }
+  return { look: 'soft', text: 'Off. What goes between your computers and this server can be read by others in your network.' }
+}
+export function alertWords(v, now = Date.now()) {
+  if (v.state === 'off') return { look: 'soft', text: 'Off. Enter an address below to switch it on.' }
+  const last = v.last ? ` The last message went out ${ago(v.last, now)}.` : ' None was sent yet.'
+  return v.state === 'failing' ? { look: 'bad', text: `The last message did not go out: ${v.error}` } : { look: 'good', text: `On.${last}` }
+}

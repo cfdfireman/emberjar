@@ -4,7 +4,7 @@ import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
-import { ago, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayWords, embers, flowPlan, flows, flowWords, headline, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -123,13 +123,13 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
 test('widgets: the usual layout, and each new one in its usual place', () => {
   const usual = arrange(undefined, pcs)
-  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact'], right: ['flow', 'lanes', 'waiting', 'handoffs', 'costs'], off: ['left', 'limits', 'docs', 'history'] })
-  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact'])
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact', 'day'], right: ['flow', 'lanes', 'waiting', 'handoffs', 'costs'], off: ['left', 'limits', 'docs', 'history'] })
+  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact', 'day'])
   // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
   const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
-  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact'], ['jar', 'lanes', 'waiting', 'handoffs', 'costs']], 'kept with two columns: the computers go to the middle, all else stays');
-  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact'], right: ['server', 'flow', 'waiting', 'handoffs', 'costs'], off: ['lanes', 'left', 'limits', 'docs', 'history'] })
-  const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
+  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact', 'day'], ['jar', 'lanes', 'waiting', 'handoffs', 'costs']], 'kept with two columns: the computers go to the middle, all else stays');
+  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact', 'day'], right: ['server', 'flow', 'waiting', 'handoffs', 'costs'], off: ['lanes', 'left', 'limits', 'docs', 'history'] })
+  const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact', 'day'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
   const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
 })
 test('widgets: moved by hand, by steps, and off', () => {
@@ -241,4 +241,28 @@ test('what the new abilities did stands in words, and each has its reason', () =
 
 test('looking up beforehand is promised only where the question passes through the hub', () => {
   assert.match(reach('openai'), /looks up what fits/); assert.doesNotMatch(reach('openwebui'), /looks up what fits/); assert.match(reach('openwebui'), /good with tools/)
+})
+
+test('the timeline: only hours that have something, sessions at the same time beneath each other', () => {
+  const H = 3_600_000, from = new Date(2026, 5, 1).getTime(), put = (a, b, state = 'working', title = 'Cart', project = 'shop') => ({ from: from + a * H, to: from + b * H, state, title, project })
+  const day = (tools, more = {}) => ({ from, to: from + 24 * H, computers: [{ name: 'Desk', tools }], ...more })
+  assert.equal(timelineOf(day([])), null)
+  const t = timelineOf(day([{ name: 'Codex', worked: H, waited: 0, stretches: [put(9, 10)] }, { name: 'Claude', worked: 3 * H, waited: 0, stretches: [put(10, 12), put(8.5, 10), put(9, 11, 'waiting')] }]))
+  assert.deepEqual([(t.from - from) / H, (t.to - from) / H], [8, 12]); assert.deepEqual(t.rows.map(r => [r.name, r.lanes]), [['Claude', 2], ['Codex', 1]], 'who worked most stands first')
+  assert.deepEqual(t.rows[0].marks.map(m => [m.lane, m.x, m.wide]), [[0, 12.5, 37.5], [1, 25, 50], [0, 50, 50]]); assert.equal(t.ticks.length, 4)
+  // A short stretch gets four hours around it, also at the end of a day, and can still be seen.
+  const late = timelineOf(day([{ name: 'A', worked: 1, waited: 0, stretches: [put(23.5, 23.501)] }])); assert.deepEqual([(late.from - from) / H, (late.to - from) / H], [20, 24]); assert.equal(late.rows[0].marks[0].wide, .35)
+  assert.deepEqual([[0, 24], [0, 11], [0, 17]].map(([a, b]) => { const x = timelineOf(day([{ name: 'A', worked: 1, waited: 0, stretches: [put(a, b)] }])).ticks; return (x[1].at - x[0].at) / H }), [4, 2, 3])
+  // No more than five beneath each other: the rest shares a place with the one that ends first.
+  assert.deepEqual(timelineOf(day([{ name: 'A', worked: 1, waited: 0, stretches: [1, 2, 3, 4, 5, 6].map(n => put(8, 8 + n)) }])).rows[0].marks.map(m => m.lane), [0, 1, 2, 3, 4, 0])
+  const clock = at => String((at - from) / H)
+  assert.equal(stretchWords(put(9, 10.5), clock), '9 to 10.5, 1 h 30 min: working. Cart, shop'); assert.equal(stretchWords(put(9, 9.1, 'stuck', 'shop', 'shop'), clock), '9 to 9.1, 6 min: stuck or stopped. shop'); assert.equal(stretchWords(put(9, 10, 'waiting', '', ''), clock), '9 to 10, 1 h: waiting for you')
+  assert.deepEqual([0, 29_000, 59 * 60_000, 3 * H].map(workedFor), ['under 1 min', 'under 1 min', '59 min', '3 h'])
+  const r = dayRange('2026-06-01'); assert.deepEqual([r.from, r.to], [from, new Date(2026, 5, 2).getTime()])
+})
+test('https and messages say how they stand', () => {
+  const date = () => 'May 1', v = more => ({ state: 'ready', name: 'a.duckdns.org', until: 1, error: '', ...more })
+  assert.equal(httpsWords(v(), date).look, 'good'); assert.match(httpsWords(v(), date).text, /a\.duckdns\.org is good until May 1/); assert.deepEqual([httpsWords(v({ error: 'No.' }), date).look, /failed: No\./.test(httpsWords(v({ error: 'No.' }), date).text)], ['bad', true])
+  assert.match(httpsWords(v({ state: 'getting' })).text, /^Getting/); assert.match(httpsWords(v({ state: 'failed', error: 'Wrong token.' })).text, /Wrong token\. It is tried again/); assert.match(httpsWords(v({ state: 'off' })).text, /^Off/); assert.match(httpsWords(v({ until: 0 })).text, /good until \d/)
+  assert.match(alertWords({ state: 'off' }).text, /^Off/); assert.equal(alertWords({ state: 'ready', last: null }).text, 'On. None was sent yet.'); assert.match(alertWords({ state: 'ready', last: 1000 }, 61_000).text, /went out 1 min ago/); assert.deepEqual(alertWords({ state: 'failing', error: 'No.' }), { look: 'bad', text: 'The last message did not go out: No.' })
 })

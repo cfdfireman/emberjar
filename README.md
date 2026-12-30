@@ -8,6 +8,8 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 - **hands work over** from one AI tool to the next, on any computer: what is done, what is left, what did not work.
 - **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
 - **tells what it costs**, by day, project, tool and computer.
+- **reaches you on your phone** when a tool waits for you, is done or stuck, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
+- **shows your day**: which tool worked on what, when, and when it waited for you.
 - **works with your own models**: ask them on its page, or let other programs use them with your docs and history.
 - **keeps itself up to date**, and the programs on your computers too.
 
@@ -101,7 +103,7 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | Tool | |
 |---|---|
 | `search_docs` | searches one library or all, and has a library read in that is not here yet; answers with as much text as was asked for, and leaves out what was seen already |
-| `read_page` | a whole page |
+| `read_page` | a whole page, or only the parts that fit a question |
 | `list_docs`, `add_docs` | what is there, and more of it |
 | `fetch_page` | one web page as Markdown, without keeping it |
 | `agent_status` | what the other AI tools are doing, on all computers |
@@ -169,11 +171,13 @@ Only with **docs for each prompt** switched on, each prompt is sent to the hub a
 
 Only with the **conversation history** switched on for a computer, what you and the AI tools there write to each other is sent and kept, with the title, the project folder's name and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like a password or key is replaced by `[secret]` on the computer already. The common kinds are recognized, not every one. Whoever has a sign-in key or a key for AI tools can search it, and an AI tool passes what it finds on to its own model. It stays until you delete it on the History page, or for as many days as you set there.
 
+With **messages to your phone** set up, the names of the tool and the computer, times, amounts and the hub's address go to the ntfy server you chose, and titles only if you tick that. With **https** set up, DuckDNS or Cloudflare and Let's Encrypt get to know the hub's name and its address in your network; the name also stands in the public lists of certificates.
+
 The hub itself asks the net for the docs you add, for DevDocs' list, for the projects you search on GitHub, and GitHub for newer versions and for the prices of models. What you ask your own models goes to the address you set, and nowhere else.
 
 ## Safe use
 
-- **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of the files into `/etc/emberjar.env`. The computers refuse http to an address outside your network. Use https for a laptop you take along, above all with docs for each prompt: in another network a device could have your hub's address.
+- **Keep it in your own network or VPN.** Without https the keys can be read by others in the same network. For https give it a free name from DuckDNS, or one of yours at Cloudflare, in the settings: it then gets a certificate from Let's Encrypt and renews it, with nothing opened to the internet. The tray app and `emberjar-node` move over by themselves. Or put it behind a proxy, or put `EMBERJAR_CERT=` and `EMBERJAR_KEY=` with the paths of your own files into `/etc/emberjar.env`. The computers refuse http to an address outside your network. Use https for a laptop you take along, above all with docs for each prompt: in another network a device could have your hub's address.
 - Each computer and each AI tool has its own key. The hub keeps only a hash of it, and you can take each away.
 - An AI tool with a key can have the hub read public web sites. Addresses in your own network are off limits unless you name them in the settings, where you can also allow only certain sites.
 - Docs are other people's text. Your AI tool reads them as it would any web page.
@@ -193,7 +197,7 @@ emberjar revoke <id>        takes one away
 journalctl -u emberjar      what it says
 ```
 
-All that is kept is in `/var/lib/emberjar`.
+All that is kept is in `/var/lib/emberjar`. **Backup** in the settings makes one file of it, locked with a password if you give one, and restores it, also on a new server.
 
 ## Working on it
 

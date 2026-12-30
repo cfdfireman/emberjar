@@ -3,6 +3,7 @@ import { machine } from './system.mjs'
 export const GONE = 45_000
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
 const MARKS = ['open', 'now', 'done', 'note', 'head', 'warn']
+export const TRADES = ['spiel', 'grafik', 'ton', 'design', 'test', 'plan', 'daten', 'text', 'technik', 'suche', 'code', 'allround']
 const text = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, most) : ''
 const count = v => Number.isSafeInteger(v) && v > 0 ? v : 0
 const state = v => URGENCY.includes(v) ? v : 'none'
@@ -30,6 +31,9 @@ export function clean(body) {
       lines: (Array.isArray(t?.lines) ? t.lines : []).slice(0, Math.max(0, room)).map(l => (room--, {
         mark: MARKS.includes(l?.mark) ? l.mark : 'note', text: text(l?.text, 200), depth: Math.min(6, Math.max(0, l?.depth | 0)), time: text(l?.time, 60), runs: count(l?.runs),
         key: text(l?.key, 40), in: text(l?.in, 40), about: text(l?.about, 160), state: l?.mark === 'head' ? state(l?.state) : null,
+        // How far it is: of a session a piece for each step, of a step or an agent in percent. And what kind of agent it is.
+        bar: /^[dxno]{1,60}$/.test(l?.bar) ? l.bar : '', share: Number.isInteger(l?.share) && l.share >= 0 && l.share <= 100 ? l.share : null,
+        crew: l?.crew && typeof l.crew === 'object' ? { trade: TRADES.includes(l.crew.trade) ? l.crew.trade : 'allround', name: text(l.crew.name, 60), model: text(l.crew.model, 60) } : null,
       })),
     })),
   }

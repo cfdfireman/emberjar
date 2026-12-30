@@ -65,6 +65,12 @@ test('what can be typed for docs is what is known, and the numbers are right', (
   assert.match(read('hub/lib/activity.mjs'), /MOST = 1000/); assert.match(read('hub/lib/mcp.mjs'), /AT_ONCE = 3/); assert.match(read('hub/lib/lookup.mjs'), /LIBRARIES = 2, EACH = 2/); assert.match(read('hub/lib/hub.mjs'), /6 \* 3_600_000/); assert.match(app, /Max-Age=31536000/)
   for (const f of ['a.zip', 'a.pdf', 'a.docx', 'a.epub', 'a.md']) assert.match(f, FILES)
 })
+test('what is told of messages, backups, the timeline and https is so', () => {
+  const alerts = read('hub/lib/alerts.mjs'), told = id => JSON.stringify(tasks.find(i => i.id === id))
+  assert.match(alerts, /MOST_AN_HOUR = 30/); assert.match(told('alerts'), /at most 30 in an hour/); assert.match(alerts, /waiting: 20_000, rest: 20_000, stuck: 60_000/); assert.match(TIPS.on_waiting + TIPS.on_done, /20 seconds.+20 seconds/); assert.match(read('hub/public/app.js'), /ntfy\.sh\/emberjar-/)
+  assert.match(read('hub/lib/timeline.mjs'), /KEPT = 60 \* DAY/); assert.match(told('day'), /last 60 days/); assert.match(read('hub/lib/backup.mjs'), /before-restore-/); assert.match(told('backup'), /before-restore-/)
+  assert.match(read('hub/lib/cert.mjs'), /Zone Read and DNS Write/); assert.match(told('https') + TIPS.httpsToken, /Zone Read and DNS Write.+Zone Read and DNS Write/)
+})
 test('the functions for AI tools are told, all of them', () => assert.deepEqual(ABOUT.tools.rows.map(r => r[0]).sort(), CALLS.map(t => t.name).sort()))
 test('every picture is there, light and dark, in the size that is told', () => {
   for (const p of ABOUT.parts) for (const name of p.isTray ? [p.shot] : [p.shot, `${p.shot}-dark`]) {
@@ -75,13 +81,13 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  const byName = ['live', 'docs', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })
 test('what happens when the address changes is told the same way everywhere', () => {
   const told = JSON.stringify(tasks.find(i => i.id === 'address').more), hub = read('node/providers/Hub.cs')
-  assert.match(hub, /Setup\?\.Follow\(url, found\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/); assert.match(read('hub/public/app.js'), /set it right in the AI tools they connected/)
+  assert.match(hub, /Setup\?\.Follow\(from, to\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/); assert.match(read('hub/public/app.js'), /set it right in the AI tools they connected/)
 })
 test('what is told of the vault is so', () => {
   const vault = read('hub/lib/vault.mjs'), told = JSON.stringify(tasks.filter(i => i.id.startsWith('vault')))

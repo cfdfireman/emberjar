@@ -11,6 +11,13 @@ test('only what is known is taken, each at a sane size', () => {
   const many = clean({ v: 1, tools: Array.from({ length: 40 }, () => ({ lines: Array.from({ length: 500 }, () => ({ text: 'x' })) })) })
   assert.deepEqual([many.tools.length, many.tools.reduce((n, t) => n + t.lines.length, 0)], [30, 3000])
 })
+test('how far a session, a step or an agent is, and what kind of agent, only as the page can draw it', () => {
+  const of = l => { const { bar, share, crew } = clean({ v: 1, tools: [{ lines: [l] }] }).tools[0].lines[0]; return [bar, share, crew] }
+  assert.deepEqual(of({ bar: 'ddnxo', share: 40, crew: { trade: 'code', name: 'Programmer', model: 'Opus 5.6', extra: 1 } }), ['ddnxo', 40, { trade: 'code', name: 'Programmer', model: 'Opus 5.6' }])
+  assert.deepEqual(of({ bar: 'd"><b', share: 101, crew: { trade: '"onclick', name: 5 } }), ['', null, { trade: 'allround', name: '', model: '' }])
+  for (const share of [-1, 1.5, '40', null, undefined]) assert.equal(of({ share, crew: 'x' })[1], null)
+  assert.deepEqual(of({ share: 0 }), ['', 0, null]); assert.equal(of({ bar: 'd'.repeat(61) })[0], '')
+})
 test('a computer that says nothing for a while is offline, and one never heard of is listed', () => {
   let now = 1000
   const s = new Status(() => now), pcs = [{ id: 'a', name: 'B-PC', os: 'windows' }, { id: 'b', name: 'A-PC', os: 'linux' }]

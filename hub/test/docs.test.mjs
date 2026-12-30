@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { cut, Docs, merge, parse, sourceOf } from '../lib/docs.mjs'
+import { cut, Docs, fitting, merge, parse, partsOf, sourceOf } from '../lib/docs.mjs'
 import { folder, net } from './kit.mjs'
 
 const DAY = 86_400_000, JOB = '00000000-0000-4000-8000-000000000001', TRIAL = '00000000-0000-4000-8000-000000000002'
@@ -76,7 +76,7 @@ test('a reading that a restart cut short is taken up again, but not without end'
   engine.state = 'ready'; engine.call = call; await done(); await done(); assert.equal(docs.get(other).state, 'ready')
 })
 test('an llms.txt is read by the folder it lies in, since the engine passes over the file itself', async t => {
-  const { docs, calls, jobs, trials, done, later } = make(t), last = () => calls.filter(c => c[0] === 'scrape_docs').at(-1)[1]
+  const { docs, calls, trials, done, later } = make(t), last = () => calls.filter(c => c[0] === 'scrape_docs').at(-1)[1]
   for (const [source, url, far] of [
     ['https://docs.example.com/llms.txt', 'https://docs.example.com/', [undefined, undefined]], ['https://docs.example.com/LLMS.txt?v=2#x', 'https://docs.example.com/', [undefined, undefined]],
     ['https://example.com/a/docs/llms.txt', 'https://example.com/a/docs/', ['hostname', 0]],
@@ -87,14 +87,8 @@ test('an llms.txt is read by the folder it lies in, since the engine passes over
     assert.deepEqual([last().url, last().scope, last().maxDepth], [url, ...far], source)
     assert.deepEqual([docs.get(id).state, docs.get(id).url], ['ready', source], 'the page shows what was typed')
     if (!far[0]) continue
-    // Its folder may have no page of its own, at which a refresh would stop: the list is read anew.
-    const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
-    docs.refresh(id); await done(); assert.deepEqual([last().url, last().scope, scrapes(), docs.get(id).state], [url, 'hostname', before + 1, 'ready'])
-    // Not while the site is away, for that would throw away what is stored.
-    jobs.trial = 'failed'; docs.refresh(id); await done(); docs.refresh(id); await done()
-    assert.deepEqual([docs.get(id).state, docs.get(id).last !== null, scrapes()], ['failed', true, before + 1]); jobs.trial = 'completed'
-    assert.deepEqual(trials.at(-3)[1], { library: `emberjar-try-${id}`, url, scope: 'hostname', maxDepth: 0, maxPages: 1, replace: true })
-    docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 2])
+    // Its folder may have no page of its own, at which a refresh would stop: the list is read anew, beside what is there.
+    docs.refresh(id); await done(); assert.deepEqual([last().url, last().scope, last().library, docs.get(id).state], [url, 'hostname', `emberjar-${id}`, 'ready'])
   }
   // One that an earlier version read has nothing in it, though it says ready: it is read whole by itself, once.
   const { id } = await docs.add({ source: 'https://docs.example.com/llms.txt', library: 'x' }); await done()
@@ -102,33 +96,114 @@ test('an llms.txt is read by the folder it lies in, since the engine passes over
   const before = calls.filter(c => c[0] === 'scrape_docs').length
   for (let i = 0; i < 4; i++) await done()
   assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, before + 1); assert.deepEqual([docs.get(id).state, docs.get(id).index, index], ['ready', true, true])
-  later(7 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1, 'from then on it is refreshed as any other')
+  assert.equal(trials.length, 0); later(7 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, before + 2, 'from then on it is refreshed as any other')
 })
 test('while a site is away, what was read of it stays, however long that lasts', async t => {
-  const { docs, calls, jobs, trials, done, later, engine } = make(t), touched = () => calls.filter(c => /scrape|refresh|remove/.test(c[0])).length
-  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }), repo = (await docs.add({ source: 'a/b' })).id
-  await done(); assert.deepEqual([trials.length, touched()], [0, 2], 'the first time there is nothing to lose')
-  jobs.trial = 'failed\n  Error: Root page not found'
+  const { docs, calls, jobs, trials, done, later } = make(t)
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }); await done()
+  jobs.status = 'failed'
   // Weeks of it, by itself and by hand.
   for (let i = 0; i < 3; i++) { later(7 * DAY); await done(); await done() }
-  docs.refresh(id); await done()
-  for (const d of [docs.get(id), docs.get(repo)]) assert.deepEqual([d.state, d.last, d.error, d.cuts], ['failed', 1e12, 'The site can not be read now, so what was read before stays. Root page not found', 0])
-  assert.equal(touched(), 2); assert.match((await docs.search({ query: 'q', library: 'x' }).catch(e => e.message)).toString(), /^$/, 'it is still searched')
+  docs.refresh(id); await done(); await done()
+  const d = docs.get(id); assert.deepEqual([d.state, d.last, d.error, d.cuts, d.store, d.next, d.drop], ['failed', 1e12, 'The site can not be read now, so what was read before stays. broken site', 0, undefined, undefined, []])
+  assert.ok(calls.filter(c => c[0] === 'scrape_docs').slice(1).every(c => c[1].library === `emberjar-${id}`) && calls.filter(c => c[0] === 'remove_docs').every(c => c[1].library === `emberjar-${id}`), 'only the copy beside it is ever touched')
+  assert.deepEqual([calls.filter(c => c[0] === 'refresh_version').length, trials.length], [0, 0])
+  await docs.search({ query: 'q', library: 'x' }); assert.equal(calls.at(-1)[1].library, 'x', 'it is still searched')
+  jobs.status = 'completed'; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).error], ['ready', ''])
+})
+test('a project is refreshed where it lies, after a look whether it is there at all', async t => {
+  const { docs, calls, jobs, trials, done, later, engine } = make(t), touched = () => calls.filter(c => /scrape|refresh|remove/.test(c[0])).length
+  const { id } = await docs.add({ source: 'a/b' }); await done(); assert.deepEqual([trials.length, touched()], [0, 1], 'the first time there is nothing to lose')
+  jobs.trial = 'failed\n  Error: Root page not found'; later(7 * DAY); await done()
+  assert.deepEqual([docs.get(id).state, docs.get(id).error, touched()], ['failed', 'The site can not be read now, so what was read before stays. Root page not found', 1])
   assert.deepEqual([...new Set(trials.map(c => c[0]))], ['scrape_docs', 'get_job_info', 'remove_docs'], 'and nothing of a trial is left')
-  assert.equal(trials.filter(c => c[0] === 'remove_docs').length, trials.filter(c => c[0] === 'scrape_docs').length)
-  jobs.trial = 'cancelled'; docs.refresh(id); await done(); assert.equal(docs.get(id).error, 'The site can not be read now, so what was read before stays.')
+  // One that failed is read whole the next time, beside what is there.
+  docs.refresh(id); await done(); assert.equal(docs.get(id).state, 'ready'); await done()
+  const again = async trial => { docs.save({ ...docs.get(id), state: 'ready' }); jobs.trial = trial; docs.refresh(id); await done() }, before = touched()
+  await again('cancelled'); assert.equal(docs.get(id).error, 'The site can not be read now, so what was read before stays.')
   // Slow is not away, but there is an end to it.
-  let looks = 0; jobs.trial = () => ++looks < 4 ? 'running' : 'completed'; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).error, touched()], ['ready', '', 3])
-  jobs.trial = 'running'; docs.pause = 0; docs.refresh(id); await done(); assert.match(docs.get(id).error, /too long/); assert.equal(trials.at(-2)[0], 'cancel_job'); assert.equal(touched(), 3)
+  let looks = 0; await again(() => ++looks < 4 ? 'running' : 'completed'); assert.deepEqual([docs.get(id).state, docs.get(id).error, touched()], ['ready', '', before + 1])
+  docs.pause = 0; await again('running'); assert.match(docs.get(id).error, /too long/); assert.equal(trials.at(-2)[0], 'cancel_job'); assert.equal(touched(), before + 1)
   // Changed or taken away while the trial ran.
-  jobs.trial = () => { docs.setEvery(id, 30); return 'completed' }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).every], ['ready', 30])
-  const now = touched(); let gone; jobs.trial = () => { gone ??= docs.remove(id); return 'completed' }; docs.refresh(id); await done(); await gone
-  assert.deepEqual([docs.get(id), touched()], [null, now + 1], 'only its removal')
-  const third = (await docs.add({ source: 'https://example.com/3', library: 'z' })).id; await done()
-  gone = null; jobs.trial = () => { gone ??= docs.remove(third); return 'failed' }; docs.refresh(third); await done(); await gone; assert.equal(docs.get(third), null, 'it does not come back by failing')
+  await again(() => { docs.setEvery(id, 30); return 'completed' }); assert.deepEqual([docs.get(id).state, docs.get(id).every], ['ready', 30])
   // The engine ends in the middle of a trial: it is taken up again when it is back.
-  jobs.trial = () => { engine.state = 'starting'; throw new Error('gone') }; docs.refresh(repo); await Promise.all(docs.busy); assert.equal(docs.get(repo).cuts, 1)
-  engine.state = 'ready'; jobs.trial = 'completed'; await done(); await done(); assert.equal(docs.get(repo).state, 'ready')
+  docs.save({ ...docs.get(id), state: 'ready' }); jobs.trial = () => { engine.state = 'starting'; throw new Error('gone') }; docs.refresh(id); await Promise.all(docs.busy); assert.equal(docs.get(id).cuts, 1)
+  engine.state = 'ready'; jobs.trial = 'completed'; await done(); await done(); assert.equal(docs.get(id).state, 'ready')
+  let gone; await again(() => { gone ??= docs.remove(id); return 'completed' }); await gone; assert.equal(docs.get(id), null)
+  const third = (await docs.add({ source: 'c/d' })).id; await done()
+  gone = null; jobs.trial = () => { gone ??= docs.remove(third); return 'failed' }; docs.refresh(third); await done(); await gone; assert.equal(docs.get(third), null, 'it does not come back by failing')
+})
+// An engine that knows how many pages it has under each name.
+function shelf(t, more = {}) {
+  const has = new Map(), kit = make(t, { does: {
+    list_pages: a => has.get(a.library) ? `Indexed pages for ${a.library} (${has.get(a.library)} total pages, showing 1-1):` : `No pages found for '${a.library}'.`, remove_docs: a => { has.delete(a.library); return 'gone' }, ...more } })
+  return { ...kit, has, names: () => [...has.keys()].sort() }
+}
+test('a site is read anew beside what is there, which is searched until the new copy is complete', async t => {
+  const { docs, calls, jobs, done, has, names, engine } = shelf(t), of = name => calls.filter(c => c[0] === name).at(-1)[1]
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x', version: '2' }), other = `emberjar-${id}`; has.set('x', 100); await done()
+  jobs.status = 'running'; docs.refresh(id); await done(); has.set(other, 3)
+  assert.deepEqual([docs.get(id).state, docs.get(id).next, of('scrape_docs').library, of('scrape_docs').version], ['reading', other, other, '2'])
+  await docs.search({ query: 'q', library: 'x' }); assert.equal(of('search_docs').library, 'x')
+  has.set(other, 101); jobs.status = 'completed'; await docs.tick()
+  assert.deepEqual([docs.get(id).state, docs.get(id).store, docs.get(id).next, docs.get(id).drop], ['ready', other, undefined, ['x']])
+  await docs.search({ query: 'q', library: 'x' }); await docs.page('x', 'https://example.com/a', '', 900); assert.deepEqual([of('search_docs').library, of('read_page').library, of('read_page').version], [other, other, '2'])
+  await docs.tick(); assert.deepEqual([names(), docs.get(id).drop], [[other], []], 'the old copy goes')
+  // And back again to the other name the next time.
+  docs.refresh(id); has.set('x', 99); await done(); await docs.tick(); assert.deepEqual([names(), docs.get(id).store], [['x'], 'x'])
+  // Taken away in the middle of it, nothing of either copy stays.
+  jobs.status = 'running'; docs.refresh(id); await done(); has.set(other, 5); await docs.remove(id); assert.deepEqual([names(), docs.get(id)], [[], null])
+  assert.equal(engine.state, 'ready')
+})
+test('hardly anything is no new copy, unless it is so again or was asked for', async t => {
+  const { docs, jobs, done, has, names } = shelf(t), other = () => { const d = docs.get(id); return (d.store ?? 'x') === 'x' ? `emberjar-${id}` : 'x' }
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }); has.set('x', 100); await done()
+  const read = async pages => { docs.refresh(id); await Promise.all(docs.busy); pages ? has.set(other(), pages) : has.delete(other()); await docs.tick(); const d = docs.get(id); await docs.tick(); return d }
+  // It died on the way, or showed one notice for all pages.
+  let d = await read(7); assert.deepEqual([d.state, d.error, d.last, names()], ['failed', 'Only 7 of 100 pages could be read, so what was read before stays. If it is as few the next time, they are taken.', 1e12, ['x']])
+  d = await read(0); assert.deepEqual([d.error, names()], ['Nothing to read was found there now, so what was read before stays.', ['x']])
+  d = await read(20); assert.match(d.error, /Only 20 of 100/); d = await read(21); assert.deepEqual([d.state, d.thin, names()], ['ready', undefined, [`emberjar-${id}`]], 'it really is smaller now')
+  // Another place, given by the person: however small, but not before it is read.
+  jobs.status = 'failed'; await docs.add({ source: 'https://example.com/small/', library: 'x' }); await done(); await docs.tick(); assert.deepEqual([docs.get(id).fresh, names()], [true, [`emberjar-${id}`]])
+  jobs.status = 'completed'; d = await read(1); assert.deepEqual([d.state, d.fresh, names()], ['ready', undefined, ['x']])
+})
+test('copies that can not be removed or counted now are at the next look', async t => {
+  let trouble = null
+  const { docs, calls, jobs, done } = shelf(t, { remove_docs: () => { if (trouble) throw new Error(trouble); return 'gone' }, list_pages: a => { if (trouble) throw new Error(trouble); return `(${a.library.length + 20} total pages` } })
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }); await done()
+  docs.refresh(id); await Promise.all(docs.busy); trouble = 'busy'; await docs.tick(); assert.equal(docs.get(id).state, 'reading', 'nothing is claimed')
+  trouble = null; await docs.tick(); trouble = 'busy'; await docs.tick(); assert.deepEqual(docs.get(id).drop, ['x'])
+  // Its name is needed again before it could be cleared: then it must not be cleared any more.
+  jobs.status = 'running'; docs.refresh(id); await done(); trouble = null; const n = calls.filter(c => c[0] === 'remove_docs').length
+  await docs.tick(); await docs.tick(); assert.deepEqual([docs.get(id).next, docs.get(id).drop, calls.filter(c => c[0] === 'remove_docs').length], ['x', [], n])
+  // The hub ends here, and the engine knows nothing of it afterwards.
+  const { docs: b, done: b2, has } = shelf(t, { scrape_docs: () => 'no job' }); const e = (await b.add({ source: 'https://example.com/', library: 'x' })).id; has.set('x', 5); await b2(); assert.equal(b.get(e).state, 'ready')
+  b.refresh(e); await b2(); assert.deepEqual([b.get(e).state, b.get(e).error], ['failed', 'The docs engine did not begin to read.'])
+})
+test('of several versions the one that was meant, or the nearest', async t => {
+  const { docs, calls, done } = make(t); for (const version of ['9.2', '10.1', '10.3']) await docs.add({ source: 'a/b', version, library: 'x' }); await done(); await done()
+  for (const [wish, is] of [['', '10.3'], [undefined, '10.3'], ['9.2', '9.2'], ['10', '10.3'], ['v10.x', '10.3'], ['^9', '9.2'], ['10.2', '10.1'], ['11', '10.3'], ['3', '9.2']]) { await docs.search({ query: 'q', library: 'x', version: wish }); assert.equal(calls.at(-1)[1].version, is, `${wish}`) }
+  await docs.add({ source: 'a/b', library: 'x' }); await done(); await docs.search({ query: 'q', library: 'x', version: '11' }); assert.equal(calls.at(-1)[1].version, undefined, 'the one without a number may be any')
+  await docs.page('none', 'https://x.example/', '3', 900); assert.deepEqual(calls.at(-1)[1], { library: 'none', version: '3', pathOrUrl: 'https://x.example/', maxChars: 900 })
+})
+test('over very many libraries only those with the words are asked', async t => {
+  const few = [], { docs, calls, done } = make(t); docs.near = async (q, n) => { few.push([q, n]); return few.length === 1 ? new Set(['c/r3@', 'c/r5@1', 'gone@']) : few.length === 2 ? new Set() : few.length === 3 ? null : Promise.reject(new Error('odd')) }
+  for (let i = 0; i < 14; i++) await docs.add({ source: `c/r${i}`, ...(i === 5 && { version: '1' }) }); for (let i = 0; i < 14; i++) await done()
+  const asked = async () => { const n = calls.length; await docs.search({ query: 'q' }); return calls.slice(n).filter(c => c[0] === 'search_docs').map(c => c[1].library) }
+  assert.deepEqual(await asked(), ['c/r3', 'c/r5']); assert.deepEqual(few, [['q', 12]]); assert.deepEqual(await asked(), []); assert.equal((await asked()).length, 14, 'where it can not be said, all'); assert.equal((await asked()).length, 14)
+})
+test('of a page only the parts that fit the question', async t => {
+  const long = n => `${`filler${n} words here. `.repeat(60)}\n`, page = `> Source: https://x.example/p\n\nIntro\n\n# Install\n${long(1)}\n## Buffers\nHow a buffer is made.\n\`\`\`sh\n# Not a heading\n\n${'x'.repeat(3000)}\n\`\`\`\n## Textures\n${long(2)}\n## Limits ##\nA buffer has a limit of 64 MB.\n${long(3)}`
+  const got = fitting(page, 'What are the limits of a buffer?', 3000)
+  assert.match(got, /^> Source: https:\/\/x\.example\/p\n\n## Limits ##\nA buffer has a limit/); assert.doesNotMatch(got, /filler2|Not a heading/); assert.match(got, /\[Only the parts that fit the question\. Also on this page: Install; Buffers; Textures\. Without/)
+  const both = fitting(page, 'limits of buffers', 6000); assert.ok(both.indexOf('## Buffers') < both.indexOf('[...]') && both.indexOf('[...]') < both.indexOf('## Limits'), 'in the order of the page'); assert.ok(both.length < 6500)
+  assert.equal(fitting(page, 'buffer', 90_000), page, 'a short page comes whole'); assert.match(fitting(page, 'zebra', 600), /^> Source[\s\S]*\[This is only the beginning/)
+  assert.match(fitting(`# One\n${'buffer line\n'.repeat(900)}`, 'buffer', 1000), /^# One\nbuffer[\s\S]*cut short[\s\S]*question\. Without/, 'also a part that is too long by itself')
+  // Without headings it is parted between paragraphs, and code never.
+  const plain = Array.from({ length: 40 }, (_, i) => `${`para${i} text `.repeat(30)}`).join('\n\n'); assert.ok(partsOf(plain).length > 3); assert.match(fitting(plain, 'para17', 4000), /para17/)
+  assert.deepEqual(partsOf('# a\n```\n# b\n```\n~~~\n# c\n~~~\n').map(p => p.title), ['a'])
+  const { docs, calls, done } = make(t, { does: { read_page: () => page } }); await docs.add({ source: 'https://example.com/', library: 'x' }); await done()
+  assert.match(await docs.page('x', 'https://x.example/p', '', 3000, 'limits'), /## Limits/); assert.equal(calls.at(-1)[1].maxChars, 400_000); assert.equal(await docs.page('x', 'https://x.example/p', '', 3000, ' '), page); assert.equal(calls.at(-1)[1].maxChars, 3000)
 })
 test('docs of which nothing was stored are not called ready', async t => {
   const gone = () => { throw new Error('Library x not found in store. Did you mean: y?') }
@@ -148,10 +223,13 @@ test('docs of which nothing was stored are not called ready', async t => {
   docs.refresh(id); does.list_pages = () => { throw new Error('timed out') }
   await done(); assert.equal(docs.get(id).state, 'reading'); delete does.list_pages; await done(); assert.equal(docs.get(id).state, 'ready')
   // Emptied behind the hub's back: there is nothing to refresh, so it is read from the start. Another trouble stays one.
+  const repo = (await docs.add({ source: 'c/d' })).id; await done()
   const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
-  does.refresh_version = gone; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 1])
-  does.refresh_version = () => { throw new Error('No pages found for x@latest. Use scrape_docs to index it first.') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 2])
-  does.refresh_version = () => { throw new Error('the disk is full') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).error, scrapes()], ['the disk is full', before + 2])
+  does.refresh_version = gone; docs.refresh(repo); await done(); assert.deepEqual([docs.get(repo).state, scrapes()], ['ready', before + 1])
+  does.refresh_version = () => { throw new Error('No pages found for x@latest. Use scrape_docs to index it first.') }; docs.refresh(repo); await done(); assert.deepEqual([docs.get(repo).state, scrapes()], ['ready', before + 2])
+  does.refresh_version = () => { throw new Error('the disk is full') }; docs.refresh(repo); await done(); assert.deepEqual([docs.get(repo).error, scrapes()], ['the disk is full', before + 2])
+  // A reading that is said to be over, of docs that lie in place, and nothing is there any more.
+  delete does.refresh_version; docs.save({ ...docs.get(repo), state: 'ready' }); does.list_pages = gone; docs.refresh(repo); await done(); assert.deepEqual([docs.get(repo).state, docs.get(repo).last], ['failed', null])
   assert.equal(engine.state, 'ready')
 })
 test('docs that fail are tried again a period later, not at every look', async t => {
@@ -253,12 +331,12 @@ test('search: short, without what was seen, over one library or all', async t =>
   const short = await docs.search({ query: 'x', library: 'b/vue', limit: 5, maxChars: 500 }); assert.equal(short.length, 1); assert.match(short[0].text, /cut short/)
   await assert.rejects(docs.search({ query: 'x', library: 'bad/one' }), /odd/)
   const inside = docs.root + 'uploads/a.md'; assert.equal(docs.short(`see ${inside}`), 'see emberjar:uploads/a.md')
-  await docs.page('B/Vue', 'emberjar:uploads/a.md', '1', 900); assert.deepEqual(calls.at(-1), ['read_page', { library: 'b/vue', pathOrUrl: inside, version: '1', maxChars: 900 }]); assert.ok(at)
+  await docs.page('B/Vue', 'emberjar:uploads/a.md', '1', 900); assert.deepEqual(calls.at(-1), ['read_page', { library: 'b/vue', pathOrUrl: inside, maxChars: 900 }]); assert.ok(at)
   await docs.page('b/vue', 'https://x.example/1', undefined, 900); assert.equal(calls.at(-1)[1].pathOrUrl, 'https://x.example/1')
 })
 test('once search by meaning is on, what is there already is read again for it, one after the other', async t => {
   let model = ''
-  const { docs, calls, jobs, done, engine } = make(t, { model: () => model }), whole = () => calls.filter(c => c[0] === 'scrape_docs').map(c => c[1].library)
+  const { docs, calls, jobs, done, engine } = make(t, { model: () => model }), whole = () => calls.filter(c => c[0] === 'scrape_docs').map(c => docs.list().find(d => c[1].library === `emberjar-${d.id}`)?.library ?? c[1].library)
   await docs.add({ source: 'a/b' }); await docs.add({ source: 'c/d' }); await done(); await done(); assert.deepEqual(whole(), ['a/b', 'c/d'])
   model = 'nomic'; engine.state = 'starting'; await done(); assert.equal(whole().length, 2, 'not before the engine is there')
   engine.state = 'ready'; jobs.status = 'running'; await done(); await done(); assert.deepEqual(whole().slice(2), ['a/b'], 'one at a time')

@@ -6,18 +6,32 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Keys } from '../hub/lib/keys.mjs'
+import { Timeline } from '../hub/lib/timeline.mjs'
 
 const hub = fileURLToPath(new URL('../hub/', import.meta.url)), to = join(hub, 'public/shots'), PORT = 8431, at = `http://127.0.0.1:${PORT}`
 const { chromium } = createRequire(join(hub, 'package.json'))('playwright')
 const pause = ms => new Promise(r => setTimeout(r, ms))
 mkdirSync(to, { recursive: true })
 const kept = process.env.SHOTS_DATA, data = kept || mkdtempSync(join(tmpdir(), 'emberjar-shots-'))
-if (kept) for (const old of ['keys', 'codes', 'history.db', 'activity.json', 'usage.db', 'skills', 'skills.json']) rmSync(join(kept, old), { recursive: true, force: true })
+if (kept) for (const old of ['keys', 'codes', 'history.db', 'activity.json', 'usage.db', 'skills', 'skills.json', 'timeline.db', 'timeline.db-wal', 'timeline.db-shm', 'timeline.db-journal', 'alerts.json']) rmSync(join(kept, old), { recursive: true, force: true })
 const admin = new Keys(data).make('admin', 'Sign-in').token
+// A made-up day of work, in hours before now.
+new Timeline({ path: join(data, 'timeline.db') }).close()
+{
+  const db = new DatabaseSync(join(data, 'timeline.db')), cols = db.prepare('PRAGMA table_info(stretches)').all().map(c => c.name)
+  for (const [computer, tool, name, state, title, project, from, to] of [
+    ['Desk', 'claude', 'Claude', 'working', 'Build the cart', 'shop', 6.6, 5.1], ['Desk', 'claude', 'Claude', 'waiting', 'Build the cart', 'shop', 5.1, 4.8], ['Desk', 'claude', 'Claude', 'working', 'Build the cart', 'shop', 4.8, 2.4], ['Desk', 'claude', 'Claude', 'working', 'Write the release notes', 'website', 4.2, 3.6],
+    ['Desk', 'copilot', 'Copilot', 'working', 'Name the price fields', 'shop', 1.9, 1.3], ['Desk', 'copilot', 'Copilot', 'stuck', 'Name the price fields', 'shop', 1.3, .8], ['Laptop', 'codex', 'Codex', 'working', 'Find the broken link', 'website', 5.8, 4.5], ['Laptop', 'codex', 'Codex', 'waiting', 'Find the broken link', 'website', 4.5, 4.2], ['Laptop', 'codex', 'Codex', 'working', 'Find the broken link', 'website', 4.2, 3.1]]) {
+    const row = { pc: computer, computer, tool, name, state, title, project, began: Math.round(Date.now() - from * 36e5), ended: Math.round(Date.now() - to * 36e5) }, has = cols.filter(c => row[c] !== undefined)
+    db.prepare(`INSERT INTO stretches (${has}) VALUES (${has.map(() => '?')})`).run(...has.map(c => row[c]))
+  }
+  db.close()
+}
 // As the installer sets it up.
 mkdirSync(join(data, 'home/releases'), { recursive: true })
 const server = spawn(process.execPath, ['server.mjs'], { cwd: hub, stdio: 'inherit', env: { ...process.env, EMBERJAR_DATA: data, EMBERJAR_HOME: join(data, 'home'), EMBERJAR_PORT: String(PORT), EMBERJAR_HOST: '127.0.0.1', EMBERJAR_ENGINE_PORT: '6299' } })
@@ -49,16 +63,17 @@ try {
   if (has.size === 0) for (const source of ['react', 'npm:zod', 'pypi:httpx', 'expressjs/express']) await ask('POST', '/api/docs', { source })
 
   const line = (mark, depth, text, more = {}) => ({ mark, depth, text, ...more })
+  const crew = (trade, name, task, time, share, bar, now) => [line('agent', 1, task, { time, bar }), line('now', 2, now, { about: name, time, share, crew: { trade, name, model: 'Opus 5.6' } })]
   const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
   const setup = (tools, others = []) => ({ may: true, docs: true, first: true, others, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on, first: on })) })
   await ask('PUT', '/api/settings', { webLog: true })
   const GB = 1024 ** 3, began = Date.now() + 1000
   const report = async () => {
     const now = Date.now()
-    await ask('POST', '/api/report', { v: 1, app: 'tray 0.14.0', os: 'windows', pc: { cpu: 23, used: 11.4 * GB, memory: 32 * GB, filled: 412 * GB, disk: 931 * GB }, webs: [{ id: 'made-up', at: began, by: 'Claude', what: 'https://registry.npmjs.org/zod/latest', to: 'registry.npmjs.org', why: 'Look up the newest version of zod' }], setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
-      tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), line('now', 1, 'Technician: write the prices', { time: '40s' }), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.18.0', os: 'windows', pc: { cpu: 23, used: 11.4 * GB, memory: 32 * GB, filled: 412 * GB, disk: 931 * GB }, webs: [{ id: 'made-up', at: began, by: 'Claude', what: 'https://registry.npmjs.org/zod/latest', to: 'registry.npmjs.org', why: 'Look up the newest version of zod' }], setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
+      tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), ...crew('build', 'Frontend developer', 'Cart total in the header', '2m · ≈3m left', 42, 'ddnoo', 'Editing Header.tsx'), ...crew('test', 'Tester', 'Tests of the price sum', '1m · ≈1m left', 70, 'dddno', 'Running the tests'), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
       tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
-    await ask('POST', '/api/report', { v: 1, app: 'node 0.1.13', os: 'linux', pc: { cpu: 8, used: 3.1 * GB, memory: 16 * GB, filled: 96 * GB, disk: 238 * GB }, setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.3.0', os: 'linux', pc: { cpu: 8, used: 3.1 * GB, memory: 16 * GB, filled: 96 * GB, disk: 238 * GB }, setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
       tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
   }
   const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()

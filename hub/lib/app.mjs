@@ -2,7 +2,10 @@
 import { createReadStream, readFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
+import { ALERTS, checkAlerts } from './alerts.mjs'
+import { checkHttps } from './cert.mjs'
 import { listFiles } from './files.mjs'
 import { modelUrl } from './chat.mjs'
 import { isDay } from './costs.mjs'
@@ -24,8 +27,8 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false }
-const SECRETS = ['githubToken', 'embedKey', 'modelKey']
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false, ...ALERTS, httpsProvider: '', httpsName: '', httpsToken: '', httpsAgreed: false, onlyHttps: false }
+const SECRETS = ['githubToken', 'embedKey', 'modelKey', 'alertToken', 'httpsToken']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
   const next = { ...before }
@@ -40,21 +43,26 @@ export function settingsFrom(before, given) {
       continue
     } else if (k === 'allowedHosts') {
       if (!Array.isArray(v) || v.length > 200 || !v.every(h => typeof h === 'string' && /^[\w*.-]{1,200}$/.test(h))) throw new Refused(400, 'A host is a name such as docs.example.com or *.example.com.')
-    } else if (typeof v !== typeof DEFAULTS[k] || String(v).length > 500) throw new Refused(400, `${k} can not be that.`)
+    } else if (k !== 'alertOn' && (typeof v !== typeof DEFAULTS[k] || String(v).length > 500)) throw new Refused(400, `${k} can not be that.`)
     if (k === 'historyDays' && (!Number.isInteger(v) || v < 0 || v > 3650)) throw new Refused(400, 'The history is kept for ever, or for 1 to 3650 days.')
     if ((k === 'publicUrl' || k === 'embedUrl') && v !== '' && !/^https?:\/\/[^\s/]+[^\s]*$/.test(v)) throw new Refused(400, 'An address begins with http:// or https://')
     next[k] = k === 'publicUrl' ? v.replace(/\/+$/, '') : v
   }
+  // Only where they were touched: something else must be savable even if these no longer hold.
+  const isAbout = about => Object.keys(given ?? {}).some(k => about.test(k))
+  try { if (isAbout(/^(alert|spend)/)) checkAlerts(next); if (isAbout(/^https/)) checkHttps(next) } catch (e) { throw new Refused(400, e.message) }
+  // Another provider's terms and token are not these.
+  if (next.httpsProvider !== before.httpsProvider && given.httpsAgreed === undefined) next.httpsAgreed = false
   if (next.embedModel && !next.embedUrl) throw new Refused(400, 'Search by meaning needs the address of the server too.')
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, alerts, timeline, backup, https = () => ({ state: 'off', name: '', until: null, error: '', at: '' }), moved = () => {}, restart = null, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
   const scripts = { ps1: readFileSync(join(folder, 'install', 'install.ps1'), 'utf8'), sh: readFileSync(join(folder, 'install', 'install.sh'), 'utf8') }
-  const setups = new Setups(), began = Date.now(), met = new Set()
+  const setups = new Setups(), ready = new Map(), began = Date.now(), met = new Set()
   /** Whether this conversation was here before. Only the newest are known, so that this can't grow. */
   const isFirst = session => { if (typeof session !== 'string' || !session || met.has(session)) return false; met.add(session.slice(0, 300)); if (met.size > 2000) met.delete(met.values().next().value); return true }
   const computers = () => keys.list().filter(k => k.role === 'computer')
@@ -62,7 +70,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   function addressOf(q) {
     if (settings.value.publicUrl) return settings.value.publicUrl
     if (!HOST.test(q.headers.host ?? '')) throw new Refused(400, 'That is not a host name.')
-    return `${secure ? 'https' : 'http'}://${q.headers.host}`
+    return `${secure || q.socket.encrypted ? 'https' : 'http'}://${q.headers.host}`
   }
   const cookie = q => /(?:^|;\s*)emberjar=([\w-]+)/.exec(q.headers.cookie ?? '')?.[1]
   const bearer = q => /^Bearer ([\w-]+)$/i.exec(q.headers.authorization ?? '')?.[1]
@@ -99,7 +107,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
 
   const state = () => ({
     version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), skills: skills.view(), costs: costs.brief(),
-    keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible },
+    keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible }, alerts: alerts.view(), https: https(), backup: backup.view(), canRestart: Boolean(restart), isSecure: secure,
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
 
@@ -166,9 +174,10 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     }
     if (is('POST', '/api/prove')) {
       const { id, nonce } = await json(q, 10_000)
-      const proof = keys.prove(id, nonce, `${q.socket.localAddress.replace(/^::ffff:/, '')}:${q.socket.localPort}`)
+      const here = `${q.socket.localAddress.replace(/^::ffff:/, '')}:${q.socket.localPort}`, proof = keys.prove(id, nonce, here), { at: safe } = https()
       if (!proof) throw new Refused(404, 'This hub does not know that computer.')
-      return send(r, 200, { proof })
+      // The name of the https address, and that http is good enough, count only with a proof too: anybody on the way could say either.
+      return send(r, 200, { proof, ...(safe && { https: keys.prove(id, nonce, safe) }), ...(!(safe && settings.value.onlyHttps) && { plain: keys.prove(id, nonce, `${here} plain`) }) })
     }
     if (is('POST', '/api/report')) {
       const key = who(q, 'computer')
@@ -179,7 +188,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       traffic.add(key.id, 'up', q.bytes, STATUS)
       traffic.direct(key.id, before, after)
       contacts.report(key.id, q.text, q.bytes, before, after)
-      const next = setups.next(key.id, after), how = { 'accept-encoding': 'gzip', ...(settings.value.webLog && { 'emberjar-wants': 'webs' }) }
+      const next = setups.next(key.id, after), how = { 'accept-encoding': 'gzip', ...(settings.value.webLog && { 'emberjar-wants': 'webs' }), ...(!q.socket.encrypted && https().at && { 'emberjar-https': https().at }) }
       if (settings.value.webLog && activity.told(key.name, looksOf(said))) status.tell()
       // Reports may come packed from now on.
       return next ? send(r, 200, { setup: next }, how) : send(r, 204, undefined, how)
@@ -243,7 +252,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     if (is('POST', '/api/login')) {
       const { key } = await json(q, 10_000)
       if (keys.check(key)?.role !== 'admin') throw new Refused(401, 'That is not a sign-in key.')
-      return send(r, 200, { ok: true }, { 'set-cookie': `emberjar=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure || settings.value.publicUrl.startsWith('https:') ? '; Secure' : ''}` })
+      return send(r, 200, { ok: true }, { 'set-cookie': `emberjar=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure || q.socket.encrypted || settings.value.publicUrl.startsWith('https:') ? '; Secure' : ''}` })
     }
     if (is('POST', '/api/logout')) return send(r, 200, { ok: true }, { 'set-cookie': 'emberjar=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' })
 
@@ -251,6 +260,39 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
     if (is('GET', '/api/state')) return send(r, 200, state())
     if (is('GET', '/api/events')) return events(q, r, admin)
     if (is('GET', '/api/costs')) return send(r, 200, costs.view(Math.min(365, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 30)), isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : undefined))
+    if (is('GET', '/api/timeline')) return send(r, 200, { ...timeline.day(Number(url.searchParams.get('from')), Number(url.searchParams.get('to'))), days: timeline.days(Number(url.searchParams.get('ahead')) || 0) })
+    if (is('DELETE', '/api/timeline')) return send(r, 200, { removed: timeline.clear() })
+    if (is('POST', '/api/alerts/test')) { await alerts.test(); return send(r, 200, state()) }
+    // In two steps: the password must not stand in an address, and only a link can be saved by the browser as it comes in, however large it is.
+    if (is('POST', '/api/backup')) {
+      const { password, withDocs } = await json(q, 10_000)
+      if (password !== undefined && (typeof password !== 'string' || password.length > 1000)) throw new Refused(400, 'That can not be a password.')
+      const { name, stream } = await backup.make({ password, withDocs: withDocs === true }), ticket = randomUUID()
+      const clock = setTimeout(() => { ready.delete(ticket); stream.destroy() }, patience); clock.unref()
+      ready.set(ticket, { name, stream, clock })
+      return send(r, 200, { at: `/api/backup/${ticket}`, name })
+    }
+    const ticket = /^\/api\/backup\/([0-9a-f-]{36})$/.exec(at)?.[1]
+    if (ticket && q.method === 'GET' && ready.has(ticket)) {
+      const { name, stream, clock } = ready.get(ticket)
+      ready.delete(ticket); clearTimeout(clock)
+      r.writeHead(200, { ...SAFE, 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' })
+      return pipeline(stream, r).catch(e => log(`The backup was not fetched whole: ${e.message}`))
+    }
+    if (is('POST', '/api/restore')) {
+      let password = ''; try { password = decodeURIComponent(q.headers['emberjar-password'] ?? '') } catch { /* then it is not the right one */ }
+      try { await backup.take(q, { password }) }
+      // What is left of the file is let go by, so that the answer still arrives.
+      catch (e) { q.resume(); throw new Refused(400, e.message) }
+      return send(r, 200, state())
+    }
+    if (is('DELETE', '/api/restore')) { backup.cancel(); return send(r, 200, state()) }
+    if (is('POST', '/api/restore/start')) {
+      if (!backup.view().staged) throw new Refused(409, 'There is no backup to restore.')
+      backup.confirm()
+      if (restart) r.on('finish', restart)
+      return send(r, 202, { byHand: !restart })
+    }
     if (is('POST', '/api/prices')) { if (!await prices.refresh()) throw new Refused(502, 'The prices could not be fetched just now. The ones that are here stay.'); return send(r, 200, { at: prices.at }) }
     if (is('GET', '/api/skills')) return send(r, 200, { from: skills.from, commit: skills.commit, all: url.searchParams.get('q')?.trim() ? skills.find(url.searchParams.get('q').slice(0, 300), 40) : skills.list() })
     if (is('PUT', '/api/skills')) { const { names, on } = await json(q); skills.switch(names, on); return send(r, 200, skills.view()) }
@@ -314,6 +356,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       if (next.webLog && !settings.value.webLog) activity.from = Date.now()
       settings.set(next)
       history.trim()
+      moved()
       if (isEngines) engine.restart().catch(e => log(e.message))
       return send(r, 200, state())
     }

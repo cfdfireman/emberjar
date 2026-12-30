@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, daysOf, dayWords, embers, flowPlan, flows, flowWords, headline, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, loadOf, lookupOf, limitsOf, logOf, memoryOf, moved, PARTS, presetsBy, readingOf, shelfOf, short, smallLoads, snippet, reach, reportOf, route, setupOf, shown, speed, STATUS, stepped, timeOf, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, money, SHOWS, skillGroups, STATES, toolName } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -62,9 +62,9 @@ const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, 
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
-async function ask(method, at, body) {
+async function ask(method, at, body, more) {
   const isFile = body instanceof Blob
-  const answer = await fetch(at, { method, ...(body !== undefined && { body: isFile ? body : JSON.stringify(body), headers: { 'content-type': isFile ? 'application/octet-stream' : 'application/json' } }) })
+  const answer = await fetch(at, { method, ...(body !== undefined && { body: isFile ? body : JSON.stringify(body), headers: { 'content-type': isFile ? 'application/octet-stream' : 'application/json', ...more } }) })
   if (answer.status === 401 && at !== '/api/login') { signIn(); throw new Error('Sign in first.') }
   const said = await answer.json().catch(() => ({}))
   if (!answer.ok) throw new Error(said.error ?? `The hub answered ${answer.status}.`)
@@ -134,9 +134,15 @@ function toolOf(pc, t) {
   const lines = visible(t.lines, k => opened.has(key(k)))
   return h('div', { className: `tool ${t.state}` },
     h('div', { className: 'row' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state', tip: TIPS[t.state] ?? TIPS.idle }, t.word || 'idle'), h('span', { className: 'soft', tip: 'Its model, and the program it runs in' }, [t.model, t.source].filter(Boolean).join(' · ')), t.at && h('span', { className: 'soft', tip: 'When it last did something' }, ago(t.at))),
-    lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
-      l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && timer(l, pc)))))
+    lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => l.crew ? agentOf(l) : h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
+      l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && timer(l, pc), l.bar ? strip(l.bar) : l.share !== null && l.share !== undefined && track(l.share)))))
 }
+/** An agent as the tray app shows it: its trade, what it does, how far it is and what is left. Its task stands in the line above. */
+const agentOf = l => h('li', { className: `crew d${l.depth} t-${l.crew.trade}` }, h('div', { className: 'row' }, h('strong', { tip: TIPS.trade }, l.crew.name), l.crew.model && h('span', { className: 'soft' }, l.crew.model), h('span', { className: 'soft left', tip: TIPS.left }, l.time)), h('span', {}, l.text), track(l.share))
+/** How far something is, in percent, or that nobody knows. */
+const track = share => h('span', { className: share === null ? 'track unknown' : 'track', role: 'img', ariaLabel: share === null ? 'How far it is, is not known' : `About ${share} % done`, tip: share === null ? TIPS.noShare : `About ${share} % done. An estimate` }, h('span', { style: { width: `${Math.max(2, share ?? 8)}%` } }))
+/** A piece for each step of a session. */
+const strip = bar => { const n = [...bar].filter(x => 'dx'.includes(x)).length; return h('span', { className: 'strip', role: 'img', ariaLabel: `${n} of ${bar.length} parts done`, tip: `${n} of ${bar.length} parts done. A part is a step or an agent` }, [...bar].map(x => h('span', { className: `p-${x}` }))) }
 /**
  * The internet, Emberjar and each computer, with a cable for each way. In a cable each direction has its own lane, and light runs along it
  * only while data really goes that way: the more, the faster. Where nobody can tell how much it is, no speed is given.
@@ -230,9 +236,10 @@ const SHOWN = {
       m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) },
   waiting: () => card('Needs a look', '', list([...waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))),
     ...warningsOf(state.computers).map(w => h('li', { className: 'warned', tip: TIPS.warning }, h('i', { ariaHidden: 'true' }, '!'), h('div', { className: 'grow' }, h('strong', {}, w.text), h('span', { className: 'soft' }, [w.task, `${w.name} on ${w.computer}`].filter(Boolean).join(', ')))))], 'No tool waits for you, and none seems stuck.')),
+  day: () => { dayOf(today()); const d = local.day?.is === today() ? local.day.view : null; return card('Your day', '', !d ? none('Looking…') : timeline(d, true), h('a', { href: '#activity', tip: TIPS.dayMore }, 'Other days, and as a list')) },
   left: () => card('Time left', '', list(leftOf(state.computers).map(t => entry(t.task || t.name, [`${t.name} on ${t.computer}`, t.about].filter(Boolean).join(', '), h('span', { className: 'soft', tip: TIPS.time }, t.time))), 'Nothing is at work.')),
   handoffs: () => { handed(); const all = (local.notes?.all ?? []).filter(n => n.kind === 'handoff' && ['open', 'taken'].includes(n.state)); return card('Handoffs', '', list(all.slice(0, 5).map(noteRow), 'No work waits for another AI tool. Tell yours: “Leave a handoff in Emberjar.”')) },
-  costs: () => { const c = state.costs; return card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
+  costs: () => { const c = state.costs; return card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
   limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
   docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
   history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under History.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
@@ -595,7 +602,7 @@ const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTo
 /** All that is kept, once somebody asked for it, with what came since. */
 const activity = () => {
   const all = local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log, some = logOf(all, local.kind), others = besides(state.computers)
-  return [h('div', { className: 'stack' }, top('What your AI tools looked up', 'activity'),
+  return [h('div', { className: 'stack' }, top('Activity', 'activity')), dayPage(), h('div', { className: 'stack' }, h('h2', {}, 'What your AI tools looked up'),
     h('p', {}, 'Every search and page your AI tools ask this server for, and every prompt that was looked up by itself. The last 1000 are kept, also when the server restarts. What a prompt said is never kept.'),
     h('label', { className: 'check', tip: TIPS.webLog }, h('input', { type: 'checkbox', id: 'webLog', checked: state.settings.webLog, onchange: act(async e => { const on = e.target.checked; if (on && !confirm('Your computers will then also send what their AI tools look up straight on the internet: the search words or address, and the reason the tool gave. Passwords and keys are taken out where they are recognized. Go on?')) { e.target.checked = false; return } state = await ask('PUT', '/api/settings', { webLog: on }); draw(true) }) }), 'Also list what they look up straight on the internet, past Emberjar'),
     others.length > 0 && h('p', { className: 'soft' }, `Not listed here is the steady traffic of your computers, which tells how their AI tools are doing. ${others.join('. ')}. `, h('a', { href: '#live', tip: TIPS.live }, 'What and why'))),
@@ -607,12 +614,87 @@ const activity = () => {
         h('button', { className: 'quiet', tip: TIPS.clearLog, onclick: act(async () => { if (!confirm('Delete the whole list? This can’t be undone.')) return; state = await ask('DELETE', '/api/activity'); local.log = null; toast('Deleted'); draw(true) }) }, 'Delete the list')))]
 }
 
+// --- the day's timeline ---
+const today = () => new Date().toLocaleDateString('sv')
+/** Asked for anew at most each quarter of a minute, as long as it is looked at. */
+function dayOf(day) {
+  const had = local.day
+  if (had?.is === day && (had.busy || Date.now() - had.at < 15_000)) return
+  local.day = { is: day, at: Date.now(), busy: true, view: had?.is === day ? had.view : null, days: had?.days ?? [] }
+  const { from, to } = dayRange(day), mine = local.day
+  ask('GET', `/api/timeline?from=${from}&to=${to}&ahead=${-new Date(from).getTimezoneOffset()}`).then(view => { Object.assign(mine, { busy: false, view, days: view.days }); if (local.day === mine) { before = ''; draw() } }, () => { mine.busy = false })
+}
+function timeline(d, isSmall) {
+  const t = timelineOf(d)
+  if (!t) return none('No AI tool has worked on this day, as far as this server knows.')
+  const hour = at => new Date(at).toLocaleTimeString([], { hour: 'numeric' }), several = d.computers.length > 1
+  return h('div', { className: `day${isSmall ? ' small' : ''}` },
+    h('div', { className: 'row key' }, Object.entries(DID).map(([k, w]) => h('span', { className: k, tip: TIPS[`did_${k}`] }, w))),
+    h('div', { className: 'hours', ariaHidden: 'true' }, t.ticks.map(x => h('span', { style: { left: `${x.x}%` } }, hour(x.at)))),
+    t.rows.map(r => h('div', { className: 'did' }, h('div', { className: 'row' }, h('strong', {}, r.name), several && h('span', { className: 'soft' }, r.computer), h('span', { className: 'soft end', tip: TIPS.worked }, `${workedFor(r.worked)} at work`)),
+      h('div', { className: 'spans', role: 'img', 'aria-label': `${r.name} on ${r.computer}: ${workedFor(r.worked)} at work, ${r.marks.length} stretches`, style: { '--lanes': String(r.lanes) } },
+        t.ticks.map(x => h('i', { style: { left: `${x.x}%` } })), r.marks.map(m => h('b', { className: m.state, 'data-tip': stretchWords(m), style: { left: `${m.x}%`, width: `${m.wide}%`, '--lane': String(m.lane) } }))))))
+}
+const dayPage = () => { const day = local.dayAt ?? today(); dayOf(day); const { view, days } = local.day, all = [...new Set([...days, day, today()])].sort().reverse(), at = all.indexOf(day), isOpen = opened.has('stretches')
+  const to = d => () => { local.dayAt = d === today() ? null : d; draw(true) }, list = view?.computers.flatMap(c => c.tools.flatMap(t => t.stretches.map(x => ({ ...x, name: t.name, computer: c.name })))).sort((a, b) => b.from - a.from) ?? []
+  return h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Your day'), h('div', { className: 'pick' },
+    h('button', { id: 'day-before', tip: TIPS.dayBefore, ariaLabel: 'The day before', disabled: at >= all.length - 1, onclick: to(all[at + 1]) }, '←'),
+    h('select', { id: 'day', ariaLabel: 'Day', tip: TIPS.dayPick, onchange: e => to(e.target.value)() }, all.map(d => h('option', { value: d, selected: d === day }, d === today() ? 'Today' : new Date(dayRange(d).from).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })))),
+    h('button', { id: 'day-after', tip: TIPS.dayAfter, ariaLabel: 'The day after', disabled: at <= 0, onclick: to(all[at - 1]) }, '→'))),
+  !view ? none('Looking…') : timeline(view, false),
+  list.length > 0 && h('details', { open: isOpen, ontoggle: e => { if (e.currentTarget.open) opened.add('stretches'); else opened.delete('stretches') } }, h('summary', { tip: TIPS.asList }, `As a list, ${list.length} ${list.length === 1 ? 'stretch' : 'stretches'}`), h('ul', { className: 'list tight' }, list.slice(0, 200).map(x => entry(`${x.name} on ${x.computer}`, stretchWords(x))), list.length > 200 && h('li', { className: 'soft' }, `And ${list.length - 200} more.`))),
+  days.length > 0 && h('div', {}, h('button', { className: 'quiet', tip: TIPS.clearDays, onclick: act(async () => { if (!confirm('Delete the whole timeline, of all days? This can’t be undone.')) return; await ask('DELETE', '/api/timeline'); local.day = null; toast('Deleted'); draw(true) }) }, 'Delete the timeline'))) }
+
 // --- settings ---
 const save = values => act(async () => { state = await ask('PUT', '/api/settings', values()); toast('Saved'); draw(true) })
 const check = (label, id, on) => h('label', { className: 'check', tip: TIPS[id] }, h('input', { type: 'checkbox', id, checked: on }), label)
+const how = w => h('p', { className: w.look }, w.text)
+const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
+const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below' }
+function phone(c, secret) {
+  const amountOf = id => Number($('#' + id).value) || 0
+  return h('form', { className: 'stack', onsubmit: save(() => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: amountOf('alertAfter'), spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') })) },
+    h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Messages to your phone'), h('a', { href: '#howto/alerts', tip: TIPS.help }, 'How to')), h('p', { className: 'soft' }, 'Through the free app ntfy, or an ntfy server of your own.'), how(alertWords(state.alerts)),
+    field('Address of your ntfy topic', 'alertUrl', { tip: TIPS.alertUrl, value: c.alertUrl, placeholder: 'https://ntfy.sh/a-name-nobody-can-guess' }),
+    h('div', {}, h('button', { type: 'button', className: 'quiet', tip: TIPS.guess, onclick: () => { $('#alertUrl').value = `https://ntfy.sh/emberjar-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36).padStart(2, '0')).join('')}` } }, 'Make one up for me')),
+    field('Access token, if the topic needs one', 'alertToken', secret('alertToken', c.alertToken)),
+    h('div', { role: 'group', ariaLabel: 'Tell me when' }, h('strong', {}, 'Tell me when'), Object.entries(ALERT_ON).map(([k, w]) => h('label', { className: 'check', tip: TIPS[`on_${k}`] }, h('input', { type: 'checkbox', id: `on-${k}`, checked: c.alertOn.includes(k) }), w))),
+    field('Tell that a tool is done only after so many minutes of work', 'alertAfter', { tip: TIPS.alertAfter, type: 'number', min: 0, max: 1440, value: String(c.alertAfter) }),
+    field('Limit for all in a day, in US dollars at API prices. 0 is none', 'spendDay', { tip: TIPS.spendDay, type: 'number', min: 0, step: 'any', value: String(c.spendDay) }), field('Limit for one project in a day', 'spendProject', { tip: TIPS.spendProject, type: 'number', min: 0, step: 'any', value: String(c.spendProject) }),
+    check('Also send the titles of tasks and projects', 'alertWords', c.alertWords),
+    h('div', { className: 'pick' }, h('button', { tip: TIPS.save }, 'Save'), c.alertUrl && h('button', { type: 'button', tip: TIPS.alertTest, onclick: act(async () => { state = await ask('POST', '/api/alerts/test', {}); toast('Sent. It should be on your phone now'); draw(true) }) }, 'Send a trial message')))
+}
+function secureWay(c, secret) {
+  const v = state.https, chosen = local.provider ?? c.httpsProvider, pick = e => { local.provider = e.target.value; draw(true) }
+  return h('form', { className: 'stack', onsubmit: act(async () => { const next = { httpsProvider: chosen, ...(chosen && { httpsName: $('#httpsName').value.trim(), ...typed('httpsToken'), httpsAgreed: $('#httpsAgreed').checked }), onlyHttps: Boolean(chosen && $('#onlyHttps')?.checked) }
+    state = await ask('PUT', '/api/settings', next); local.provider = undefined; toast('Saved'); draw(true) }) },
+    h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Encrypted connection (https)'), h('a', { href: '#howto/https', tip: TIPS.help }, 'How to')), how(state.isSecure ? { look: 'good', text: 'On, with the certificate files you gave this server.' } : httpsWords(v)),
+    v.at && h('p', {}, 'Open this page as ', h('a', { href: v.at, tip: TIPS.httpsAt }, v.at), '. The old address goes on working.'),
+    !state.isSecure && [h('div', { className: 'field', tip: TIPS.httpsProvider }, h('label', { htmlFor: 'httpsProvider' }, 'Where your name is'), h('select', { id: 'httpsProvider', onchange: pick }, [['', 'Nowhere, leave https off'], ['duckdns', 'DuckDNS, a free name'], ['cloudflare', 'Cloudflare, a domain of your own']].map(([k, w]) => h('option', { value: k, selected: k === chosen }, w)))),
+      chosen && [field('Name for this server', 'httpsName', { tip: TIPS.httpsName, value: c.httpsName, placeholder: chosen === 'duckdns' ? 'my-hub.duckdns.org' : 'hub.example.com' }), field(chosen === 'duckdns' ? 'DuckDNS token' : 'Cloudflare API token', 'httpsToken', secret('httpsToken', c.httpsToken)),
+        h('label', { className: 'check', tip: TIPS.httpsAgreed }, h('input', { type: 'checkbox', id: 'httpsAgreed', checked: c.httpsAgreed }), h('span', {}, 'I accept the ', h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noreferrer' }, 'terms of Let’s Encrypt'), ', which gives out the certificate')),
+        v.state === 'ready' && check('Only by https, turn the old address away', 'onlyHttps', c.onlyHttps)],
+      h('div', {}, h('button', { tip: TIPS.save }, 'Save'))])
+}
+function safekeeping() {
+  const { staged, previous } = state.backup, when = at => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  return h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Backup'), h('a', { href: '#howto/backup', tip: TIPS.help }, 'How to')),
+    h('p', { className: 'soft' }, 'One file with your history, costs, timeline, skills, settings, keys and the locked vault. Without a password, whoever gets it can read all but the vault and use your keys. A lost password can’t be brought back.'),
+    h('form', { className: 'stack', onsubmit: act(async () => {
+      const password = $('#lock').value
+      if (password !== $('#lock2').value) throw new Error('The two passwords are not the same.')
+      if (!password && !confirm('Make a backup without a password? Whoever gets the file can read your history and use your keys.')) return
+      toast('Making the backup. This can take a while'); const { at, name } = await ask('POST', '/api/backup', { password, withDocs: $('#withDocs').checked })
+      const a = h('a', { href: at, download: name }); document.body.append(a); a.click(); a.remove(); $('#lock').value = $('#lock2').value = ''; toast('The download has begun')
+    }) }, field('Password for the file', 'lock', { tip: TIPS.lock, type: 'password', autocomplete: 'new-password' }), field('The same password again', 'lock2', { tip: TIPS.lock, type: 'password', autocomplete: 'new-password' }), h('label', { className: 'check', tip: TIPS.withDocs }, h('input', { type: 'checkbox', id: 'withDocs' }), 'With the text of the docs too, which makes it much larger'), h('div', {}, h('button', { tip: TIPS.backup }, 'Download a backup'))),
+    staged ? h('div', { className: 'hit' }, h('strong', {}, `A backup of ${when(staged.at)} is ready to be restored`), h('p', {}, `Made by version ${staged.version}, ${amount(staged.bytes)}. It takes the place of all that is here now, keys and paired computers too. What is here now stays on the server’s disk until the next restore.`),
+      h('div', { className: 'pick' }, h('button', { className: 'main', tip: TIPS.restoreNow, onclick: act(async () => { if (!confirm('Replace all that is on this server with the backup? The server starts anew. Keys and computers are then as they were at the time of the backup, so you may have to sign in with a key from then.')) return; const { byHand } = await ask('POST', '/api/restore/start', {}); toast(byHand ? 'Now stop and start this hub by hand: it was not set up by the installer' : 'The server starts anew with the backup') }) }, 'Restore it now'), h('button', { tip: TIPS.restoreDrop, onclick: act(async () => { state = await ask('DELETE', '/api/restore'); draw(true) }) }, 'Leave it')))
+    : h('form', { className: 'stack', onsubmit: act(async () => { const f = $('#from').files[0]; if (!f) throw new Error('Choose the file first.'); toast('Reading the backup. Nothing is replaced yet'); state = await ask('POST', '/api/restore', f, { 'emberjar-password': encodeURIComponent($('#unlock').value) }); toast('The backup is good'); draw(true) }) },
+      h('h3', {}, 'Restore'), h('div', { className: 'field', tip: TIPS.restoreFile }, h('label', { htmlFor: 'from' }, 'Backup file'), h('input', { id: 'from', type: 'file', accept: '.gz,.enc' })), field('Its password, if it has one', 'unlock', { tip: TIPS.unlock, type: 'password', autocomplete: 'off' }), h('div', {}, h('button', { tip: TIPS.restore }, 'Read it in'))),
+    previous && h('p', { className: 'soft' }, `What was here before the restore of ${when(previous)} is still on the server’s disk.`))
+}
 function settings() {
   const c = state.settings, secret = (id, isSet) => ({ id, tip: TIPS[id], type: 'password', autocomplete: 'off', placeholder: isSet ? 'Set. Type to replace it' : 'None' })
-  const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
   return [top('Settings', 'update'), h('div', { className: 'cols' },
     h('section', { className: 'stack' }, h('h2', {}, 'Updates'), h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
       h('label', { className: 'check', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day'), h('div', {}, h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
@@ -623,6 +705,7 @@ function settings() {
       field('Address', 'embedUrl', { tip: TIPS.embedUrl, value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { tip: TIPS.embedModel, value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, autoAdd: $('#autoAdd').checked, ...typed('githubToken') })) }, h('h2', {}, 'What may be read'), h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them here.'),
       field('Hosts to allow', 'allowedHosts', { tip: TIPS.allowedHosts, value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
+    phone(c, secret), secureWay(c, secret), safekeeping(),
     h('section', { className: 'stack' }, h('h2', {}, 'Keys'), h('ul', { className: 'list' }, state.keys.map(k => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, k.name), h('span', { className: 'soft' }, `${k.role === 'admin' ? 'For signing in' : 'For AI tools'}, ${k.seen ? `used ${ago(k.seen)}` : 'not used since the hub started'}`)), k.role === 'tools' && h('button', { className: 'quiet', tip: TIPS.fewTools, onclick: act(async () => { state = await ask('PATCH', `/api/keys/${k.id}`, { few: !k.few }); toast(k.few ? 'It is offered all abilities now' : 'It is offered the main abilities now'); draw(true) }) }, k.few ? 'Main abilities' : 'All abilities'), h('button', { className: 'quiet', tip: TIPS.removeKey, onclick: act(async () => { if (confirm(`Take away the key ${k.name}? What uses it stops working.`)) await ask('DELETE', `/api/keys/${k.id}`) }) }, 'Remove')))),
       h('div', {}, h('button', { tip: TIPS.signOut, onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))))]
 }

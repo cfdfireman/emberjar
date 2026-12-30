@@ -46,7 +46,7 @@ test('what each tool does', async () => {
   const say = async (n, a) => (await call(n, a)).content[0].text
   assert.equal(await say('search_docs', { query: 'q', max_chars: 900, exclude: ['x'] }), '## react 18\nu1\n\nt1\n\n---\n\n## vue\nu2\n\nt2'); assert.deepEqual([calls.at(-1).maxChars, calls.at(-1).exclude], [900, ['x']])
   assert.match(await say('search_docs', { query: 'none' }), /Nothing was found/)
-  assert.equal(await say('read_page', { library: 'r', url: 'u' }), 'page r,u,,20000')
+  assert.equal(await say('read_page', { library: 'r', url: 'u' }), 'page r,u,,20000,')
   assert.equal(await say('list_docs'), 'react 18\na (being read)\nb (failed: no)')
   assert.match(await say('add_docs', { source: 'zod', version: '4' }), /^Reading zod 4 from npm/)
   assert.equal(await say('fetch_page', { url: 'https://x.example' }), 'fetch_url https://x.example')

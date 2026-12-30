@@ -32,6 +32,15 @@ const NOTHING = /not found in store|^No pages found/i
 const TRIES = 480
 /** The folder of an llms.txt, or null. The engine passes over such a file itself, and reads what it lists only when asked for the folder that it lies in. */
 const indexOf = url => { const m = /^(https?:\/\/[^/?#]+)(\/(?:[^?#]*\/)?)llms\.txt(?:[?#].*)?$/i.exec(url ?? ''); return m && { url: m[1] + m[2], isTop: m[2] === '/' } }
+// Those that lie elsewhere and may be away.
+const SITES = new Set(['web', 'github'])
+const away = said => `The site can not be read now, so what was read before stays. ${/Error:\s*(.+)/i.exec(said)?.[1] ?? ''}`.trim()
+/** By which name the engine knows it. Each time a site is read anew the copy has the other of its two names. */
+const inEngine = doc => ({ library: doc.store ?? doc.library, ...(doc.version && { version: doc.version }) })
+// Over all docs so many libraries are asked at most.
+const ASKED = 12
+// So much of a page is looked through for a question, and so much of it is handed out.
+const WHOLE_PAGE = 400_000, FITTING = 6000
 const idOf = (library, version) => createHash('sha256').update(`${library}@${version}`).digest('hex').slice(0, 16)
 
 /** What a person or an AI tool typed, as one of the kinds of sources. A bare name is looked up. */
@@ -56,9 +65,10 @@ export function sourceOf(typed) {
 }
 
 export class Docs {
-  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', token = () => '', free = at => { const d = statfsSync(at); return d.bavail * d.bsize }, pause = 500 }) {
-    // model: the one for search by meaning, or ''. token: for GitHub, or ''. free: the bytes left on the disk. pause: between two looks at a trial.
-    Object.assign(this, { pause, engine, now, fetch: f, log, model, token, free, line: Promise.resolve() })
+  constructor({ folder, engine, now = Date.now, fetch: f = fetch, log = () => {}, model = () => '', token = () => '', near = async () => null, free = at => { const d = statfsSync(at); return d.bavail * d.bsize }, pause = 500 }) {
+    // model: the one for search by meaning, or ''. token: for GitHub, or ''. free: the bytes left on the disk. near: which libraries are worth
+    // asking, or null where that can't be said. pause: between two looks at a trial.
+    Object.assign(this, { pause, near, engine, now, fetch: f, log, model, token, free, line: Promise.resolve(), tidying: Promise.resolve() })
     this.registry = join(folder, 'docs'); this.files = join(folder, 'files'); this.busy = new Set(); this.catalogue = null
     this.root = pathToFileURL(this.files + sep).href
     mkdirSync(join(this.files, 'uploads'), { recursive: true })
@@ -67,9 +77,18 @@ export class Docs {
   }
   /** Where the hub keeps its files is nobody's business: their addresses begin with emberjar: instead. */
   short(words) { return words.replaceAll(this.root, 'emberjar:') }
-  async page(library, url, version, maxChars) {
-    const at = url.startsWith('emberjar:') ? this.root + url.slice(9) : url
-    return this.short(await this.engine.call('read_page', { library: library.trim().toLowerCase(), pathOrUrl: at, ...(version && { version }), maxChars }))
+  /** A page, or with a question only those parts of it that fit. */
+  async page(library, url, version, maxChars, question = '') {
+    const at = url.startsWith('emberjar:') ? this.root + url.slice(9) : url, name = library.trim().toLowerCase()
+    const doc = this.which(this.list().filter(d => d.library === name && d.last !== null), version), from = doc ? inEngine(doc) : { library: name, ...(version && { version }) }
+    const text = this.short(await this.engine.call('read_page', { ...from, pathOrUrl: at, maxChars: question.trim() ? WHOLE_PAGE : maxChars }))
+    return question.trim() ? fitting(text, question, Math.min(maxChars, FITTING)) : text
+  }
+  /** Which of a library's versions is meant: that one, the newest of its line, the one without a number, or the nearest. Without a wish the newest. */
+  which(all, wish = '') {
+    const by = [...all].sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true })), v = String(wish ?? '').trim().replace(/^[~^=v]+/i, '').replace(/(\.[x*])+$/i, '')
+    if (!v) return by[0]
+    return by.find(d => d.version === v) ?? by.find(d => d.version.startsWith(v + '.')) ?? by.find(d => !d.version) ?? by.find(d => d.version.localeCompare(v, 'en', { numeric: true }) < 0) ?? by.at(-1)
   }
   list() { return listJson(this.registry).sort((a, b) => a.library.localeCompare(b.library) || a.version.localeCompare(b.version)) }
   get(id) { return /^[0-9a-f]{16}$/.test(id) ? readJson(join(this.registry, id + '.json')) : null }
@@ -145,7 +164,9 @@ export class Docs {
     const id = idOf(name, number), before = this.get(id)
     if (before?.state === 'reading') throw new Error(`${name} is being read already.`)
     const doc = { id, library: name, version: number, kind: from.kind, url: from.url ?? '', slug: from.slug ?? '', file: from.file ?? '', every: EVERY.includes(every) ? every : 7,
-      maxPages: Math.min(5000, Math.max(1, maxPages | 0 || 1000)), added: before?.added ?? this.now(), last: before?.last ?? null, state: 'reading', error: '', job: '' }
+      maxPages: Math.min(5000, Math.max(1, maxPages | 0 || 1000)), added: before?.added ?? this.now(), last: before?.last ?? null, state: 'reading', error: '', job: '',
+      // What is there stays until the new is read. `fresh`: the person asked for it, so it may be much less than before.
+      ...(before?.store && { store: before.store }), ...(before?.drop && { drop: before.drop }), ...(before?.last && { fresh: true }) }
     if (doc.file && !existsSync(this.uploaded(doc.file))) throw new Error('That file was not uploaded.')
     this.begin(doc, true)
     // Asked for by its name, a language comes with its other sources.
@@ -182,7 +203,7 @@ export class Docs {
   /** Read by an earlier version, which stopped at a thousand pages without a word, or three links deep. */
   isShort(doc) { return doc.last !== null && (doc.kind === 'web' && indexOf(doc.url) ? !doc.index : doc.kind === 'devdocs' ? doc.pages === undefined : doc.kind !== 'upload' && KNOWN.has(doc.url) && doc.depth === undefined) }
   /** What was read before stays searchable. The next try is a whole period away, unless only a restart came between: then it is taken up again soon. */
-  fail(doc, why, isCut = false) { this.save({ ...doc, state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
+  fail({ next, ...doc }, why, isCut = false) { this.save({ ...doc, ...(next && { drop: [...(doc.drop ?? []), next] }), state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
   /** A reading that a restart ended. One that ends so again and again may be what brings the engine down. */
   isCut(doc) { return doc.state === 'failed' && doc.cuts > 0 && doc.cuts <= 3 }
   async read(doc, isNew) {
@@ -210,10 +231,9 @@ export class Docs {
       if (!index.isTop) far = { scope: 'hostname', maxDepth: 0 }
     }
     if (doc.kind === 'upload') url = pathToFileURL(this.uploaded(doc.file)).href
-    const which = { library: doc.library, ...(doc.version && { version: doc.version }) }
-    // The folder of an index often has no page of its own, at which a refresh would stop.
-    let isWhole = isNew || Boolean(index && !index.isTop)
-    if (doc.last !== null && (doc.kind === 'web' || doc.kind === 'github')) {
+    // A refresh takes out each page that the site says it does not have, and a site may go away in the middle of it. So a site is read whole.
+    let isWhole = isNew || doc.kind === 'web'
+    if (doc.last !== null && !isWhole && doc.kind === 'github') {
       await this.tryOut(doc, { url, ...far })
       // Meanwhile it may have been taken away, or its period changed.
       const now = this.get(doc.id)
@@ -228,16 +248,22 @@ export class Docs {
       url = pathToFileURL(file).href
     }
     const only = doc.kind === 'npm' || doc.kind === 'pypi' ? { includePatterns: WORDS, excludePatterns: NOISE } : {}
+    // What is stored already is searched until the new copy beside it is complete.
+    const here = doc.store ?? doc.library, next = isWhole && doc.last !== null ? (here === doc.library ? `emberjar-${doc.id}` : doc.library) : ''
+    await this.tidying
+    if (next && doc.drop) doc.drop = doc.drop.filter(n => n !== next)
+    const which = { ...inEngine(doc), ...(next && { library: next }) }
     const whole = () => this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only, ...far })
     // Where there is nothing to refresh, it is read from the start.
     const said = isWhole ? await whole() : await this.engine.call('refresh_version', which).catch(e => { if (NOTHING.test(e.message)) return whole(); throw e })
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
-    this.save({ ...doc, state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
+    if (next && !job) throw new Error('The docs engine did not begin to read.')
+    this.save({ ...doc, ...(next && { next }), state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
   }
 
   /**
-   * Reads one page under another name, to see that the site is there. A whole reading throws away what is stored before it has a single page,
-   * and a refresh takes out each page that the site says it does not have: with a site that is away, all would be lost. Throws when it is.
+   * Reads one page under another name, to see that the project is there. A refresh takes out each page that it is told is not there: with one
+   * that is away, all would be lost. Throws when it is.
    */
   async tryOut(doc, how) {
     const library = `emberjar-try-${doc.id}`
@@ -246,7 +272,7 @@ export class Docs {
       for (let i = 0; job; i++) {
         const said = await this.engine.call('get_job_info', { jobId: job }), state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
         if (state === 'completed') return
-        if (state === 'failed' || state === 'cancelled') throw new Error(`The site can not be read now, so what was read before stays. ${/Error:\s*(.+)/i.exec(said)?.[1] ?? ''}`.trim())
+        if (state === 'failed' || state === 'cancelled') throw new Error(away(said))
         if (i >= TRIES) { await this.engine.call('cancel_job', { jobId: job }); throw new Error('The site takes too long to answer, so what was read before stays.') }
         await new Promise(r => setTimeout(r, this.pause))
       }
@@ -308,6 +334,7 @@ export class Docs {
 
   /** Looks how the readings go, and starts those that are due. */
   async tick() {
+    if (this.engine.state === 'ready') await (this.tidying = this.tidy())
     const behind = this.list().find(d => d.state === 'ready' && (this.isBehind(d) || this.isShort(d)))
     // One after the other: a model may take its time.
     if (behind && this.engine.state === 'ready' && !this.list().some(d => d.state === 'reading')) this.refresh(behind.id)
@@ -329,19 +356,41 @@ export class Docs {
       return
     }
     const state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
+    if (state === 'completed' && doc.next) return this.swap(doc)
     if (state === 'completed') {
       let isEmpty
       // Unsure is not empty: it is asked again at the next look.
       try { isEmpty = await this.isEmpty(doc) } catch { return }
       if (isEmpty) this.fail({ ...doc, last: null }, `Nothing to read was found there.${doc.kind === 'web' ? ' Try the address of the docs’ start page.' : ''}`)
       else this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
-    } else if (state === 'failed' || state === 'cancelled') this.fail(doc, /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
+    } else if (state === 'failed' || state === 'cancelled') this.fail(doc, doc.next && SITES.has(doc.kind) ? away(said) : /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
+  }
+  /** The new copy is complete: from now on it is the one that is searched, unless hardly anything came. */
+  async swap(doc) {
+    let size, had
+    try { size = await this.sizeOf(doc, doc.next); had = await this.sizeOf(doc) } catch { return }
+    if (size === 0) return this.fail(doc, 'Nothing to read was found there now, so what was read before stays.')
+    // A site that is half away, or shows the same notice everywhere, brings only a few pages. One that really became smaller does so twice.
+    if (!doc.fresh && had >= 10 && size * 2 < had && !(Math.abs(size - doc.thin) <= size * 0.1)) return this.fail({ ...doc, thin: size }, `Only ${size} of ${had} pages could be read, so what was read before stays. If it is as few the next time, they are taken.`)
+    const { next, fresh, thin, ...rest } = doc
+    this.save({ ...rest, store: next, drop: [...(doc.drop ?? []), doc.store ?? doc.library], state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
+  }
+  /** Copies that are no longer needed go. What can't be removed now is at the next look. */
+  async tidy() {
+    for (const { id, drop, state } of this.list()) if (drop?.length && state !== 'reading') for (const library of drop) {
+      try { await this.takeOut(this.get(id), library) } catch { continue }
+      const doc = this.get(id)
+      if (doc) this.save({ ...doc, drop: doc.drop.filter(n => n !== library) })
+    }
+  }
+  takeOut(doc, library) { return this.engine.call('remove_docs', { ...inEngine(doc), library }).catch(e => { if (!/not found/i.test(e.message)) throw e }) }
+  /** How many pages the engine has of it, or null where it does not say. */
+  async sizeOf(doc, library = inEngine(doc).library) {
+    try { const said = await this.engine.call('list_pages', { ...inEngine(doc), library, limit: 1 }); return NOTHING.test(said) ? 0 : Number(/\((\d+) total pages/.exec(said)?.[1] ?? NaN) || null }
+    catch (e) { if (NOTHING.test(e.message)) return 0; throw e }
   }
   /** The engine calls a reading completed also when it brought nothing at all. */
-  async isEmpty(doc) {
-    try { return NOTHING.test(await this.engine.call('list_pages', { library: doc.library, ...(doc.version && { version: doc.version }), limit: 1 })) }
-    catch (e) { if (NOTHING.test(e.message)) return true; throw e }
-  }
+  async isEmpty(doc) { return await this.sizeOf(doc) === 0 }
   /** The libraries that the engine fetches by itself right now: a site or a repository. The others are fetched here. */
   reading() { return this.list().filter(d => d.state === 'reading' && !['npm', 'pypi', 'devdocs', 'upload'].includes(d.kind)) }
   refresh(id) {
@@ -359,7 +408,7 @@ export class Docs {
     const doc = this.get(id)
     if (!doc) return false
     if (doc.job) await this.engine.call('cancel_job', { jobId: doc.job }).catch(() => {})
-    await this.engine.call('remove_docs', { library: doc.library, ...(doc.version && { version: doc.version }) }).catch(e => { if (!/not found/i.test(e.message)) throw e })
+    for (const library of new Set([inEngine(doc).library, ...(doc.next ? [doc.next] : []), ...(doc.drop ?? [])])) await this.takeOut(doc, library)
     if (doc.file) remove(this.uploaded(doc.file))
     if (doc.kind === 'npm' || doc.kind === 'pypi') for (const f of listFiles(join(this.files, 'packages'))) if (f.startsWith(doc.id)) remove(join(this.files, 'packages', f))
     if (doc.slug) { remove(join(this.files, 'devdocs', doc.slug)); remove(join(this.files, 'devdocs', doc.slug + '.mtime')) }
@@ -383,12 +432,22 @@ export class Docs {
         const reading = this.list().find(d => d.library === name)
         throw Object.assign(new Error(reading ? `${name} is ${reading.state === 'failed' ? `not indexed, reading it failed: ${reading.error}` : reading.state === 'waiting' ? 'not read yet. It waits for its turn.' : 'still being read. Try again in a minute.'}` : `${name} is not in the library yet. Add it with add_docs. There are: ${[...new Set(ready.map(d => d.library))].slice(0, 60).join(', ') || 'none'}.`), { isMissing: !reading })
       }
-      where = [...(near.length ? [{ library: near[0].library, version: version || (near.length === 1 ? near[0].version : '') }] : []), ...more.map(d => ({ library: d.library, version: '' }))]
-    } else where = [...new Map(ready.map(d => [d.library, { library: d.library, version: '' }])).values()]
+      where = [...(near.length ? [this.which(near.filter(d => d.library === near[0].library), version)] : []), ...more]
+    } else {
+      where = [...Map.groupBy(ready, d => d.library).values()].map(all => this.which(all))
+      // Each library that is asked takes its time, and of hundreds only a few have the words.
+      const few = where.length > ASKED ? await this.near(query, ASKED).catch(() => null) : null
+      if (few) {
+        // The best first, which decides where the words of the question do not.
+        const rank = new Map([...few].map((name, i) => [name, i])), at = d => rank.get(`${inEngine(d).library}@${d.version}`.toLowerCase())
+        where = where.filter(d => at(d) !== undefined).sort((a, b) => at(a) - at(b))
+        if (!where.length) return []
+      }
+    }
     if (!where.length) throw new Error('The docs library is empty. Add docs with add_docs.')
     const seen = new Set(exclude)
     const lists = await inTurn(where, 8, async w => {
-      try { return parse(this.short(await this.engine.call('search_docs', { library: w.library, ...(w.version && { version: w.version }), query, limit: Math.min(20, most + seen.size) }))).filter(r => !seen.has(r.url)).map(r => ({ ...r, ...w })) }
+      try { return parse(this.short(await this.engine.call('search_docs', { ...inEngine(w), query, limit: Math.min(20, most + seen.size) }))).filter(r => !seen.has(r.url)).map(r => ({ ...r, library: w.library, version: w.version })) }
       catch (e) { if (where.length === 1 && library) throw e; return [] }
     })
     const found = (lists.length > 1 ? merge(query, lists) : lists[0]).slice(0, most)
@@ -422,11 +481,47 @@ export function merge(query, lists) {
   return all.sort((a, b) => score.get(b) - score.get(a))
 }
 
+// Words that say nothing of what is asked.
+const SMALL = new Set('a an and are as at be by can do does for from how i if in is it its me my of on or so that the then there this to use using was what when where which why will with you your'.split(' '))
+const wordsOf = s => (s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).map(w => w.length > 3 ? w.replace(/(?:es|s)$/, '') : w)
+/** A page in parts, each with its heading. A heading inside a code block is none, and what is long without one is parted between paragraphs. */
+export function partsOf(text, most = 2500) {
+  const parts = [{ title: '', text: '' }]
+  let isCode = false
+  for (const line of text.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) isCode = !isCode
+    const title = isCode ? null : /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1], last = parts.at(-1)
+    if (title) parts.push({ title, text: line + '\n' })
+    else if (!isCode && line.trim() === '' && last.text.length > most) parts.push({ title: last.title, text: '' })
+    else last.text += line + '\n'
+  }
+  return parts.filter(p => p.text.trim())
+}
+/** Of a page the parts that fit a question, in their order, and by their headings what was left out. */
+export function fitting(text, question, most) {
+  if (text.length <= most) return text
+  const parts = partsOf(text), has = parts.map(p => ({ title: new Set(wordsOf(p.title)), all: new Set(wordsOf(p.text)) })), wanted = [...new Set(wordsOf(question))].filter(w => !SMALL.has(w))
+  const score = has.map(() => 0)
+  for (const w of wanted) { const n = has.filter(h => h.all.has(w)).length; if (n) has.forEach((h, i) => { score[i] += (h.all.has(w) ? Math.log(1 + parts.length / n) : 0) * (h.title.has(w) ? 2 : 1) }) }
+  if (!score.some(s => s > 0)) return `${cut(text, most).replace(/\n\[cut short: [^\n]*\]$/, '')}\n\n[This is only the beginning: nothing on this page has the words of the question. Without a question the whole page comes.]`
+  const kept = new Set()
+  let left = most
+  for (const i of score.map((_, i) => i).filter(i => score[i] > 0).sort((a, b) => score[b] - score[a] || a - b)) {
+    if (kept.size && parts[i].text.length > left) continue
+    kept.add(i); left -= parts[i].text.length
+    if (left < 200) break
+  }
+  const out = [...kept].sort((a, b) => a - b).map(i => parts[i].text.length > most ? cut(parts[i].text, most) : parts[i].text.trimEnd())
+  const others = [...new Set(parts.filter((p, i) => p.title && !kept.has(i)).map(p => p.title))].slice(0, 25)
+  const source = /^> Source: .+$/m.exec(parts[0].text)?.[0]
+  return `${source && !kept.has(0) ? source + '\n\n' : ''}${out.join('\n\n[...]\n\n')}\n\n[Only the parts that fit the question.${others.length ? ` Also on this page: ${others.join('; ')}.` : ''} Without a question the whole page comes.]`
+}
+
 /** Cuts at the end of a line, and closes a code block that was cut through. */
 export function cut(text, most) {
   const end = text.lastIndexOf('\n', most)
   const part = text.slice(0, end > most / 2 ? end : most)
-  return part + ((part.match(/^```/gm)?.length ?? 0) % 2 ? '\n```' : '') + '\n[cut short: read_page has the rest]'
+  return part + ((part.match(/^```/gm)?.length ?? 0) % 2 ? '\n```' : '') + '\n[cut short: read_page has the rest, and with a question only the part that fits]'
 }
 export function parse(said) {
   return said.split(/^-{20,}\s*$/m).map(b => /^\s*Result \d+: (\S+)[^\n]*\n+([\s\S]*)$/.exec(b)).filter(Boolean).map(m => ({ url: m[1], text: m[2].trim() }))

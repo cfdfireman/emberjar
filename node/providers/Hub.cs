@@ -36,7 +36,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     readonly Machine _machine = new();
     Load? _load;
     DateTimeOffset _measuredAt;
-    DateTimeOffset _sentAt, _notBefore, _notLookedBefore;
+    DateTimeOffset _sentAt, _notBefore, _notLookedBefore, _notMovedBefore;
     TimeSpan _pause = First;
 
     /// <summary>Which way data went last, as the hub told. It is asked only while somebody looks.</summary>
@@ -81,7 +81,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (url == "" || token == "") { Word = ""; _to = ""; return false; }
         // Paired anew: what went wrong with the last one does not count.
-        if (_to != url + token) (_to, _sent, _isApt, _wantsWebs, _notBefore, _pause, _inVain, _notLookedBefore) = (url + token, "", false, false, default, First, 0, default);
+        if (_to != url + token) (_to, _sent, _isApt, _wantsWebs, _notBefore, _pause, _inVain, _notLookedBefore, _notMovedBefore) = (url + token, "", false, false, default, First, 0, default, default);
         if (_cards is not { } cards || now < _notBefore) return false;
         var state = Setup?.State(now);
         if (now - _measuredAt >= Beat) (_load, _measuredAt) = (_machine.Look(), now);
@@ -111,11 +111,13 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
                     // The page waits for how it went.
                     if (await Setup.Do(doc.RootElement).ConfigureAwait(false)) _sent = "";
                 }
+                await Secure(answer, url, token, now, stop).ConfigureAwait(false);
                 return true;
             }
+            if (answer.StatusCode == HttpStatusCode.UpgradeRequired && await Secure(answer, url, token, now, stop).ConfigureAwait(false)) return false;
             // Another device may have got the hub's address and answer in its own way.
             _inVain++;
-            Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : $"The hub answered with an error ({(int)answer.StatusCode}).";
+            Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : answer.StatusCode == HttpStatusCode.UpgradeRequired ? "The hub takes only https now, and this computer can't reach it by that name. The router may block it." : $"The hub answered with an error ({(int)answer.StatusCode}).";
         }
         catch (JsonException) { return true; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "The hub can't be reached. It is tried again."; }
@@ -153,12 +155,33 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     {
         _notLookedBefore = now + LookAgain;
         // Meanwhile the person may have disconnected it.
-        if (await _finder.Again(url, token, stop).ConfigureAwait(false) is not { } found || found == url || settings.HubToken != token) return;
-        settings.HubUrl = found;
+        // Known by https it has a name, which follows by itself. Where https was switched off, the address from before is good again.
+        if (url.StartsWith("https://") && settings.HubPlain is { Length: > 0 } plain)
+        {
+            if (!await _finder.IsPlain(plain, token, stop).ConfigureAwait(false) && (plain = await _finder.Again(plain, token, stop).ConfigureAwait(false)) is null or "" || !await _finder.IsPlain(plain, token, stop).ConfigureAwait(false)) return;
+            Move(url, token, plain, "");
+        }
+        else if (await _finder.Again(url, token, stop).ConfigureAwait(false) is { } found && found != url) Move(url, token, found, "");
+    }
+
+    /// <summary>From now on over https, once it is proven that the address the hub names is its own. Tells whether it moved.</summary>
+    async Task<bool> Secure(HttpResponseMessage answer, string url, string token, DateTimeOffset now, CancellationToken stop)
+    {
+        if (!answer.Headers.TryGetValues("Emberjar-Https", out var safe) || now < _notMovedBefore || !url.StartsWith("http://") || Address(safe.First()) is not { } at || !at.StartsWith("https://")) return false;
+        _notMovedBefore = now + LookAgain;
+        return await _finder.IsSecure(at, token, stop).ConfigureAwait(false) && Move(url, token, at, url);
+    }
+
+    // Tells whether it was still the one this computer is paired with.
+    bool Move(string from, string token, string to, string plain)
+    {
+        if (settings.HubToken != token || settings.HubUrl != from) return false;
+        (settings.HubUrl, settings.HubPlain) = (to, plain);
         // The AI tools here can't look for it by themselves.
-        Setup?.Follow(url, found);
+        Setup?.Follow(from, to);
         try { settings.Save(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return true;
     }
 
     static ByteArrayContent Packed(string body)
@@ -186,12 +209,17 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             // Marks that only grow when something new was asked or came.
             web = c.Web is { } w ? new { asked = w.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = w.GotAt?.ToUnixTimeMilliseconds() ?? 0, bytes = w.Bytes, what = w.What } : null,
             ai = c.Ai is { } m ? new { asked = m.AskedAt?.ToUnixTimeMilliseconds() ?? 0, got = m.GotAt?.ToUnixTimeMilliseconds() ?? 0 } : null,
-            lines = c.All.Where(s => (s.Key != "" ? s.Key : s.In) is var of && !of.EndsWith("|tips") && !of.EndsWith("|webs")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = hasTimes ? s.Time : "", runs = hasTimes ? s.Runs : null, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null }),
+            lines = c.All.Where(s => (s.Key != "" ? s.Key : s.In) is var of && !of.EndsWith("|tips") && !of.EndsWith("|webs")).SelectMany(Told).Select(s => new { mark = s.Mark.ToString().ToLowerInvariant(), text = s.Text, depth = s.Depth, time = hasTimes ? s.Time : "", runs = hasTimes ? s.Runs : null, key = Short(s.Key), @in = Short(s.In), about = s.Due == "" ? s.About : s.About == "" ? s.Due : $"{s.About} · {s.Due}", state = s.Mark == Mark.Head ? Lower(s.State) : null,
+                // How far it is, as the bars show it: of a session a piece for each step, of a step or an agent in percent.
+                bar = s.Bar == "" ? null : s.Bar[..Math.Min(s.Bar.Length, 60)], share = hasTimes ? Percent(s.Share ?? s.Crew?.Share) : null,
+                crew = s.Crew is { } w ? new { trade = w.Trade, name = w.Name, model = w.Model } : null }),
         }),
     }, Plain);
 
     // The hub knows lines only: what an agent does, and how long it may need, stands on one beneath it. What agents suggested stays here.
-    static IEnumerable<Sub> Told(Sub s) => s.Gauge is not null ? [s with { Text = $"{s.Text}: {s.Time}", Time = s.About, About = "" }] : s.Crew is { } c ? [s, new(Mark.Now, c.Doing, s.Depth + 1) { Time = c.Left }] : [s];
+    static IEnumerable<Sub> Told(Sub s) => s.Gauge is not null ? [s with { Text = $"{s.Text}: {s.Time}", Time = s.About, About = "" }] : s.Crew is { } c ? [s with { Crew = null }, new(Mark.Now, c.Doing, s.Depth + 1) { Time = c.Left, Crew = c }] : [s];
+
+    static int? Percent(double? share) => share is { } x ? (int)Math.Round(Math.Clamp(x, 0, 1) * 100) : null;
 
     // A line's key has the path of a file in it, which is nobody else's business.
     static string Short(string key) => key == "" ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12];
@@ -231,7 +259,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (!answer.IsSuccessStatusCode) return $"The hub answered with an error ({(int)answer.StatusCode}).";
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar hub.";
-            (settings.HubUrl, settings.HubToken) = (url, token);
+            (settings.HubUrl, settings.HubToken, settings.HubPlain) = (url, token, "");
             return null;
         }
         catch (JsonException) { return "That is not an Emberjar hub."; }

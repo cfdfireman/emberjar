@@ -26,7 +26,7 @@ test('a hub that moved proves itself to its computers, for the address it was re
   const ask = (body, headers) => h.ask('POST', '/api/prove', body, { token: null, headers })
   const want = at => createHmac('sha256', createHash('sha256').update(secret).digest('hex')).update(`emberjar-hub\n${nonce}\n${at}`).digest('hex')
   const said = await ask({ id, nonce })
-  assert.deepEqual([said.status, said.json], [200, { proof: want(new URL(h.url).host) }])
+  assert.deepEqual([said.status, said.json.proof, said.json.https], [200, want(new URL(h.url).host), undefined])
   assert.ok(!said.text.includes(secret))
   const admin = /^ej_(\w{12})_/.exec(h.admin)[1]
   for (const bad of [{}, { id }, { id, nonce: 'x' }, { id: '../../x', nonce }, { id: 'f'.repeat(12), nonce }, { id: admin, nonce }, { id: [id], nonce: 7 }]) assert.equal((await ask(bad)).status, 404, JSON.stringify(bad))

@@ -45,6 +45,8 @@ public sealed class Settings
     /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
     public string HubUrl { get; set; } = "";
     public string HubToken { get; set; } = "";
+    /// <summary>The address without encryption the hub had before it moved this computer over to https, for the day it switches that off.</summary>
+    public string HubPlain { get; set; } = "";
     /// <summary>Docs for each prompt: as the person chose, or null, which is on as soon as the hub has answered.</summary>
     public bool? Docs { get; set; }
     /// <summary>The connected AI tools are told to look in the hub first: as the person chose, or null, which is on as soon as the hub has answered.</summary>
@@ -79,6 +81,7 @@ public sealed class Settings
             s.SkipVersion ??= "";
             s.HubUrl ??= "";
             s.HubToken ??= "";
+            s.HubPlain ??= "";
             return s;
         }
         catch (JsonException) { return new(); }
