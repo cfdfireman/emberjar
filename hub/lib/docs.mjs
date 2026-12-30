@@ -26,6 +26,10 @@ export const FILES = /\.(zip|tar|gz|tgz|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|ep
 const WORDS = ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.txt', '**/*.ipynb', '**/*.d.ts', '**/*.py']
 const NOISE = ['**/test/**', '**/tests/**', '**/node_modules/**', '**/CHANGELOG*', '**/LICENSE*']
 const NAME = /^[\w.+#-]+$/
+// What the engine says of a library that it has nothing of.
+const NOTHING = /not found in store/i
+/** The folder of an llms.txt, or null. The engine passes over such a file itself, and reads what it lists only when asked for the folder that it lies in. */
+const indexOf = url => { const m = /^(https?:\/\/[^/?#]+)(\/(?:[^?#]*\/)?)llms\.txt(?:[?#].*)?$/i.exec(url ?? ''); return m && { url: m[1] + m[2], isTop: m[2] === '/' } }
 const idOf = (library, version) => createHash('sha256').update(`${library}@${version}`).digest('hex').slice(0, 16)
 
 /** What a person or an AI tool typed, as one of the kinds of sources. A bare name is looked up. */
@@ -174,7 +178,7 @@ export class Docs {
   hasTurn(doc) { return !this.isFull() && this.list().filter(d => d.state === 'reading' && d.id !== doc.id).length < (doc.later ? IN_BULK : AT_ONCE) }
   isFull() { try { return this.free(this.files) < ROOM } catch { return false } }
   /** Read by an earlier version, which stopped at a thousand pages without a word, or three links deep. */
-  isShort(doc) { return doc.last !== null && (doc.kind === 'devdocs' ? doc.pages === undefined : doc.kind !== 'upload' && KNOWN.has(doc.url) && doc.depth === undefined) }
+  isShort(doc) { return doc.last !== null && (doc.kind === 'web' && indexOf(doc.url) ? !doc.index : doc.kind === 'devdocs' ? doc.pages === undefined : doc.kind !== 'upload' && KNOWN.has(doc.url) && doc.depth === undefined) }
   /** What was read before stays searchable. The next try is a whole period away, unless only a restart came between: then it is taken up again soon. */
   fail(doc, why, isCut = false) { this.save({ ...doc, state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
   /** A reading that a restart ended. One that ends so again and again may be what brings the engine down. */
@@ -196,9 +200,20 @@ export class Docs {
       Object.assign(doc, DEEP)
       far = { maxPages: doc.maxPages, maxDepth: doc.depth }
     }
+    const index = doc.kind === 'web' && indexOf(doc.url)
+    if (index) {
+      url = index.url
+      Object.assign(doc, { index: true })
+      // At the top of a site it stands for the whole site. Further down only what it lists is read, also from beside its folder.
+      if (!index.isTop) far = { scope: 'hostname', maxDepth: 0 }
+    }
     if (doc.kind === 'upload') url = pathToFileURL(this.uploaded(doc.file)).href
     const which = { library: doc.library, ...(doc.version && { version: doc.version }) }
     let isWhole = isNew
+    if (index && !index.isTop && doc.last !== null) {
+      // Such a folder often has no page of its own, at which a refresh would stop. It is read anew, but only when the site is there: else what is stored would be lost.
+      await this.engine.call('fetch_url', { url: doc.url }); isWhole = true
+    }
     if (doc.kind === 'npm' || doc.kind === 'pypi') {
       const { file, version, isSame } = await this.fetchPackage(doc)
       if (isSame && !isNew) return this.save({ ...doc, state: 'ready', last: this.now(), error: '' })
@@ -207,7 +222,9 @@ export class Docs {
       url = pathToFileURL(file).href
     }
     const only = doc.kind === 'npm' || doc.kind === 'pypi' ? { includePatterns: WORDS, excludePatterns: NOISE } : {}
-    const said = isWhole ? await this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only, ...far }) : await this.engine.call('refresh_version', which)
+    const whole = () => this.engine.call('scrape_docs', { ...which, url, maxPages: doc.maxPages, replace: true, ...only, ...far })
+    // Where there is nothing to refresh, it is read from the start.
+    const said = isWhole ? await whole() : await this.engine.call('refresh_version', which).catch(e => { if (NOTHING.test(e.message)) return whole(); throw e })
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
     this.save({ ...doc, state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
   }
@@ -288,8 +305,18 @@ export class Docs {
       return
     }
     const state = /Status:\s*(\w+)/i.exec(said)?.[1]?.toLowerCase()
-    if (state === 'completed') this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
-    else if (state === 'failed' || state === 'cancelled') this.fail(doc, /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
+    if (state === 'completed') {
+      let isEmpty
+      // Unsure is not empty: it is asked again at the next look.
+      try { isEmpty = await this.isEmpty(doc) } catch { return }
+      if (isEmpty) this.fail({ ...doc, last: null }, `Nothing to read was found there.${doc.kind === 'web' ? ' Try the address of the docs’ start page.' : ''}`)
+      else this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
+    } else if (state === 'failed' || state === 'cancelled') this.fail(doc, /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
+  }
+  /** The engine calls a reading completed also when it brought nothing at all. */
+  async isEmpty(doc) {
+    try { return /^No pages found/.test(await this.engine.call('list_pages', { library: doc.library, ...(doc.version && { version: doc.version }), limit: 1 })) }
+    catch (e) { if (NOTHING.test(e.message)) return true; throw e }
   }
   /** The libraries that the engine fetches by itself right now: a site or a repository. The others are fetched here. */
   reading() { return this.list().filter(d => d.state === 'reading' && !['npm', 'pypi', 'devdocs', 'upload'].includes(d.kind)) }

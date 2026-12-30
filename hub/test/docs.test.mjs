@@ -72,6 +72,58 @@ test('a reading that a restart cut short is taken up again, but not without end'
   const other = (await docs.add({ source: 'c/d' })).id; await Promise.all(docs.busy); assert.equal(docs.get(other).state, 'failed')
   engine.state = 'ready'; engine.call = call; await done(); await done(); assert.equal(docs.get(other).state, 'ready')
 })
+test('an llms.txt is read by the folder it lies in, since the engine passes over the file itself', async t => {
+  const does = {}, { docs, calls, done, later } = make(t, { does }), last = () => calls.filter(c => c[0] === 'scrape_docs').at(-1)[1]
+  for (const [source, url, far] of [
+    ['https://docs.example.com/llms.txt', 'https://docs.example.com/', [undefined, undefined]], ['https://docs.example.com/LLMS.txt?v=2#x', 'https://docs.example.com/', [undefined, undefined]],
+    ['https://example.com/a/docs/llms.txt', 'https://example.com/a/docs/', ['hostname', 0]],
+    // Such a file holds the docs themselves, and a name that only ends alike is a page as any other.
+    ['https://example.com/llms-full.txt', 'https://example.com/llms-full.txt', [undefined, undefined]], ['https://example.com/my-llms.txt', 'https://example.com/my-llms.txt', [undefined, undefined]],
+  ]) {
+    const { id } = await docs.add({ source, library: 'x' }); await done()
+    assert.deepEqual([last().url, last().scope, last().maxDepth], [url, ...far], source)
+    assert.deepEqual([docs.get(id).state, docs.get(id).url], ['ready', source], 'the page shows what was typed')
+    if (!far[0]) continue
+    // Its folder may have no page of its own, at which a refresh would stop: the list is read anew.
+    const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
+    docs.refresh(id); await done(); assert.deepEqual([last().url, last().scope, scrapes(), docs.get(id).state], [url, 'hostname', before + 1, 'ready'])
+    // Not while the site is away, for that would throw away what is stored.
+    does.fetch_url = () => { throw new Error('no answer') }; docs.refresh(id); await done()
+    assert.deepEqual([docs.get(id).state, docs.get(id).error, docs.get(id).last !== null, scrapes()], ['failed', 'no answer', true, before + 1])
+    docs.refresh(id); await done(); assert.equal(scrapes(), before + 1, 'nor at the second try'); delete does.fetch_url
+    docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 2])
+  }
+  // One that an earlier version read has nothing in it, though it says ready: it is read whole by itself, once.
+  const { id } = await docs.add({ source: 'https://docs.example.com/llms.txt', library: 'x' }); await done()
+  const { index, ...old } = docs.get(id); docs.save(old)
+  const before = calls.filter(c => c[0] === 'scrape_docs').length
+  for (let i = 0; i < 4; i++) await done()
+  assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, before + 1); assert.deepEqual([docs.get(id).state, docs.get(id).index, index], ['ready', true, true])
+  later(7 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1, 'from then on it is refreshed as any other')
+})
+test('docs of which nothing was stored are not called ready', async t => {
+  const gone = () => { throw new Error('Library x not found in store. Did you mean: y?') }
+  const does = { list_pages: gone }, { docs, calls, engine, done, later } = make(t, { does })
+  const { id } = await docs.add({ source: 'https://example.com/', library: 'x' }); await done()
+  assert.deepEqual([docs.get(id).state, docs.get(id).last, docs.get(id).cuts], ['failed', null, 0]); assert.match(docs.get(id).error, /^Nothing to read was found there\. Try the address/)
+  await assert.rejects(docs.search({ query: 'q', library: 'x' }), /not indexed, reading it failed: Nothing to read/)
+  await done(); assert.equal(calls.filter(c => c[0] === 'scrape_docs').length, 1, 'not tried again at every look')
+  // The other way to say it, and docs that have no address to mend.
+  does.list_pages = () => "No pages found for 'a/b'."
+  const other = (await docs.add({ source: 'a/b', version: '2' })).id; await done()
+  assert.deepEqual([docs.get(other).state, docs.get(other).error], ['failed', 'Nothing to read was found there.'])
+  assert.deepEqual(calls.filter(c => c[0] === 'list_pages').at(-1)[1], { library: 'a/b', version: '2', limit: 1 })
+  // Tried again a period later, now with something there.
+  delete does.list_pages; later(7 * DAY); await done(); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).error], ['ready', ''])
+  // The engine can not say it at this moment: nothing is claimed, and the next look asks again.
+  docs.refresh(id); does.list_pages = () => { throw new Error('timed out') }
+  await done(); assert.equal(docs.get(id).state, 'reading'); delete does.list_pages; await done(); assert.equal(docs.get(id).state, 'ready')
+  // Emptied behind the hub's back: there is nothing to refresh, so it is read from the start. Another trouble stays one.
+  const scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length, before = scrapes()
+  does.refresh_version = gone; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).state, scrapes()], ['ready', before + 1])
+  does.refresh_version = () => { throw new Error('the disk is full') }; docs.refresh(id); await done(); assert.deepEqual([docs.get(id).error, scrapes()], ['the disk is full', before + 1])
+  assert.equal(engine.state, 'ready')
+})
 test('docs that fail are tried again a period later, not at every look', async t => {
   const { docs, calls, jobs, engine, done, later } = make(t), scrapes = () => calls.filter(c => c[0] === 'scrape_docs').length
   jobs.status = 'failed'

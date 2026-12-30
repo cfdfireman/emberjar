@@ -91,7 +91,7 @@ Type what you want read. The hub finds out what it is:
 | `react` | the DevDocs set, or else what npm or PyPI knows of it |
 | `owner/repo`, a github.com or gitmcp.io address | the repository |
 | `npm:zod`, `pypi:httpx` | the package, from its registry |
-| `https://docs.example.com/` | the web site, or its `llms.txt` |
+| `https://docs.example.com/` | the web site, with the pages its `llms.txt` lists. The address of the `llms.txt` itself works too |
 | `devdocs:python~3.14` | that DevDocs set, whole |
 | `c#`, `webgpu` or another language | its reference, guides and a short overview. The Docs page lists more than a hundred, one press each or all at once |
 | a file | ZIP, PDF, Office, EPUB, Markdown and more |
