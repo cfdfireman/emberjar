@@ -554,6 +554,22 @@ export const MENU = [
   { name: 'Settings', tip: 'settings', pages: { settings: 'Settings' } },
   { name: 'Help', tip: 'inHelp', pages: { howto: 'How-to', about: 'About' } },
 ]
+/** The groups on the page Settings, each at an address of its own such as `#settings/docs`. */
+export const GROUPS = { general: 'General', docs: 'Docs', models: 'Models', messages: 'Messages', safety: 'Safety' }
+const baseOf = at => at.replace(/\/+$/, '').replace(/\/v1$/, '')
+/** What can be chosen to search by meaning with: a model on one's own servers, or another server with fields of its own. `now` is what is set. */
+export function meaningOf(c, embeds = []) {
+  const at = baseOf(c.embedUrl), isOwn = c.embedModel !== '' && !c.embedKey && c.embedUrl === `${at}/v1` && c.modelUrls.includes(at)
+  const all = isOwn && !embeds.some(m => m.at === at && m.id === c.embedModel) ? [{ at, id: c.embedModel }, ...embeds] : embeds
+  return { now: !c.embedModel ? '' : isOwn ? `${at} ${c.embedModel}` : 'other', ways: [['', 'Off'], ...all.map(m => [`${m.at} ${m.id}`, c.modelUrls.length > 1 ? `${m.id}, at ${m.at.replace(/^https?:\/\//, '')}` : m.id]), ['other', 'Another server or model…']] }
+}
+/** The settings such a choice stands for. */
+export const meaningFrom = way => way === '' ? { embedUrl: '', embedModel: '', embedKey: '' } : { embedUrl: `${way.slice(0, way.indexOf(' '))}/v1`, embedModel: way.slice(way.indexOf(' ') + 1), embedKey: '' }
+/** The keys: those for signing in, and those of AI tools by the computer they were made for. */
+export function keyGroups(keys, computers) {
+  const of = k => computers.find(c => c.id === k.of), groups = computers.map(c => ({ id: c.id, name: c.name, keys: keys.filter(k => k.role === 'tools' && of(k) === c).map(k => ({ ...k, name: k.name.replace(`${c.name}: `, '') })) }))
+  return { own: keys.filter(k => k.role === 'admin'), groups: [...groups, { id: 'hand', name: 'Made by hand', keys: keys.filter(k => k.role === 'tools' && !of(k)) }].filter(g => g.keys.length > 0) }
+}
 /** What an address such as `#howto/add-docs` leads to: the page, the menu with the entry it stands under, and that entry's tabs. */
 export function placeOf(hash, hasModels) {
   const asked = hash.replace(/^#/, '').split('/')[0], page = MENU.some(e => Object.hasOwn(e.pages, asked)) ? asked : 'live'

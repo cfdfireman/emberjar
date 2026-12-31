@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -59,7 +59,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, only: {}, back: null, whose: '', talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, only: {}, back: null, whose: '', provider: undefined, meaning: undefined, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -515,6 +515,10 @@ function costChart(c) {
 }
 const partTable = (title, all, name) => all.length > 0 && h('section', { className: 'stack' }, h('h2', {}, title), h('table', { className: 'means costs' }, h('thead', {}, h('tr', {}, ['', 'Cost', 'Sent', 'From cache', 'Written'].map((t, i) => i ? h('th', { scope: 'col' }, t) : h('td', {})))),
   h('tbody', {}, all.slice(0, 25).map(x => h('tr', {}, h('th', { scope: 'row' }, name(x.name)), h('td', {}, costOf(x)), h('td', {}, short(x.sent)), h('td', {}, short(x.cached)), h('td', {}, short(x.got)))))), all.length > 25 && none(`And ${all.length - 25} more.`))
+const limits = () => { const c = state.settings, amountOf = id => Number($('#' + id).value) || 0, isTold = state.alerts.state !== 'off' && c.alertOn.includes('spend')
+  return h('section', { className: 'stack' }, h('h2', {}, 'Limits and prices'), saved('limits', () => ({ spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') }), h('p', { className: 'soft' }, 'Over a limit, your phone gets a message. Nothing is stopped. ', !isTold && [h('a', { href: '#settings/messages', tip: TIPS.settings, onclick: () => opened.add('part messages') }, 'Switch such messages on'), ' first.']),
+    h('div', { className: 'cols' }, field('Limit for all in a day, in US dollars at API prices. 0 is none', 'spendDay', { tip: TIPS.spendDay, type: 'number', min: 0, step: 'any', value: String(c.spendDay) }), field('Limit for one project in a day', 'spendProject', { tip: TIPS.spendProject, type: 'number', min: 0, step: 'any', value: String(c.spendProject) })), saver()),
+    h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', id: 'freshPrices', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day')) }
 const costs = () => {
   counted(); const c = local.costs?.view
   return [h('div', { className: 'stack' }, top('What your AI tools cost', 'costs'), h('p', { className: 'soft' }, 'What the tokens would have cost at the makers’ API prices. On a subscription such as Claude Max or ChatGPT you pay its fixed price, not this. Models on your own computers count as free.'),
@@ -524,7 +528,7 @@ const costs = () => {
     c.unknown.length > 0 && h('p', { className: 'soft' }, `No price is known for ${c.unknown.slice(0, 6).map(u => u.model).join(', ')}. Their tokens count, their cost does not.`),
     h('div', { className: 'cols' }, partTable('By project', c.projects, n => n || 'No project'), partTable('By AI tool', c.tools, toolName), partTable('By model', c.models, n => n), partTable('By computer', c.computers, n => n)),
     h('section', { className: 'stack' }, h('h2', {}, 'What is counted'), h('ul', { className: 'plain' }, h('li', {}, 'Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Hermes, LM Studio and AnythingLLM write down their tokens. Copilot, Cursor, Cline, Roo Code, Jan and the Ollama app do not, so they are missing here.'), h('li', {}, 'Searches on the web and other extras that makers charge for are not in it.'), h('li', {}, 'Sent are model and project names and numbers, nothing of what was said. The switch for it is in the tray app’s settings.')),
-      h('div', { className: 'row' }, h('span', { className: 'soft' }, `Prices from ${new Date(c.pricesAt).toLocaleDateString()}, by the LiteLLM project.`), h('button', { tip: TIPS.prices, onclick: act(async () => { await ask('POST', '/api/prices', {}); local.costs = null; toast('The prices are up to date'); draw(true) }) }, 'Get them now')))]].flat()
+      h('div', { className: 'row' }, h('span', { className: 'soft' }, `Prices from ${new Date(c.pricesAt).toLocaleDateString()}, by the LiteLLM project.`), h('button', { tip: TIPS.prices, onclick: act(async () => { await ask('POST', '/api/prices', {}); local.costs = null; toast('The prices are up to date'); draw(true) }) }, 'Get them now')))], limits()].flat()
 }
 
 // --- skills ---
@@ -588,7 +592,7 @@ const asking = () => {
   lookModels(); local.chat ??= { session: crypto.getRandomValues(new Uint8Array(12)).reduce((t, n) => t + n.toString(16).padStart(2, '0'), ''), all: [], model: '', stop: null }
   const m = local.models, chat = local.chat, urls = state.settings.modelUrls
   return [h('div', { className: 'stack' }, top('Ask your own models', 'ask'), h('p', { className: 'soft' }, 'Chat with a model that runs on one of your computers, with Ollama, LM Studio or the like. It can look into your docs, history and skills while it answers. Nothing goes to an AI company, and the chat is kept in your history.')),
-  urls.length === 0 ? h('div', { className: 'empty' }, h('h2', {}, 'No models yet'), h('p', {}, 'Tell this server where they are. The program with the models has to answer in your network, not only on its own computer.'), h('a', { href: '#howto/local', tip: TIPS.steps }, 'How to set that up'), h('a', { href: '#settings', tip: TIPS.settings }, 'Enter the address under Settings')) : [
+  urls.length === 0 ? h('div', { className: 'empty' }, h('h2', {}, 'No models yet'), h('p', {}, 'Tell this server where they are. The program with the models has to answer in your network, not only on its own computer.'), h('a', { href: '#howto/local', tip: TIPS.steps }, 'How to set that up'), h('a', { href: '#settings/models', tip: TIPS.settings }, 'Enter the address under Settings')) : [
     (m?.problems ?? []).map(p => h('p', { className: 'bad' }, `${p.at} can’t be reached: ${p.error}`)),
     m && !m.isNew && m.all.length === 0 && h('div', { className: 'row' }, h('p', { className: 'grow' }, 'No model was found there. Is the program running, and has it a model?'), h('button', { tip: TIPS.lookModels, onclick: () => { local.models = null; draw(true) } }, 'Look again')),
     m?.all.length > 0 && h('section', { className: 'talk' }, h('div', { className: 'row' }, h('label', { className: 'field', tip: TIPS.model }, h('span', {}, 'Model'), h('select', { id: 'model', onchange: e => { chat.model = e.target.value } }, m.all.map(x => h('option', { value: x.id, selected: chat.model === x.id }, x.id)))), h('div', { className: 'grow' }), chat.all.length > 0 && !chat.stop && h('button', { tip: TIPS.newChat, onclick: () => { local.chat = null; draw(true) } }, 'New chat')),
@@ -716,36 +720,43 @@ const dayPage = () => { const day = local.dayAt ?? today(); dayOf(day); const { 
 const save = values => act(async () => { state = await ask('PUT', '/api/settings', values()); toast('Saved'); draw(true) })
 const check = (label, id, on) => h('label', { className: 'check', tip: TIPS[id] }, h('input', { type: 'checkbox', id, checked: on }), label)
 const how = w => h('p', { className: w.look }, w.text)
-const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
-const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below', tasks: 'A task is stuck or waits for review' }
-function phone(c, secret) {
-  const amountOf = id => Number($('#' + id).value) || 0
-  return h('form', { className: 'stack', onsubmit: save(() => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: amountOf('alertAfter'), spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') })) },
-    h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Messages to your phone'), h('a', { href: '#howto/alerts', tip: TIPS.help }, 'How to')), h('p', { className: 'soft' }, 'Through the free app ntfy, or an ntfy server of your own.'), how(alertWords(state.alerts)),
-    field('Address of your ntfy topic', 'alertUrl', { tip: TIPS.alertUrl, value: c.alertUrl, placeholder: 'https://ntfy.sh/a-name-nobody-can-guess' }),
-    h('div', {}, h('button', { type: 'button', className: 'quiet', tip: TIPS.guess, onclick: () => { $('#alertUrl').value = `https://ntfy.sh/emberjar-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36).padStart(2, '0')).join('')}` } }, 'Make one up for me')),
-    field('Access token, if the topic needs one', 'alertToken', secret('alertToken', c.alertToken)),
-    h('div', { role: 'group', ariaLabel: 'Tell me when' }, h('strong', {}, 'Tell me when'), Object.entries(ALERT_ON).map(([k, w]) => h('label', { className: 'check', tip: TIPS[`on_${k}`] }, h('input', { type: 'checkbox', id: `on-${k}`, checked: c.alertOn.includes(k) }), w))),
-    field('Tell that a tool is done only after so many minutes of work', 'alertAfter', { tip: TIPS.alertAfter, type: 'number', min: 0, max: 1440, value: String(c.alertAfter) }),
-    field('Limit for all in a day, in US dollars at API prices. 0 is none', 'spendDay', { tip: TIPS.spendDay, type: 'number', min: 0, step: 'any', value: String(c.spendDay) }), field('Limit for one project in a day', 'spendProject', { tip: TIPS.spendProject, type: 'number', min: 0, step: 'any', value: String(c.spendProject) }),
-    check('Also send the titles of tasks and projects', 'alertWords', c.alertWords),
-    h('div', { className: 'pick' }, h('button', { tip: TIPS.save }, 'Save'), c.alertUrl && h('button', { type: 'button', tip: TIPS.alertTest, onclick: act(async () => { state = await ask('POST', '/api/alerts/test', {}); toast('Sent. It should be on your phone now'); draw(true) }) }, 'Send a trial message')))
-}
+const typed = id => $('#' + id)?.value.trim() ? { [id]: $('#' + id).value.trim() } : {}
+/** Forms with something typed that is not saved yet, by id, with what to call them. */
+const edited = new Map()
+const SAVES = { address: 'the address', reads: 'what may be read', models: 'your models', messages: 'messages to your phone', https: 'https', limits: 'spending limits' }
+/** A form that is saved by its button, and says so while something in it is not. */
+const saved = (id, values, ...kids) => h('form', { id: `f-${id}`, className: `stack saves${edited.has(id) ? ' edited' : ''}`, onsubmit: act(async () => { state = await ask('PUT', '/api/settings', values()); edited.delete(id); local.provider = local.meaning = undefined; toast('Saved'); draw(true) }) }, kids)
+const saver = (...more) => h('div', { className: 'pick' }, h('button', { tip: TIPS.save }, 'Save'), more, h('span', { className: 'soft unsaved', role: 'status' }, 'Not saved yet'))
+const noteEdit = e => { const f = e.target.closest?.('form.saves'), id = f?.id.slice(2); if (f) { edited.set(id, SAVES[id]); f.classList.add('edited') } }
+for (const kind of ['input', 'change']) $('#main').addEventListener(kind, noteEdit)
+addEventListener('beforeunload', e => { if (edited.size) e.preventDefault() })
+/** One line that tells how it stands, and opens to change it. */
+const folded = (key, title, status, help, ...kids) => { const isOpen = opened.has(`part ${key}`)
+  return h('section', { className: 'part' }, h('h3', {}, h('button', { id: `o-${key}`, type: 'button', className: 'line', tip: TIPS.openPart, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(`part ${key}`)) opened.add(`part ${key}`); draw(true) } }, h('span', { className: 'title' }, title), h('span', { className: status.look }, status.text.split('. ')[0].replace(/\.$/, '')))),
+    isOpen && h('div', { className: 'whole stack' }, h('div', { className: 'row' }, h('div', { className: 'grow' }, how(status)), h('a', { href: `#howto/${help}`, tip: TIPS.help }, 'How to')), kids)) }
+const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit set under Costs', tasks: 'A task is stuck or waits for review' }
+const phone = (c, secret) => folded('messages', 'Messages to your phone', alertWords(state.alerts), 'alerts', saved('messages', () => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: Number($('#alertAfter').value) || 0 }),
+  h('p', { className: 'soft' }, 'Through the free app ntfy, or an ntfy server of your own.'),
+  field('Address of your ntfy topic', 'alertUrl', { tip: TIPS.alertUrl, value: c.alertUrl, placeholder: 'https://ntfy.sh/a-name-nobody-can-guess' }),
+  h('div', {}, h('button', { type: 'button', className: 'quiet', tip: TIPS.guess, onclick: e => { $('#alertUrl').value = `https://ntfy.sh/emberjar-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36).padStart(2, '0')).join('')}`; noteEdit(e) } }, 'Make one up for me')),
+  field('Access token, if the topic needs one', 'alertToken', secret('alertToken', c.alertToken)),
+  h('div', { role: 'group', ariaLabel: 'Tell me when' }, h('strong', {}, 'Tell me when'), Object.entries(ALERT_ON).map(([k, w]) => h('label', { className: 'check', tip: TIPS[`on_${k}`] }, h('input', { type: 'checkbox', id: `on-${k}`, checked: c.alertOn.includes(k) }), w))),
+  field('Tell that a tool is done only after so many minutes of work', 'alertAfter', { tip: TIPS.alertAfter, type: 'number', min: 0, max: 1440, value: String(c.alertAfter) }),
+  check('Also send the titles of tasks and projects', 'alertWords', c.alertWords),
+  saver(c.alertUrl && h('button', { type: 'button', tip: TIPS.alertTest, onclick: act(async () => { state = await ask('POST', '/api/alerts/test', {}); toast('Sent. It should be on your phone now'); draw(true) }) }, 'Send a trial message'))))
 function secureWay(c, secret) {
   const v = state.https, chosen = local.provider ?? c.httpsProvider, pick = e => { local.provider = e.target.value; draw(true) }
-  return h('form', { className: 'stack', onsubmit: act(async () => { const next = { httpsProvider: chosen, ...(chosen && { httpsName: $('#httpsName').value.trim(), ...typed('httpsToken'), httpsAgreed: $('#httpsAgreed').checked }), onlyHttps: Boolean(chosen && $('#onlyHttps')?.checked) }
-    state = await ask('PUT', '/api/settings', next); local.provider = undefined; toast('Saved'); draw(true) }) },
-    h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Encrypted connection (https)'), h('a', { href: '#howto/https', tip: TIPS.help }, 'How to')), how(state.isSecure ? { look: 'good', text: 'On, with the certificate files you gave this server.' } : httpsWords(v)),
+  return folded('https', 'Encrypted connection (https)', state.isSecure ? { look: 'good', text: 'On, with the certificate files you gave this server.' } : httpsWords(v), 'https', saved('https', () => ({ httpsProvider: chosen, ...(chosen && { httpsName: $('#httpsName').value.trim(), ...typed('httpsToken'), httpsAgreed: $('#httpsAgreed').checked }), onlyHttps: Boolean(chosen && $('#onlyHttps')?.checked) }),
     v.at && h('p', {}, 'Open this page as ', h('a', { href: v.at, tip: TIPS.httpsAt }, v.at), '. The old address goes on working.'),
     !state.isSecure && [h('div', { className: 'field', tip: TIPS.httpsProvider }, h('label', { htmlFor: 'httpsProvider' }, 'Where your name is'), h('select', { id: 'httpsProvider', onchange: pick }, [['', 'Nowhere, leave https off'], ['duckdns', 'DuckDNS, a free name'], ['cloudflare', 'Cloudflare, a domain of your own']].map(([k, w]) => h('option', { value: k, selected: k === chosen }, w)))),
       chosen && [field('Name for this server', 'httpsName', { tip: TIPS.httpsName, value: c.httpsName, placeholder: chosen === 'duckdns' ? 'my-hub.duckdns.org' : 'hub.example.com' }), field(chosen === 'duckdns' ? 'DuckDNS token' : 'Cloudflare API token', 'httpsToken', secret('httpsToken', c.httpsToken)),
         h('label', { className: 'check', tip: TIPS.httpsAgreed }, h('input', { type: 'checkbox', id: 'httpsAgreed', checked: c.httpsAgreed }), h('span', {}, 'I accept the ', h('a', { href: 'https://letsencrypt.org/repository/', target: '_blank', rel: 'noreferrer' }, 'terms of Let’s Encrypt'), ', which gives out the certificate')),
         v.state === 'ready' && check('Only by https, turn the old address away', 'onlyHttps', c.onlyHttps)],
-      h('div', {}, h('button', { tip: TIPS.save }, 'Save'))])
+      saver()]))
 }
 function safekeeping() {
   const { staged, previous } = state.backup, when = at => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-  return h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Backup'), h('a', { href: '#howto/backup', tip: TIPS.help }, 'How to')),
+  return folded('backup', 'Backup and restore', staged ? { look: 'bad', text: 'A backup is ready to be restored.' } : { look: 'soft', text: 'Download one, or put one back.' }, 'backup',
     h('p', { className: 'soft' }, 'One file with your history, costs, timeline, skills, settings, keys and the locked vault. Without a password, whoever gets it can read all but the vault and use your keys. A lost password can’t be brought back.'),
     h('form', { className: 'stack', onsubmit: act(async () => {
       const password = $('#lock').value
@@ -757,24 +768,41 @@ function safekeeping() {
     staged ? h('div', { className: 'hit' }, h('strong', {}, `A backup of ${when(staged.at)} is ready to be restored`), h('p', {}, `Made by version ${staged.version}, ${amount(staged.bytes)}. It takes the place of all that is here now, keys and paired computers too. What is here now stays on the server’s disk until the next restore.`),
       h('div', { className: 'pick' }, h('button', { className: 'main', tip: TIPS.restoreNow, onclick: act(async () => { if (!confirm('Replace all that is on this server with the backup? The server starts anew. Keys and computers are then as they were at the time of the backup, so you may have to sign in with a key from then.')) return; const { byHand } = await ask('POST', '/api/restore/start', {}); toast(byHand ? 'Now stop and start this hub by hand: it was not set up by the installer' : 'The server starts anew with the backup') }) }, 'Restore it now'), h('button', { tip: TIPS.restoreDrop, onclick: act(async () => { state = await ask('DELETE', '/api/restore'); draw(true) }) }, 'Leave it')))
     : h('form', { className: 'stack', onsubmit: act(async () => { const f = $('#from').files[0]; if (!f) throw new Error('Choose the file first.'); toast('Reading the backup. Nothing is replaced yet'); state = await ask('POST', '/api/restore', f, { 'emberjar-password': encodeURIComponent($('#unlock').value) }); toast('The backup is good'); draw(true) }) },
-      h('h3', {}, 'Restore'), h('div', { className: 'field', tip: TIPS.restoreFile }, h('label', { htmlFor: 'from' }, 'Backup file'), h('input', { id: 'from', type: 'file', accept: '.gz,.enc' })), field('Its password, if it has one', 'unlock', { tip: TIPS.unlock, type: 'password', autocomplete: 'off' }), h('div', {}, h('button', { tip: TIPS.restore }, 'Read it in'))),
+      h('strong', {}, 'Restore'), h('div', { className: 'field', tip: TIPS.restoreFile }, h('label', { htmlFor: 'from' }, 'Backup file'), h('input', { id: 'from', type: 'file', accept: '.gz,.enc' })), field('Its password, if it has one', 'unlock', { tip: TIPS.unlock, type: 'password', autocomplete: 'off' }), h('div', {}, h('button', { tip: TIPS.restore }, 'Read it in'))),
     previous && h('p', { className: 'soft' }, `What was here before the restore of ${when(previous)} is still on the server’s disk.`))
+}
+/** A key for an AI tool: what it is offered counts at once. */
+const keyRow = k => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, k.name), h('span', { className: 'soft' }, k.seen ? `used ${ago(k.seen)}` : 'not used since the hub started')),
+  k.role === 'tools' && h('select', { id: `few-${k.id}`, ariaLabel: `What ${k.name} is offered`, tip: TIPS.fewTools, onchange: act(async e => { const few = e.target.value === 'few'; e.target.blur(); state = await ask('PATCH', `/api/keys/${k.id}`, { few }); toast(few ? 'It is offered the main abilities now' : 'It is offered all abilities now'); draw(true) }) }, h('option', { value: 'all', selected: !k.few }, 'All abilities'), h('option', { value: 'few', selected: k.few }, 'Main abilities')),
+  h('button', { className: 'quiet', tip: TIPS.removeKey, ariaLabel: `Remove the key ${k.name}`, onclick: act(async () => { if (confirm(`Take away the key ${k.name}? What uses it stops working.`)) await ask('DELETE', `/api/keys/${k.id}`) }) }, 'Remove'))
+const keyPart = () => { const { own, groups } = keyGroups(state.keys, state.computers), n = state.keys.length
+  return folded('keys', 'Keys', { look: 'soft', text: `${n} key${n === 1 ? '' : 's'}. Each lets one browser or AI tool in.` }, 'keys', h('strong', {}, 'For signing in'), h('ul', { className: 'list tight' }, own.map(keyRow)),
+    groups.length > 0 && h('p', { className: 'soft' }, h('strong', {}, 'For AI tools. '), 'A tool is offered all that this server can do, or only the main abilities: docs, conversations, skills, notes and handoffs. Fewer suit small models. A change counts at once.'),
+    groups.map(g => h('div', { className: 'stack' }, h('div', {}, foldIn(`keys ${g.id}`, `g-${g.id}`, `${g.name}, ${g.keys.length} key${g.keys.length === 1 ? '' : 's'}`, TIPS.keyGroup)), opened.has(`keys ${g.id}`) && h('ul', { className: 'list tight' }, g.keys.map(keyRow))))) }
+/** One address and key for all that one's own models do here. Whoever searches by meaning elsewhere keeps the fields for it. */
+function ownModels(c, secret) {
+  if (c.modelUrls.length) lookModels()
+  const m = meaningOf(c, local.models?.embeds), way = local.meaning ?? m.now
+  return saved('models', () => { local.models = null; return { modelUrls: $('#modelUrls').value.split(/[\s,]+/).filter(Boolean), ...typed('modelKey'), ...(way === 'other' ? { embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') } : way !== m.now && meaningFrom(way)) } },
+    h('p', { className: 'soft' }, 'Ollama, LM Studio or another server that speaks the OpenAI way, on a computer in your network. For the page ', h('a', { href: '#ask', tip: TIPS.ask }, 'Ask'), ', for programs that can’t use MCP, and to search by meaning.'),
+    h('div', { className: 'pair' }, field('Addresses', 'modelUrls', { tip: TIPS.modelUrls, value: c.modelUrls.join(', '), placeholder: 'http://192.168.1.20:11434' }), field('Key, if they need one', 'modelKey', secret('modelKey', c.modelKey))),
+    h('div', { className: 'field', tip: TIPS.meaning }, h('label', { htmlFor: 'meaning' }, 'Search docs by meaning with'), h('select', { id: 'meaning', onchange: e => { local.meaning = e.target.value; e.target.blur(); draw(true) } }, m.ways.map(([k, w]) => h('option', { value: k, selected: k === way }, w)))),
+    h('p', { className: 'soft' }, 'Finds passages that use other words than you do. ', c.modelUrls.length > 0 && !local.models?.isNew && m.ways.length === 2 && 'No such model was found at your addresses. One is nomic-embed-text. ', 'After a change, docs you already have are read again, one after the other.'),
+    way === 'other' && [field('Address', 'embedUrl', { tip: TIPS.embedUrl, value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { tip: TIPS.embedModel, value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Its own key, if it needs one', 'embedKey', secret('embedKey', c.embedKey))], saver())
 }
 function settings() {
   const c = state.settings, secret = (id, isSet) => ({ id, tip: TIPS[id], type: 'password', autocomplete: 'off', placeholder: isSet ? 'Set. Type to replace it' : 'None' })
-  return [top('Settings', 'update'), h('div', { className: 'cols' },
-    h('section', { className: 'stack' }, h('h2', {}, 'Updates'), h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
-      h('label', { className: 'check', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day'), h('div', {}, h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
-    h('form', { className: 'stack', onsubmit: save(() => ({ publicUrl: $('#publicUrl').value.trim() })) }, h('h2', {}, 'Address'), field('Address of this hub, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
-    h('form', { className: 'stack', onsubmit: e => { local.models = null; return save(() => ({ modelUrls: $('#modelUrls').value.split(/[\s,]+/).filter(Boolean), ...typed('modelKey') }))(e) } }, h('h2', {}, 'Your own models'), h('p', { className: 'soft' }, 'For the page ', h('a', { href: '#ask', tip: TIPS.ask }, 'Ask'), ', and for programs that can’t use MCP. Ollama, LM Studio or another server that speaks the OpenAI way, on a computer in your network.'),
-      field('Addresses', 'modelUrls', { tip: TIPS.modelUrls, value: c.modelUrls.join(', '), placeholder: 'http://192.168.1.20:11434' }), field('Key, if they need one', 'modelKey', secret('modelKey', c.modelKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
-    h('form', { className: 'stack', onsubmit: save(() => ({ embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') })) }, h('h2', {}, 'Search by meaning'), h('p', { className: 'soft' }, 'Finds passages that use other words than you do. Needs Ollama or another server that speaks the OpenAI way. Docs you already have are read again for it, one after the other.'),
-      field('Address', 'embedUrl', { tip: TIPS.embedUrl, value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { tip: TIPS.embedModel, value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
-    h('form', { className: 'stack', onsubmit: save(() => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, autoAdd: $('#autoAdd').checked, ...typed('githubToken') })) }, h('h2', {}, 'What may be read'), h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them here.'),
-      field('Hosts to allow', 'allowedHosts', { tip: TIPS.allowedHosts, value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
-    phone(c, secret), secureWay(c, secret), safekeeping(),
-    h('section', { className: 'stack' }, h('h2', {}, 'Keys'), h('ul', { className: 'list' }, state.keys.map(k => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, k.name), h('span', { className: 'soft' }, `${k.role === 'admin' ? 'For signing in' : 'For AI tools'}, ${k.seen ? `used ${ago(k.seen)}` : 'not used since the hub started'}`)), k.role === 'tools' && h('button', { className: 'quiet', tip: TIPS.fewTools, onclick: act(async () => { state = await ask('PATCH', `/api/keys/${k.id}`, { few: !k.few }); toast(k.few ? 'It is offered all abilities now' : 'It is offered the main abilities now'); draw(true) }) }, k.few ? 'Main abilities' : 'All abilities'), h('button', { className: 'quiet', tip: TIPS.removeKey, onclick: act(async () => { if (confirm(`Take away the key ${k.name}? What uses it stops working.`)) await ask('DELETE', `/api/keys/${k.id}`) }) }, 'Remove')))),
-      h('div', {}, h('button', { tip: TIPS.signOut, onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))))]
+  const group = (id, ...kids) => h('section', { className: 'setting', id: `t-${id}`, tabIndex: -1 }, h('h2', {}, GROUPS[id]), h('div', { className: 'stack' }, kids))
+  // Short fields that belong together stand side by side where there is room.
+  const pair = (...two) => h('div', { className: 'pair' }, two)
+  return [h('div', { className: 'stack' }, top('Settings', 'update'), h('div', { className: 'row' }, h('nav', { className: 'pick grow', ariaLabel: 'Parts of the settings' }, Object.entries(GROUPS).map(([id, name]) => h('a', { href: `#settings/${id}`, tip: TIPS.group, onclick: () => setTimeout(goal) }, name))), h('button', { id: 'sign-out', tip: TIPS.signOut, onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))),
+    group('general', h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
+      h('div', { className: 'row' }, h('label', { className: 'check grow', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', id: 'autoUpdate', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now')),
+      saved('address', () => ({ publicUrl: $('#publicUrl').value.trim() }), field('Address of this hub, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), saver())),
+    group('docs', saved('reads', () => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, autoAdd: $('#autoAdd').checked, ...typed('githubToken') }),
+      check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), pair(field('Hosts to allow', 'allowedHosts', { tip: TIPS.allowedHosts, value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken))),
+      h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them under Hosts.'), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), saver())),
+    group('models', ownModels(c, secret)), group('messages', phone(c, secret)), group('safety', secureWay(c, secret), safekeeping(), keyPart())]
 }
 
 // --- how-to ---
@@ -850,16 +878,19 @@ function draw(isAsked = false) {
   const kept = isOther ? [] : [...main.querySelectorAll('input[id]:not([type=checkbox]):not([type=file]), textarea[id]')].filter(i => i.type === 'search' || !isAsked && i.value !== i.defaultValue).map(i => [i.id, i.value])
   const typing = !isOther && main.contains(document.activeElement) && document.activeElement.matches('input[id], textarea[id]') ? document.activeElement : null, spot = typing?.selectionStart, spotEnd = typing?.selectionEnd
   const focus = document.activeElement?.textContent, focusId = document.activeElement?.id, had = main.contains(document.activeElement)
+  // What is not saved yet stays too, whatever kind of field it is in.
+  const held = isOther ? [] : [...main.querySelectorAll('form.saves :is(input, select)[id]')].filter(i => edited.has(i.closest('form').id.slice(2))).map(i => [i.id, i.value, i.checked])
   main.replaceChildren(...next)
   for (const [id, v] of kept) if ($('#' + id)) $('#' + id).value = v
+  for (const [id, v, isOn] of held) if ($('#' + id)) Object.assign($('#' + id), { value: v, checked: isOn })
   if (typing && $('#' + typing.id)) { const i = $('#' + typing.id); i.focus({ preventScroll: true }); if (spot != null) i.setSelectionRange(spot, spotEnd) }
   if (had && !isOther && focusId && $('#' + CSS.escape(focusId))) $('#' + CSS.escape(focusId)).focus({ preventScroll: true })
   else if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
   keepTip()
-  if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; if (page === 'docs') { $('#presets')?.replaceWith(browseList()); $('#offers')?.replaceWith(offerList()) } }, () => {}) }
+  if (isOther) { scrollTo(0, 0); if (['howto', 'settings'].includes(at)) goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; if (page === 'docs') { $('#presets')?.replaceWith(browseList()); $('#offers')?.replaceWith(offerList()) } }, () => {}) }
 }
 let events = null
-function signIn() { events?.close(); events = null; state = null; $('#hub').hidden = true; $('#login').hidden = false; $('#key').focus() }
+function signIn() { edited.clear(); events?.close(); events = null; state = null; $('#hub').hidden = true; $('#login').hidden = false; $('#key').focus() }
 async function open() {
   state = await ask('GET', '/api/state')
   $('#login').hidden = true; $('#hub').hidden = false; page = ''; draw()
@@ -869,7 +900,9 @@ async function open() {
   events.onerror = () => { $('#lost').hidden = false; if (events?.readyState === EventSource.CLOSED) setTimeout(() => { if (state) open().catch(() => {}) }, 4000) }
 }
 told($('.name'), TIPS.home); told(more, TIPS.menu); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
-addEventListener('hashchange', () => { if (state) { const isSame = placeNow().page === page; if (!isSame) { local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary, #tabs a')) $('#main').focus({ preventScroll: true }) } })
+addEventListener('hashchange', () => { if (state) { const isSame = placeNow().page === page
+  if (!isSame && edited.size && !confirm(`Not saved yet: ${[...edited.values()].join(', ')}. Leave without saving?`)) { globalThis.history.replaceState(null, '', `#${page}`); return }
+  if (!isSame) { edited.clear(); local.provider = local.meaning = undefined; local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary, #tabs a')) $('#main').focus({ preventScroll: true }) } })
 $('#login').addEventListener('submit', async e => {
   e.preventDefault()
   const word = $('#login .word')

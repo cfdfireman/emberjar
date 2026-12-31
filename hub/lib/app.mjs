@@ -12,6 +12,7 @@ import { isDay } from './costs.mjs'
 import { cleanName, hasFew } from './keys.mjs'
 import { lookUp } from './lookup.mjs'
 import { looksOf } from './status.mjs'
+import { embedKeyOf } from './engine.mjs'
 import { Setups } from './setup.mjs'
 import { asked, STATUS } from './traffic.mjs'
 import { NotSo } from './vault.mjs'
@@ -314,7 +315,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     const skill = /^\/api\/skills\/([a-z0-9-]{1,64})$/.exec(at)?.[1]
     if (skill && q.method === 'GET') { const text = skills.text(skill, url.searchParams.get('file') || 'SKILL.md'); if (text !== null) return send(r, 200, { text }) }
     if (skill && q.method === 'DELETE' && skills.remove(skill)) return send(r, 200, skills.view())
-    if (is('GET', '/api/models')) { const { all, problems } = await chat.models(); return send(r, 200, { all, problems }) }
+    if (is('GET', '/api/models')) { const { all, embeds, problems } = await chat.models(); return send(r, 200, { all, embeds, problems }) }
     if (is('POST', '/api/ask')) return ask(q, r, admin, await json(q, 4 << 20))
     if (is('GET', '/api/memory')) return send(r, 200, memory.all)
     if (is('GET', '/api/activity')) return send(r, 200, activity.all)
@@ -381,7 +382,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     }
     if (is('POST', '/api/upload')) return send(r, 200, { source: await docs.upload(url.searchParams.get('name') ?? '', q) })
     if (is('PUT', '/api/settings')) {
-      const next = settingsFrom(settings.value, await json(q)), isEngines = ['githubToken', 'embedUrl', 'embedModel', 'embedKey', 'allowedHosts', 'onlyAllowed'].some(k => JSON.stringify(next[k]) !== JSON.stringify(settings.value[k]))
+      const next = settingsFrom(settings.value, await json(q)), isEngines = ['githubToken', 'embedUrl', 'embedModel', 'embedKey', 'allowedHosts', 'onlyAllowed'].some(k => JSON.stringify(next[k]) !== JSON.stringify(settings.value[k])) || embedKeyOf(next) !== embedKeyOf(settings.value)
       // Only what is looked up from now on.
       if (next.webLog && !settings.value.webLog) activity.from = Date.now()
       settings.set(next)

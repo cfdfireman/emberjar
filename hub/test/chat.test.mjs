@@ -31,7 +31,7 @@ test('only addresses at home are asked', () => {
 })
 test('the models of all servers, without those that can\'t chat or are in a cloud', async t => {
   const m = await models(t, () => []), c = chat(m.at, { urls: () => [m.at, 'http://127.0.0.1:9', m.at], key: () => 'k' }), v = await c.models()
-  assert.deepEqual(v.all, [{ id: 'qwen', at: m.at }]); assert.deepEqual(v.problems.map(p => p.at), ['http://127.0.0.1:9']); assert.equal(await c.models(), v)
+  assert.deepEqual(v.all, [{ id: 'qwen', at: m.at }]); assert.deepEqual(v.embeds.map(e => e.id), ['nomic-embed-text', 'nomic-embed-text']); assert.deepEqual(v.problems.map(p => p.at), ['http://127.0.0.1:9']); assert.equal(await c.models(), v)
   const bad = await chat('http://x', { fetch: async () => new Response('', { status: 500 }) }).models(); assert.match(bad.problems[0].error, /500/)
   const slow = await chat('http://x', { fetch: async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }) } }).models(); assert.match(slow.problems[0].error, /5 seconds/)
   await assert.rejects(all(c, { model: 'none' }), /no model none/)

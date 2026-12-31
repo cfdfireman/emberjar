@@ -32,12 +32,12 @@ export class Chat {
         const a = await this.fetch(`${at}/v1/models`, { headers: this.head(), redirect: 'error', signal: AbortSignal.timeout(5000) })
         if (!a.ok) throw new Error(`the answer was ${a.status}`)
         // Those that only turn text into numbers can't chat, and those of Ollama's cloud are not on a computer of the person.
-        return ((await a.json()).data ?? []).map(m => m?.id).filter(id => typeof id === 'string' && !/embed|[:-]cloud$/i.test(id)).slice(0, 200).map(id => ({ id, at }))
+        return ((await a.json()).data ?? []).map(m => m?.id).filter(id => typeof id === 'string' && !/[:-]cloud$/i.test(id)).slice(0, 200).map(id => ({ id, at }))
       } catch (e) { problems.push({ at, error: e.name === 'TimeoutError' ? 'no answer within 5 seconds' : e.cause?.code ?? e.message }); return [] }
     }))
-    const all = []
-    for (const m of found.flat()) if (!all.some(x => x.id === m.id)) all.push(m)
-    return this.known = { at: this.now(), of: urls.join(), all, problems }
+    const all = [], embeds = found.flat().filter(m => /embed|minilm|\bbge\b/i.test(m.id))
+    for (const m of found.flat()) if (!/embed/i.test(m.id) && !all.some(x => x.id === m.id)) all.push(m)
+    return this.known = { at: this.now(), of: urls.join(), all, embeds, problems }
   }
 
   /** One answer of the model, piece by piece as it comes. */

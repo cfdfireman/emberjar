@@ -130,7 +130,7 @@ try {
     // The page draws itself anew when something moves; a picture taken in that moment is taken again.
     const flow = async (left = 5) => { try { return await page.locator('[data-id=flow]').screenshot() } catch (e) { if (left === 0 || !/not attached/.test(e.message)) throw e; return flow(left - 1) } }
     await webp(await flow(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
-    await open('docs'); await page.fill('#q', 'form actions'); await page.selectOption('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
+    await open('docs'); await page.fill('#q', 'form actions'); await page.fill('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
     await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)
     await open('ask'); await page.waitForSelector('#aq'); await page.fill('#aq', 'How do we round the cart total?'); await page.click('#main form .main'); await page.waitForSelector('.said pre'); await pause(500); await webp(await page.screenshot(), `ask${end}`)

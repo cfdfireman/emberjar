@@ -102,3 +102,7 @@ svg.flow{width:100%;max-width:640px;margin:auto;height:auto;display:block;overfl
 .job{flex:1 0 100%;padding:4px 0 10px 14px}.worded{white-space:pre-wrap;overflow-wrap:anywhere}
 .job pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 #handed{scroll-margin-top:88px}
+.setting{scroll-margin-top:80px;outline:0;display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px 40px;padding-top:24px;border-top:1px solid var(--line)}.setting>h2{font-size:20px}.setting+.setting{margin-top:-14px}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px 24px;align-items:end}
+.part+.part{border-top:1px solid var(--line);margin-top:-14px}.part h3{margin:0}.part .line{min-height:48px}.part .title{flex:none!important;overflow:visible}.part .title::before{content:'▸';display:inline-block;width:1.3em;color:var(--soft)}.part [aria-expanded=true] .title::before{content:'▾'}.part .title+span{flex:0 1 auto!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.part>.whole{padding:4px 0 22px 1.2em}
+@media (max-width:820px){.setting{grid-template-columns:minmax(0,1fr)}.setting+.setting{margin-top:0}.part>.whole{padding-left:0}}
+.unsaved{display:none;align-self:center}.edited .unsaved{display:inline}

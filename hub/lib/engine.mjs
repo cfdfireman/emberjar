@@ -21,9 +21,12 @@ export function envOf(settings, folder, base = process.env) {
   const allowed = settings.allowedHosts ?? []
   if (allowed.length) env.DOCS_MCP_SCRAPER_SECURITY_NETWORK_ALLOWED_HOSTS = JSON.stringify(allowed)
   if (settings.onlyAllowed) env.DOCS_MCP_SCRAPER_SECURITY_NETWORK_MODE = 'allowlist'
-  if (settings.embedModel) Object.assign(env, { DOCS_MCP_EMBEDDING_MODEL: settings.embedModel, OPENAI_API_BASE: settings.embedUrl, OPENAI_API_KEY: settings.embedKey || 'none', DOCS_MCP_ACCEPT_MODEL_CHANGE: 'true' })
+  if (settings.embedModel) Object.assign(env, { DOCS_MCP_EMBEDDING_MODEL: settings.embedModel, OPENAI_API_BASE: settings.embedUrl, OPENAI_API_KEY: embedKeyOf(settings) || 'none', DOCS_MCP_ACCEPT_MODEL_CHANGE: 'true' })
   return env
 }
+
+/** The key for search by meaning: one of its own, or that of the person's models, where it runs on the same server. */
+export const embedKeyOf = s => s.embedKey || (s.embedModel && s.modelUrls?.includes((s.embedUrl ?? '').replace(/\/+$/, '').replace(/\/v1$/, '')) ? s.modelKey : '') || ''
 
 export class Engine {
   constructor({ folder, settings, port = 6280, command, log = () => {}, fetch: f = fetch, pause = 1000, wire = () => {} }) {

@@ -9,7 +9,7 @@ import { TOOLS as CALLS } from '../lib/mcp.mjs'
 import { GONE } from '../lib/status.mjs'
 import { CLAIM, KEPT, LONGEST, TRIES } from '../lib/tasks.mjs'
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from '../public/help.js'
-import { MENU } from '../public/view.js'
+import { GROUPS, MENU } from '../public/view.js'
 
 const root = join(import.meta.dirname, '../..'), read = f => readFileSync(join(root, f), 'utf8')
 const tasks = HOWTO.flatMap(g => g.items), page = read('hub/public/app.js') + read('hub/public/view.js') + read('hub/public/index.html')
@@ -34,7 +34,7 @@ test('every label of the tray app stands in it', t => {
 })
 test('every way within the page leads somewhere', () => {
   const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
-  const known = new Set([...MENU.flatMap(e => Object.keys(e.pages)).map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const known = new Set([...MENU.flatMap(e => Object.keys(e.pages)).map(p => '#' + p), ...ids.map(i => `#howto/${i}`), ...Object.keys(GROUPS).map(g => `#settings/${g}`)])
   const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
   assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
   for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)

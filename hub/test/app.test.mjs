@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
-import { envOf } from '../lib/engine.mjs'
+import { embedKeyOf, envOf } from '../lib/engine.mjs'
 import { hub, NEW, report, till } from './kit.mjs'
 
 const pair = async (h, name = 'PC', os = 'windows') => (await h.ask('POST', '/api/pair', { code: (await h.ask('POST', '/api/code', {})).json.code, name, os }, { token: null })).json.token
@@ -113,6 +113,8 @@ test('settings: kept, looked at first, secrets never told; the engine starts ane
 })
 test('the engine gets only what it needs, and comes back when it ends', async t => {
   const env = envOf({ githubToken: 'g', embedModel: 'm', embedUrl: 'u' }, 'at', { PATH: 'p', MY_SECRET: 'x' }); assert.deepEqual([env.PATH, env.MY_SECRET, env.GITHUB_TOKEN, env.OPENAI_API_KEY], ['p', undefined, 'g', 'none']); assert.equal(envOf({}, 'at', {}).DOCS_MCP_EMBEDDING_MODEL, undefined)
+  // Where a model of the person's own servers is taken, their key goes along, and to no other server.
+  const own = { embedModel: 'm', embedUrl: 'http://a:1/v1', modelUrls: ['http://a:1'], modelKey: 'mk' }; assert.equal(envOf(own, 'at', {}).OPENAI_API_KEY, 'mk'); assert.equal(envOf({ ...own, embedKey: 'ek' }, 'at', {}).OPENAI_API_KEY, 'ek'); assert.equal(envOf({ ...own, embedUrl: 'http://b:1/v1' }, 'at', {}).OPENAI_API_KEY, 'none'); assert.equal(embedKeyOf({}), ''); assert.equal(embedKeyOf({ embedModel: 'm', modelUrls: [''], modelKey: 'x' }), 'x')
   const h = await hub(t), engine = h.h.engine
   await assert.rejects(engine.call('get_job_info', { jobId: 'x' }), /Job not found/)
   await fetch(`http://127.0.0.1:${h.enginePort}/die`).catch(() => {})

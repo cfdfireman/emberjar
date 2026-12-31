@@ -67,7 +67,7 @@ At the end it tells the address and your sign-in key.
 | Linux | `emberjar-node` as a service of your user |
 
 **One line for everything:** unless you untick it, that line also connects every AI tool found on the computer and switches on docs without
-asking. For a computer that is here already, press **Connect everything** under **Set up everything**, or tick only the tools you want. The
+asking. For a computer that is here already, press **Connect everything** on its card, or tick only the tools you want. The
 program on the computer (tray app 0.11.0 or later, or `emberjar-node` 0.1.7 or later) finds the tools and writes one entry, `emberjar`, into
 each one's own settings, with a key of its own. All else in there stays, and the file as it was is kept beside it, with `.before-emberjar` at
 its end. A file with comments or in an unknown form is left alone, and the page says so. **Disconnect** takes the entries out again. The tray
@@ -82,7 +82,7 @@ then also set it right in the AI tools they connected. Tools connected by hand c
 `emberjar-node` 0.1.9 on also Claude Desktop, Zed, Goose, Junie CLI, Qwen Code, Factory Droid, Kiro, Devin Desktop (Windsurf), Amp and Warp. Android Studio, JetBrains AI Assistant, and Continue are found, but have to be
 connected by hand; from tray app 0.17.0 or `emberjar-node` 0.2.0 on, LM Studio, Jan and AnythingLLM are connected like the others. **Connect** has the steps for each of them, and a text for any other tool that knows MCP. Web sites and phone apps are outside of this: they run on their makers' servers, which can't reach a hub in your network.
 
-**Look in Emberjar first:** the same programs add a few lines to the instructions a connected tool reads in every project, between two marks or in a file `emberjar.md` of their own, with a copy of the file as it was. Under **Set up everything**, in the tray app's
+**Look in Emberjar first:** the same programs add a few lines to the instructions a connected tool reads in every project, between two marks or in a file `emberjar.md` of their own, with a copy of the file as it was. On its computer's card under Connect, in the tray app's
 settings or with `emberjar-node first off` you take them out again. An AI decides itself which tool it calls: the lines make it likely, not certain. Cursor, Amp, Warp, Claude Desktop and Android Studio take such lines only in their own windows.
 
 ## The docs

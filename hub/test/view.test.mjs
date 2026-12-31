@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -342,4 +342,18 @@ test('https and messages say how they stand', () => {
   assert.equal(httpsWords(v(), date).look, 'good'); assert.match(httpsWords(v(), date).text, /a\.duckdns\.org is good until May 1/); assert.deepEqual([httpsWords(v({ error: 'No.' }), date).look, /failed: No\./.test(httpsWords(v({ error: 'No.' }), date).text)], ['bad', true])
   assert.match(httpsWords(v({ state: 'getting' })).text, /^Getting/); assert.match(httpsWords(v({ state: 'failed', error: 'Wrong token.' })).text, /Wrong token\. It is tried again/); assert.match(httpsWords(v({ state: 'off' })).text, /^Off/); assert.match(httpsWords(v({ until: 0 })).text, /good until \d/)
   assert.match(alertWords({ state: 'off' }).text, /^Off/); assert.equal(alertWords({ state: 'ready', last: null }).text, 'On. None was sent yet.'); assert.match(alertWords({ state: 'ready', last: 1000 }, 61_000).text, /went out 1 min ago/); assert.deepEqual(alertWords({ state: 'failing', error: 'No.' }), { look: 'bad', text: 'The last message did not go out: No.' })
+})
+test('search by meaning: a model of one\'s own is chosen, and what is set otherwise stays as it is', () => {
+  const c = { modelUrls: ['http://a:11434'], embedUrl: '', embedModel: '', embedKey: false }, found = [{ at: 'http://a:11434', id: 'nomic-embed-text:latest' }], ids = m => m.ways.map(w => w[0])
+  assert.deepEqual([meaningOf(c).now, ids(meaningOf(c))], ['', ['', 'other']]); assert.deepEqual(ids(meaningOf(c, found)), ['', 'http://a:11434 nomic-embed-text:latest', 'other'])
+  const way = 'http://a:11434 nomic-embed-text:latest', set = { ...c, ...meaningFrom(way) }; assert.deepEqual([set.embedUrl, set.embedModel, set.embedKey], ['http://a:11434/v1', 'nomic-embed-text:latest', ''])
+  assert.equal(meaningOf(set, found).now, way); assert.equal(meaningOf(set, found).ways.length, 3); assert.ok(ids(meaningOf(set)).includes(way), 'also while its server is off')
+  assert.deepEqual(meaningFrom(''), { embedUrl: '', embedModel: '', embedKey: '' })
+  // Another server, a key of its own or an odd address: the fields show it as it was typed.
+  for (const odd of [{ embedUrl: 'http://b:1/v1' }, { embedKey: true }, { embedUrl: 'http://a:11434' }, { modelUrls: [] }]) assert.equal(meaningOf({ ...set, ...odd }, found).now, 'other', JSON.stringify(odd))
+  assert.match(meaningOf({ ...c, modelUrls: ['http://a:11434', 'http://b'] }, found).ways[1][1], /latest, at a:11434$/)
+})
+test('keys stand by the computer they were made for', () => {
+  const keys = [{ id: '1', role: 'admin', name: 'Sign-in' }, { id: '2', role: 'tools', name: 'Desk: Codex', of: 'd' }, { id: '3', role: 'tools', name: 'AI tools' }, { id: '4', role: 'tools', name: 'Old: Codex', of: 'gone' }], g = keyGroups(keys, [{ id: 'd', name: 'Desk' }, { id: 'l', name: 'Laptop' }])
+  assert.deepEqual(g.own.map(k => k.id), ['1']); assert.deepEqual(g.groups.map(x => [x.name, x.keys.map(k => k.name)]), [['Desk', ['Codex']], ['Made by hand', ['AI tools', 'Old: Codex']]])
 })
