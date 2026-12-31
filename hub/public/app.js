@@ -434,7 +434,7 @@ const history = () => {
 
 // --- handoffs and notes ---
 function handed() {
-  const seen = `${state.history.notes} ${state.history.handoffs.map(h => h.id + h.state)}`
+  const seen = `${state.history.notes} ${state.history.waiting} ${state.history.handoffs.map(h => h.id + h.state)}`
   if (local.notes?.seen === seen) return
   local.notes = { seen, all: local.notes?.all ?? [] }
   ask('GET', '/api/notes').then(all => { local.notes = { seen, all }; draw(true) }, () => { local.notes = null })
@@ -448,7 +448,7 @@ const handoffs = () => { handed(); const all = local.notes?.all ?? [], open = al
   return h('section', { className: 'stack', id: 'handed' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Handoffs and notes'), h('a', { href: '#howto/handoff', tip: TIPS.help }, 'How to')),
     h('p', { className: 'soft' }, 'Tell an AI tool “Leave a handoff in Emberjar”, and any other, on any computer, can go on where it stopped. Decisions and facts they note down stand here too.'),
     list(open.map(noteRow), 'No work waits.'),
-    rest.length > 0 && h('ul', { className: 'list tight' }, rest.slice(0, isOpen ? 100 : 4).map(noteRow)), rest.length > 4 && h('div', {}, h('button', { id: 'more-notes', className: 'quiet', tip: TIPS.moreNotes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('notes')) opened.add('notes'); draw(true) } }, isOpen ? 'Show less' : `Show all ${Math.min(100, rest.length)}`))) }
+    rest.length > 0 && h('ul', { className: 'list tight' }, rest.slice(0, isOpen ? 100 : 4).map(noteRow)), rest.length > 4 && h('div', {}, h('button', { id: 'more-notes', className: 'quiet', tip: TIPS.moreNotes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('notes')) opened.add('notes'); draw(true) } }, isOpen ? 'Show less' : rest.length < 100 ? `Show all ${rest.length}` : 'Show the newest 100'))) }
 
 // --- tasks ---
 /** The plans, asked for anew when something has happened, and with them the task that is open. */
@@ -486,7 +486,7 @@ const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`p
     h('p', { className: 'soft' }, `${p.project}, planned by ${p.by}, ${ago(p.made)}`), isOpen && [h('p', { className: 'worded' }, p.goal), h('ul', { className: 'list' }, p.tasks.map(taskRow))],
     h('div', { className: 'pick' }, v.isOver && h('button', { id: `p-${p.id}`, tip: TIPS.foldPlan, ariaExpanded: String(isOpen), onclick: () => { const k = `plan ${p.id}`; if (!opened.delete(k)) opened.add(k); draw(true) } }, isOpen ? 'Hide its tasks' : 'Show its tasks'),
       h('button', { id: `x-${p.id}`, className: 'quiet', tip: TIPS.dropPlan, onclick: act(async () => { if (!confirm(`Delete the plan “${p.title}” with all its tasks? This can’t be undone.`)) return; await ask('DELETE', `/api/plans/${p.id}`); local.board = null; toast('Deleted'); draw(true) }) }, 'Delete the plan'))) }
-const tasks = () => { boarded(); const all = local.board?.plans, waits = state.history.handoffs.length
+const tasks = () => { boarded(); const all = local.board?.plans, waits = state.history.waiting
   return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.'),
     waits > 0 && all?.length > 0 && h('div', {}, h('button', { id: 'to-handoffs', className: 'quiet', tip: TIPS.toHandoffs, onclick: () => $('#handed').scrollIntoView() }, `${waits} handoff${waits === 1 ? ' waits' : 's wait'} below`))),
     all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned yet. To begin, describe a job to an AI tool and add: “Plan this in Emberjar as tasks.”')),

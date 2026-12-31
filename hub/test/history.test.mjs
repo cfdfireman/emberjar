@@ -16,7 +16,7 @@ const sent = (...talks) => ({ v: 1, talks })
 
 test('history: it is kept once, however often it is sent, and found by its words', t => {
   const h = open(t)
-  assert.deepEqual(h.view(), { talks: 0, said: 0, bytes: h.view().bytes, computers: [], tools: [], handoffs: [], notes: 0 })
+  assert.deepEqual(h.view(), { talks: 0, said: 0, bytes: h.view().bytes, computers: [], tools: [], handoffs: [], waiting: 0, notes: 0 })
   const first = talk('s1', [say(0, 'user', 'Why does the Résumé parser run twice?'), say(5, 'assistant', 'Because the hook is registered two times.')])
   assert.equal(h.put('Desk', sent(first)), 2); assert.equal(h.put('Desk', sent(first)), 2)
   assert.deepEqual([h.view().talks, h.view().said], [1, 2])
@@ -181,4 +181,14 @@ test('earlier conversations go along with a prompt only where that computer keep
   const both = await look({ prompt: 'round the cart total with zorb' }); assert.ok(both.indexOf('## zorb') < both.indexOf('=====') && both.indexOf('=====') < both.indexOf('Cart total')); assert.ok(both.length < 6000)
   assert.ok(!JSON.stringify((await h.ask('GET', '/api/activity')).json).includes('How did'), 'what was asked is not kept')
   h.history.recall = () => { throw new Error('locked') }; assert.equal(await look(), ''); assert.ok(h.said.some(l => /history could not be searched: locked/.test(l)))
+})
+test('every handoff that waits is counted and listed, however many and however old', async t => {
+  let at = NOW; const h = open(t, { now: () => at }), first = h.note('Codex', 'The oldest work', 'Left.', { kind: 'handoff' })
+  for (let i = 0; i < 24; i++) { at += 1000; h.note('Codex', `Work ${i}`, 'Left.', { kind: 'handoff' }) }
+  for (let i = 0; i < 120; i++) { at += 1000; h.note('Codex', `Fact ${i}`, 'So it is.', { kind: 'fact' }) }
+  assert.equal(h.view().handoffs.length, 20); assert.equal(h.view().waiting, 25)
+  const all = h.board(); assert.equal(all.length, 125); assert.ok(all.some(n => n.id === first)); assert.equal(new Set(all.map(n => n.id)).size, 125); assert.equal(all[25].title, 'Fact 119')
+  h.turn(first, 'done', 'Claude'); assert.equal(h.view().waiting, 24); assert.ok(!h.board().slice(0, 24).some(n => n.id === first))
+  const s = await hub(t), { json } = await s.ask('GET', '/api/notes'); assert.deepEqual(json, []); assert.equal((await s.ask('GET', '/api/state')).json.history.waiting, 0)
+  assert.match(readFileSync(join(root, 'public/app.js'), 'utf8'), /waits = state\.history\.waiting/)
 })

@@ -335,7 +335,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     const talk = /^\/api\/history\/([0-9a-f]{16})$/.exec(at)?.[1]
     if (talk && q.method === 'GET') { const t = history.read(talk, { from: Number(url.searchParams.get('from')) || 0, most: 60_000 }); if (t) return send(r, 200, t) }
     if (talk && q.method === 'DELETE' && history.remove(talk)) return send(r, 200, { removed: 1 })
-    if (is('GET', '/api/notes')) return send(r, 200, history.notes({ kind: url.searchParams.get('kind') ?? '' }))
+    if (is('GET', '/api/notes')) return send(r, 200, url.searchParams.get('kind') ? history.notes({ kind: url.searchParams.get('kind') }) : history.board())
     const note = /^\/api\/notes\/([0-9a-f]{16})$/.exec(at)?.[1]
     if (note && q.method === 'PUT') {
       const { state: to } = await json(q)

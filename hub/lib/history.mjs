@@ -129,6 +129,11 @@ export class History {
     return this.q.notes.all().filter(n => (!kind || n.kind === kind) && (!project || n.project.toLowerCase() === project.toLowerCase()) && (!open || n.state === 'open' || n.state === 'taken')).slice(0, limit)
       .map(n => ({ ...shape(n), kind: n.kind, state: n.state, wants: n.wants, by: n.by }))
   }
+  /** For the page: every handoff that waits, however old, and then the newest of all else. */
+  board(most = 100) {
+    const open = this.notes({ kind: 'handoff', open: true, limit: Infinity }), ids = new Set(open.map(n => n.id))
+    return [...open, ...this.notes({ limit: Infinity }).filter(n => !ids.has(n.id)).slice(0, most)]
+  }
   /** Somebody goes on with it (`taken`), it is finished (`done`), or nobody does after all (`open`). Returns how it stood before, or null. */
   turn(id, state, by = '') {
     const n = this.q.kind.get(id)
@@ -221,5 +226,5 @@ export class History {
     return true
   }
 
-  view() { return this.known ??= { ...this.q.sum.get(), computers: this.q.computers.all().map(c => ({ ...c })), tools: this.q.tools.all().map(c => ({ ...c })), handoffs: this.notes({ kind: 'handoff', open: true, limit: 20 }), notes: this.q.notes.all().length } }
+  view() { return this.known ??= { ...this.q.sum.get(), computers: this.q.computers.all().map(c => ({ ...c })), tools: this.q.tools.all().map(c => ({ ...c })), handoffs: this.notes({ kind: 'handoff', open: true, limit: 20 }), waiting: this.notes({ kind: 'handoff', open: true, limit: Infinity }).length, notes: this.q.notes.all().length } }
 }
