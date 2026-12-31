@@ -49,7 +49,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
 
     public static string Of(Settings s) => !s.History ? Off : s.HistoryFrom is null ? All : New;
 
-    public static string Told(string what) => what switch { New => "sent to your hub from now on", All => "sent to your hub, also earlier ones", _ => "not sent any more" };
+    public static string Told(string what) => what switch { New => "sent to your server from now on", All => "sent to your server, also earlier ones", _ => "not sent any more" };
 
     /// <summary>From now on, also what was said before, or nothing more. The caller saves.</summary>
     public static void Set(Settings s, string what, DateTimeOffset now)
@@ -75,7 +75,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
         if (!settings.History) { Word = ""; return 0; }
         Interlocked.MemoryBarrier();
         var (url, token, from) = (settings.HubUrl, settings.HubToken, settings.HistoryFrom);
-        if (url == "" || token == "" || !isConnected()) { Word = "Waits for the hub."; return 0; }
+        if (url == "" || token == "" || !isConnected()) { Word = "Waits for your server."; return 0; }
         var state = _state ??= Load();
         // The key belongs to one hub. Another one, or another beginning: all anew.
         var hub = token.Split('_') is [_, var id, ..] ? id : "?";
@@ -104,7 +104,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
                     if (all.Count > 0 || piece is { Title: not "" } && !isOld)
                     {
                         // What was said goes only to the hub this computer was paired with, not to who may have its address now.
-                        if (!isProven && !(isProven = await _finder.IsOurs(url, token, stop).ConfigureAwait(false))) { Word = "The hub could not prove that it is yours, so nothing is sent."; return count; }
+                        if (!isProven && !(isProven = await _finder.IsOurs(url, token, stop).ConfigureAwait(false))) { Word = "The server at that address could not prove that it is yours, so nothing is sent."; return count; }
                         if (!await Send(url, token, t, piece!, all, stop).ConfigureAwait(false)) return count;
                         count += all.Count;
                     }
@@ -116,7 +116,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
             Word = "Up to date.";
             foreach (var gone in state.Sent.Keys.Except(there).ToList()) state.Sent.Remove(gone);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { Word = "The hub can't be reached. It is tried again."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { Word = "Your server can't be reached. It is tried again."; }
         return count;
     }
 
@@ -141,7 +141,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
             using var answer = await _web.SendAsync(ask, stop).ConfigureAwait(false);
             if (!answer.IsSuccessStatusCode)
             {
-                Word = answer.StatusCode == HttpStatusCode.NotFound ? "The hub is too old to keep a history. It updates by itself." : $"The hub answered with an error ({(int)answer.StatusCode}).";
+                Word = answer.StatusCode == HttpStatusCode.NotFound ? "Your server is too old to keep a history. It updates by itself." : $"Your server answered with an error ({(int)answer.StatusCode}).";
                 return false;
             }
             if (all.Count == 0) break;

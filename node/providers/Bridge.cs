@@ -48,10 +48,10 @@ public static class Bridge
                     await Say(JsonSerializer.Serialize(said.RootElement)).ConfigureAwait(false);
                     id = null;
                 }
-                if (id is not null) await Fail("The Emberjar hub gave no answer.").ConfigureAwait(false);
+                if (id is not null) await Fail("The Emberjar server gave no answer.").ConfigureAwait(false);
             }
-            catch (JsonException) { await Fail("The Emberjar hub answered in an unknown form.").ConfigureAwait(false); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { await Fail(e is HttpRequestException { StatusCode: { } s } ? (int)s is 401 or 403 ? "The Emberjar hub does not take this key. Connect this tool again." : $"The Emberjar hub answered with an error ({(int)s})." : "The Emberjar hub can't be reached.").ConfigureAwait(false); }
+            catch (JsonException) { await Fail("The Emberjar server answered in an unknown form.").ConfigureAwait(false); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { await Fail(e is HttpRequestException { StatusCode: { } s } ? (int)s is 401 or 403 ? "The Emberjar server does not take this key. Connect this tool again." : $"The Emberjar server answered with an error ({(int)s})." : "The Emberjar server can't be reached.").ConfigureAwait(false); }
 
             // Something that waits for no answer gets none.
             Task Fail(string why) => id is null ? Task.CompletedTask : Say($"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":-32000,\"message\":{JsonSerializer.Serialize(why)}}}}}");

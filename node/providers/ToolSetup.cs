@@ -125,7 +125,7 @@ public static partial class ToolSetup
     public static (string Url, string Key) Told(Place p) => p.Form == Form.Json ? InJson(p, Root(p, Text(p.Path)), out _) : InText(Block(p, Lines(Text(p.Path)))) ;
 
     static string? Text(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
-    static IOException Unknown(Place p, string why) => new($"{Path.GetFileName(p.Path)} {why}, so nothing was changed. Add it by hand, as the hub's Connect page shows.");
+    static IOException Unknown(Place p, string why) => new($"{Path.GetFileName(p.Path)} {why}, so nothing was changed. Add it by hand, as your server's Connect page shows.");
 
     /// <summary>Writes its own entry, or takes it out where there is no key.</summary>
     public static void Set(Place p, string url, string? key)
@@ -305,13 +305,13 @@ public static partial class ToolSetup
             using var ask = new HttpRequestMessage(HttpMethod.Post, settings.HubUrl + "/api/connect") { Content = new StringContent(JsonSerializer.Serialize(new { tool = p.Id, name = p.Name, key = has, off = isOff }), Encoding.UTF8, "application/json") };
             ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.HubToken);
             using var answer = await web.SendAsync(ask).ConfigureAwait(false);
-            if (answer.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) throw new IOException("the hub needs version 0.1.7 or newer for this.");
-            if (!answer.IsSuccessStatusCode) throw new IOException($"the hub answered with an error ({(int)answer.StatusCode}).");
+            if (answer.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden) throw new IOException("your server needs version 0.1.7 or newer for this.");
+            if (!answer.IsSuccessStatusCode) throw new IOException($"your server answered with an error ({(int)answer.StatusCode}).");
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             var key = doc.RootElement.Text("key");
-            return isOff || KeyForm().IsMatch(key) ? key : throw new IOException("the hub gave no key.");
+            return isOff || KeyForm().IsMatch(key) ? key : throw new IOException("your server gave no key.");
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { throw new IOException("the hub can't be reached."); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { throw new IOException("your server can't be reached."); }
     }
 
     /// <summary>In a few words, for the person.</summary>
@@ -419,7 +419,7 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
     {
         if (answer.Get("setup") is not { ValueKind: JsonValueKind.Object } ask || ask.Text("id") is not { Length: > 0 } id || id == _did) return false;
         List<ToolSetup.Done> all = [];
-        if (!settings.HubConnects) all.Add(new("", "This computer", false, "its settings do not let the hub's page change anything here."));
+        if (!settings.HubConnects) all.Add(new("", "This computer", false, "its settings do not let your server's page change anything here."));
         else
         {
             var isOn = !ask.IsTrue("off");

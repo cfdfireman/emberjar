@@ -1,3 +1,3 @@
 https://github.com/cfdfireman/Claude-Live-Status, tray/src
-branch main, commit 7b86efc
+branch tidy-menus, commit 68bad80
 Do not edit here: change it there and run node/sync.mjs.

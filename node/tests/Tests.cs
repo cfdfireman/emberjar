@@ -108,8 +108,8 @@ Test("conversation history: on, with earlier ones and off by a word, and only wh
 {
     var s = new Settings(); Same((3, false), (Run(s, null, 5000, "history", "on"), s.History)); Same(0, Run(s, null, 5000, "history", "off"));
     (s.HubUrl, s.HubToken) = ("http://jar", "t"); var before = saves;
-    Same((0, "new", true, before + 1), (Run(s, null, 5000, "history", "on"), History.Of(s), said[0].StartsWith("Conversations are sent to your hub from now on. The program"), saves));
-    Same((0, "all"), (Run(s, null, 5000, "history", "all"), History.Of(s))); Same((0, "off", true), (Run(s, null, 5000, "history", "off"), History.Of(s), said[0].Contains("stays on the hub"))); Same(2, Run(s, null, 5000, "history", "what"));
+    Same((0, "new", true, before + 1), (Run(s, null, 5000, "history", "on"), History.Of(s), said[0].StartsWith("Conversations are sent to your server from now on. The program"), saves));
+    Same((0, "all"), (Run(s, null, 5000, "history", "all"), History.Of(s))); Same((0, "off", true), (Run(s, null, 5000, "history", "off"), History.Of(s), said[0].Contains("stays on your server"))); Same(2, Run(s, null, 5000, "history", "what"));
     // The one that runs follows what was typed.
     var at = DateTimeOffset.UtcNow; Settings File(string what, string token = "t") { var f = new Settings { HubToken = token }; History.Set(f, what, at); return f; }
     Node.Heed(s, File("new")); Same(("new", at), (History.Of(s), s.HistoryFrom)); at = at.AddDays(1); Node.Heed(s, File("new")); Same(at, s.HistoryFrom); Node.Heed(s, File("off", "")); Node.Heed(s, File("off", "other")); Same("new", History.Of(s)); Node.Heed(s, File("all")); Same("all", History.Of(s)); Node.Heed(s, File("off")); Same("off", History.Of(s));

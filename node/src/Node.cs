@@ -34,7 +34,7 @@ public static class Node
                 return 0;
             // Docs for each prompt: only where the person asks for it.
             case ["docs", "on" or "off"]:
-                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your server first."); return 3; }
                 places ??= DocsHook.Places();
                 try { DocsHook.Set(places, args[1] == "on", Environment.ProcessPath!); }
                 catch (IOException e) { say(e.Message); return 1; }
@@ -43,29 +43,29 @@ public static class Node
                     : args[1] == "on" ? "Neither Claude Code nor Codex nor Gemini CLI was found here." : "Docs are not looked up for prompts any more.");
                 return 0;
             case ["tools", "on" or "off"]:
-                if (settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                if (settings.HubToken == "") { say("Pair this computer with your server first."); return 3; }
                 var done = await Here().Connect(null, args[1] == "on").ConfigureAwait(false);
                 say(ToolSetup.Words(done));
                 return done.All(d => d.IsGood) ? 0 : 1;
             // Whether the connected AI tools are told to look in the hub first.
             case ["first", "on" or "off"]:
-                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                if (args[1] == "on" && settings.HubToken == "") { say("Pair this computer with your server first."); return 3; }
                 var changed = Here().LookFirst(args[1] == "on");
                 foreach (var d in changed.Where(d => !d.IsGood)) say($"{d.Name}: {d.Word}");
                 var told = (advice ?? Advice.Places()).Where(Advice.IsOn).Select(a => a.Name).ToList();
                 say(told.Count > 0 ? $"Told to look in Emberjar first: {string.Join(", ", told)}." : args[1] == "on" ? "No connected AI tool was found that can be told by a file. Connect them first: emberjar-node tools on" : "No AI tool is told to look in Emberjar first any more.");
                 return changed.All(d => d.IsGood) ? 0 : 1;
             case ["history", History.Off or "on" or History.All]:
-                if (settings.HubToken == "" && args[1] != History.Off) { say("Pair this computer with your hub first."); return 3; }
+                if (settings.HubToken == "" && args[1] != History.Off) { say("Pair this computer with your server first."); return 3; }
                 History.Set(settings, args[1] == "on" ? History.New : args[1], DateTimeOffset.UtcNow);
                 save();
-                say($"Conversations are {History.Told(History.Of(settings))}.{(settings.History ? " The program that runs here takes this up within seconds." : " What was sent stays on the hub until you delete it there.")}");
+                say($"Conversations are {History.Told(History.Of(settings))}.{(settings.History ? " The program that runs here takes this up within seconds." : " What was sent stays on your server until you delete it there.")}");
                 return 0;
             // Whether the tokens that the AI tools used are counted for the hub.
             case ["costs", "on" or "off"]:
                 settings.Costs = args[1] == "on";
                 save();
-                say(settings.Costs ? "Tokens are counted for the hub. The program that runs here takes this up within seconds." : "Tokens are not counted any more. What was sent stays on the hub.");
+                say(settings.Costs ? "Tokens are counted for your server. The program that runs here takes this up within seconds." : "Tokens are not counted any more. What was sent stays on your server.");
                 return 0;
             // Whether AI tools may be started here on tasks of the hub. Nobody is asked each time, so the projects and the tools are named here.
             case ["runs", "off"]:
@@ -74,8 +74,8 @@ public static class Node
                 say("No AI tool is started on tasks here any more. The program that runs here takes this up within seconds, and ends those at work.");
                 return 0;
             case ["runs", "on", var folder, .. { Length: > 0 } named]:
-                if (settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
-                if (!settings.HubUrl.StartsWith("https://")) { say("This needs an encrypted connection. Set up https on your hub first, under Settings."); return 3; }
+                if (settings.HubToken == "") { say("Pair this computer with your server first."); return 3; }
+                if (!settings.HubUrl.StartsWith("https://")) { say("This needs an encrypted connection. Set up https on your server first, under Settings."); return 3; }
                 folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
                 if (named.FirstOrDefault(n => Agent.All.All(a => a.Id != n)) is { } odd) { say($"{odd} can't be started on tasks. These can: {string.Join(", ", Agent.All.Select(a => a.Id))}"); return 1; }
                 if (named.Select(n => Agent.All.First(a => a.Id == n)).FirstOrDefault(a => a.Where() is null) is { } missing) { say($"{missing.Name} was not found on this computer."); return 1; }
@@ -86,7 +86,7 @@ public static class Node
                 }
                 (settings.Runs, settings.RunTools) = (true, [.. settings.RunTools.Union(named)]);
                 save();
-                say($"Your hub's page may now start {string.Join(" and ", settings.RunTools)} on tasks here, without asking at this computer, in copies of: {string.Join(", ", settings.RunFolders)}. To end this: emberjar-node runs off");
+                say($"Your server's page may now start {string.Join(" and ", settings.RunTools)} on tasks here, without asking at this computer, in copies of: {string.Join(", ", settings.RunFolders)}. To end this: emberjar-node runs off");
                 return 0;
             case ["runs", "forget", var gone]:
                 gone = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gone));
@@ -96,7 +96,7 @@ public static class Node
                 say("Tasks are no longer done in that project.");
                 return 0;
             case [] or [Updater.Argument]:
-                if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
+                if (settings.HubToken == "") { say("This computer is not paired yet. On your server's page choose Add a computer, and run the line it shows."); return 3; }
                 Hub? hub = null;
                 hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Costs = Settings.IsOwn ? new(settings, new(Talks.Places.Default(), Ollama.Here.Has, () => settings.OffTools), () => hub!.IsConnected, via) : null, Worker = Settings.IsOwn ? new(settings, Worker.DefaultRoot(), null, via) : null, Setup = Settings.IsOwn ? Here() : null };
                 await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);

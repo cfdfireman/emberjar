@@ -134,6 +134,12 @@ test('no tooltip stands twice, as the later one would take the place of the othe
   const text = readFileSync(new URL('../public/help.js', import.meta.url), 'utf8'), names = [...text.slice(text.indexOf('export const TIPS = {')).matchAll(/(?:^|[{,]\s*)(\w+): (?=['"`])/gm)].map(m => m[1])
   assert.ok(names.length >= Object.keys(TIPS).length); assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [])
 })
+test('the tray app is named as it is: its short menu, the four pages of its settings, and no name it no longer has', () => {
+  const text = readFileSync(new URL('../public/help.js', import.meta.url), 'utf8'), labels = new Set([...text.matchAll(/\[\[(.+?)\]\]/g)].map(m => m[1].replace(/\\'/g, "'")))
+  for (const name of ['Connect to Emberjar...', 'Vault...', 'Settings...', 'Island', 'Emberjar', 'General', 'AI tools', 'Pin it to the taskbar', 'Notify me when done or needed', 'Keep conversations on my server', "Let my server's page set this PC up"]) assert.ok(labels.has(name), name)
+  for (const name of ['Credentials...', 'Emberjar hub', 'Pin island to taskbar', 'Notify me when a tool is done or needs me', 'Conversation history', "Let the hub's page set this PC up"]) assert.ok(!labels.has(name), name)
+  for (const file of ['../public/app.js', '../lib/vault.mjs']) assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /under Credentials|'Credentials\.\.\.'/)
+})
 test('one name for each thing: Emberjar, this server, and each page as the menu calls it', () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), app = read('public/app.js'), names = MENU.flatMap(m => m.pages ? Object.values(m.pages) : [m.name])
   const titles = [...app.matchAll(/\btop\('([^']+)'/g)].map(m => m[1]); assert.ok(titles.length >= 11); assert.deepEqual(titles.filter(t => !names.includes(t)), [])

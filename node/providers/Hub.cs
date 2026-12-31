@@ -121,10 +121,10 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (answer.StatusCode == HttpStatusCode.UpgradeRequired && await Secure(answer, url, token, now, stop).ConfigureAwait(false)) return false;
             // Another device may have got the hub's address and answer in its own way.
             _inVain++;
-            Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "The hub no longer knows this computer. Pair it again." : answer.StatusCode == HttpStatusCode.UpgradeRequired ? "The hub takes only https now, and this computer can't reach it by that name. The router may block it." : $"The hub answered with an error ({(int)answer.StatusCode}).";
+            Word = answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? "Your server no longer knows this computer. Pair it again." : answer.StatusCode == HttpStatusCode.UpgradeRequired ? "Your server takes only https now, and this computer can't reach it by that name. The router may block it." : $"Your server answered with an error ({(int)answer.StatusCode}).";
         }
         catch (JsonException) { return true; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "The hub can't be reached. It is tried again."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "Your server can't be reached. It is tried again."; }
         _notBefore = now + _pause;
         _pause = _pause * 2 < Longest ? _pause * 2 : Longest;
         if (_inVain >= 3 && now >= _notLookedBefore) await Follow(url, token, now, stop).ConfigureAwait(false);
@@ -260,17 +260,17 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             using var web = Client(via);
             using var content = new StringContent(JsonSerializer.Serialize(new { code = code.Trim(), name = Environment.MachineName, os = OperatingSystem.IsWindows() ? "windows" : "linux" }), Encoding.UTF8, "application/json");
             using var answer = await web.PostAsync(url + "/api/pair", content).ConfigureAwait(false);
-            if (answer.StatusCode == HttpStatusCode.Forbidden) return "The hub does not take this code. It may be used up or too old: make a new one.";
-            if (!answer.IsSuccessStatusCode) return $"The hub answered with an error ({(int)answer.StatusCode}).";
+            if (answer.StatusCode == HttpStatusCode.Forbidden) return "Your server does not take this code. It may be used up or too old: make a new one.";
+            if (!answer.IsSuccessStatusCode) return $"Your server answered with an error ({(int)answer.StatusCode}).";
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
-            if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar hub.";
+            if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar server.";
             (settings.HubUrl, settings.HubToken, settings.HubPlain) = (url, token, "");
             // Another hub was allowed to start tools here, not this one.
             settings.Runs = false;
             return null;
         }
-        catch (JsonException) { return "That is not an Emberjar hub."; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return "The hub can't be reached at that address."; }
+        catch (JsonException) { return "That is not an Emberjar server."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return "Your server can't be reached at that address."; }
     }
 }
 

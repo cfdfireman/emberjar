@@ -155,7 +155,7 @@ The program with the models has to answer in your network. Ollama then has no pa
 ## Credentials
 
 Tokens and keys that AI tools and your own scripts may use without seeing them. It needs Windows and tray app 0.15.0: right-click its icon,
-choose **Credentials...** and pick a passphrase. An AI tool runs its command through `emberjar run --with <name> -- <command>`; the tray app shows
+choose **Vault...** and pick a passphrase. An AI tool runs its command through `emberjar run --with <name> -- <command>`; the tray app shows
 you the exact command, and only when you allow it runs it with the credential and hides that in the output. Each request stands under **Activity, Lookups**.
 
 This server is only the place where they are kept. It gets them locked and has no key, so a stolen server or backup shows names and rules, not

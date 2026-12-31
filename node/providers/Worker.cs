@@ -318,7 +318,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         // Somebody else was quicker, or the hub is gone. Then it lets go of it by itself.
         if (got is not { IsGood: true } || got.Value.Body.Text("text") is not { } text) return null;
         var kept = new Kept { Run = job.Run, Task = job.Task, Base = before };
-        if (!text.StartsWith(job.Text, StringComparison.Ordinal)) { (kept.IsOver, kept.Tail) = (true, "The hub sent another text than the one that was allowed, so nothing was started."); lock (_turn) { _book.Runs.Add(kept); Save(); } return null; }
+        if (!text.StartsWith(job.Text, StringComparison.Ordinal)) { (kept.IsOver, kept.Tail) = (true, "Your server sent another text than the one that was allowed, so nothing was started."); lock (_turn) { _book.Runs.Add(kept); Save(); } return null; }
         Begin(kept, copy, agent, text, job.Title);
         return null;
     }

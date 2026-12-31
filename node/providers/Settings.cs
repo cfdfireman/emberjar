@@ -25,6 +25,8 @@ public sealed class Settings
     // What is off is kept, not what is on: a tool added by an update is then on. Replaced whole, as the watcher reads them too.
     public string[] OffTools { get; set; } = [];
     public string[] OffApps { get; set; } = [];
+    /// <summary>The page of the settings window that was open last.</summary>
+    public string Page { get; set => field = value ?? ""; } = "";
     public bool Island { get; set; }
     public bool IslandHides { get; set; }
     /// <summary>It opens to the full list by itself when a tool begins to work, and closes again when all rest.</summary>

@@ -117,7 +117,7 @@ export class Vault {
   /** For an AI tool: what there is and how to use it. */
   words() {
     const all = this.view()?.items ?? []
-    if (all.length === 0) return 'There are no credentials. The person can add some in the tray app, under Credentials. Never ask them to type one into the chat.'
+    if (all.length === 0) return 'There are no credentials. The person can add some in the tray app, under Vault. Never ask them to type one into the chat.'
     return `${all.map(i => `- ${i.name}: ${i.about || 'no description'}. The command gets it as ${i.env}.${i.only.length ? ` Only for commands that begin with ${i.only.join(' or ')}.` : ''}`).join('\n')}
 
 You never see the credentials themselves. To use one, run your command through emberjar on the person's Windows computer:
