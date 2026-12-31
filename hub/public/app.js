@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -236,7 +236,7 @@ const SHOWN = {
       m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) },
   waiting: () => card('Needs a look', '', list([...waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))),
     ...warningsOf(state.computers).map(w => h('li', { className: 'warned', tip: TIPS.warning }, h('i', { ariaHidden: 'true' }, '!'), h('div', { className: 'grow' }, h('strong', {}, w.text), h('span', { className: 'soft' }, [w.task, `${w.name} on ${w.computer}`].filter(Boolean).join(', ')))))], 'No tool waits for you, and none seems stuck.')),
-  day: () => { dayOf(today()); const d = local.day?.is === today() ? local.day.view : null; return card('Your day', '', !d ? none('Looking…') : timeline(d, true), h('a', { href: '#activity', tip: TIPS.dayMore }, 'Other days, and as a list')) },
+  day: () => { dayOf(today()); const d = local.day?.is === today() ? local.day.view : null; return card('Your day', '', !d ? none('Looking…') : timeline(d, true), h('a', { href: '#day', tip: TIPS.dayMore }, 'Other days, and as a list')) },
   left: () => card('Time left', '', list(leftOf(state.computers).map(t => entry(t.task || t.name, [`${t.name} on ${t.computer}`, t.about].filter(Boolean).join(', '), h('span', { className: 'soft', tip: TIPS.time }, t.time))), 'Nothing is at work.')),
   handoffs: () => { handed(); const all = (local.notes?.all ?? []).filter(n => n.kind === 'handoff' && ['open', 'taken'].includes(n.state)); return card('Handoffs', '', list(all.slice(0, 5).map(noteRow), 'No work waits for another AI tool. Tell yours: “Leave a handoff in Emberjar.”')) },
   costs: () => { const c = state.costs; return card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
@@ -643,7 +643,7 @@ const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTo
 /** All that is kept, once somebody asked for it, with what came since. */
 const activity = () => {
   const all = local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log, some = logOf(all, local.kind), others = besides(state.computers)
-  return [h('div', { className: 'stack' }, top('Activity', 'activity')), dayPage(), h('div', { className: 'stack' }, h('h2', {}, 'What your AI tools looked up'),
+  return [h('div', { className: 'stack' }, top('What your AI tools looked up', 'activity'),
     h('p', {}, 'Every search and page your AI tools ask this server for, and every prompt that was looked up by itself. The last 1000 are kept, also when the server restarts. What a prompt said is never kept.'),
     h('label', { className: 'check', tip: TIPS.webLog }, h('input', { type: 'checkbox', id: 'webLog', checked: state.settings.webLog, onchange: act(async e => { const on = e.target.checked; if (on && !confirm('Your computers will then also send what their AI tools look up straight on the internet: the search words or address, and the reason the tool gave. Passwords and keys are taken out where they are recognized. Go on?')) { e.target.checked = false; return } state = await ask('PUT', '/api/settings', { webLog: on }); draw(true) }) }), 'Also list what they look up straight on the internet, past Emberjar'),
     others.length > 0 && h('p', { className: 'soft' }, `Not listed here is the steady traffic of your computers, which tells how their AI tools are doing. ${others.join('. ')}. `, h('a', { href: '#live', tip: TIPS.live }, 'What and why'))),
@@ -678,7 +678,7 @@ function timeline(d, isSmall) {
 }
 const dayPage = () => { const day = local.dayAt ?? today(); dayOf(day); const { view, days } = local.day, all = [...new Set([...days, day, today()])].sort().reverse(), at = all.indexOf(day), isOpen = opened.has('stretches')
   const to = d => () => { local.dayAt = d === today() ? null : d; draw(true) }, list = view?.computers.flatMap(c => c.tools.flatMap(t => t.stretches.map(x => ({ ...x, name: t.name, computer: c.name })))).sort((a, b) => b.from - a.from) ?? []
-  return h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Your day'), h('div', { className: 'pick' },
+  return h('section', { className: 'stack' }, top('Your day', 'day'), h('div', { className: 'row' }, h('div', { className: 'pick' },
     h('button', { id: 'day-before', tip: TIPS.dayBefore, ariaLabel: 'The day before', disabled: at >= all.length - 1, onclick: to(all[at + 1]) }, '←'),
     h('select', { id: 'day', ariaLabel: 'Day', tip: TIPS.dayPick, onchange: e => to(e.target.value)() }, all.map(d => h('option', { value: d, selected: d === day }, d === today() ? 'Today' : new Date(dayRange(d).from).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })))),
     h('button', { id: 'day-after', tip: TIPS.dayAfter, ariaLabel: 'The day after', disabled: at <= 0, onclick: to(all[at - 1]) }, '→'))),
@@ -740,7 +740,7 @@ function settings() {
     h('section', { className: 'stack' }, h('h2', {}, 'Updates'), h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This hub was not set up by the installer, so it does not update itself.'),
       h('label', { className: 'check', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day'), h('div', {}, h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ publicUrl: $('#publicUrl').value.trim() })) }, h('h2', {}, 'Address'), field('Address of this hub, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
-    h('form', { className: 'stack', onsubmit: e => { local.models = null; return save(() => ({ modelUrls: $('#modelUrls').value.split(/[\s,]+/).filter(Boolean), ...typed('modelKey') }))(e) } }, h('h2', {}, 'Your own models'), h('p', { className: 'soft' }, 'For the page Ask, and for programs that can’t use MCP. Ollama, LM Studio or another server that speaks the OpenAI way, on a computer in your network.'),
+    h('form', { className: 'stack', onsubmit: e => { local.models = null; return save(() => ({ modelUrls: $('#modelUrls').value.split(/[\s,]+/).filter(Boolean), ...typed('modelKey') }))(e) } }, h('h2', {}, 'Your own models'), h('p', { className: 'soft' }, 'For the page ', h('a', { href: '#ask', tip: TIPS.ask }, 'Ask'), ', and for programs that can’t use MCP. Ollama, LM Studio or another server that speaks the OpenAI way, on a computer in your network.'),
       field('Addresses', 'modelUrls', { tip: TIPS.modelUrls, value: c.modelUrls.join(', '), placeholder: 'http://192.168.1.20:11434' }), field('Key, if they need one', 'modelKey', secret('modelKey', c.modelKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
     h('form', { className: 'stack', onsubmit: save(() => ({ embedUrl: $('#embedUrl').value.trim(), embedModel: $('#embedModel').value.trim(), ...typed('embedKey') })) }, h('h2', {}, 'Search by meaning'), h('p', { className: 'soft' }, 'Finds passages that use other words than you do. Needs Ollama or another server that speaks the OpenAI way. Docs you already have are read again for it, one after the other.'),
       field('Address', 'embedUrl', { tip: TIPS.embedUrl, value: c.embedUrl, placeholder: 'http://192.168.1.20:11434/v1' }), field('Model', 'embedModel', { tip: TIPS.embedModel, value: c.embedModel, placeholder: 'nomic-embed-text:latest' }), field('Key, if it needs one', 'embedKey', secret('embedKey', c.embedKey)), h('div', {}, h('button', { tip: TIPS.save }, 'Save'))),
@@ -780,15 +780,27 @@ const about = () => [h('div', { className: 'stack' }, h('h1', {}, 'About Emberja
     h('section', { className: 'stack' }, h('h2', {}, 'Links'), h('ul', { className: 'plain' }, ABOUT.links.map(([words, link]) => h('li', {}, rich(`[${words}](${link})`)))), h('p', { className: 'soft' }, 'Free and open source, under the MIT licence.')))]
 
 // --- all of it ---
-const PAGES = { live, docs, history, tasks, ask: asking, skills, costs, vault, connect, activity, settings, howto, about }
-const pageOf = hash => { const at = hash.slice(1).split('/')[0]; return Object.hasOwn(PAGES, at) ? at : 'live' }
+const PAGES = { live, docs, history, tasks, ask: asking, skills, day: dayPage, costs, vault, connect, activity, settings, howto, about }
+const placeNow = () => placeOf(location.hash, state.settings.modelUrls.length > 0)
+/** The links of a menu, made anew only when others are needed, so that the focus stays on the one that was pressed. */
+function links(nav, all) {
+  const is = all.map(l => l.href + l.name).join(' ')
+  if (nav.dataset.is !== is) { nav.dataset.is = is; nav.replaceChildren(...all.map(l => h('a', { href: l.href, tip: TIPS[l.tip] }, l.name))) }
+  all.forEach((l, i) => { const a = nav.children[i], was = a.getAttribute('aria-current'); if (l.on) a.setAttribute('aria-current', l.on); else a.removeAttribute('aria-current'); if (l.on && !was) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
+}
+function drawMenu({ menu, tabs }) {
+  links($('#menu'), menu.map(m => ({ href: '#' + m.to, name: m.name, tip: m.tip, on: m.isOn && (tabs.length ? 'true' : 'page') })))
+  $('#tabs').hidden = tabs.length === 0; $('#tabs').ariaLabel = menu.find(m => m.isOn).name
+  links($('#tabs'), tabs.map(t => ({ href: '#' + t.id, name: t.name, tip: t.id, on: t.isOn && 'page' })))
+}
 let drawn = '', isPressed = false
 // A button that is being pressed must not be replaced under the finger.
 addEventListener('pointerdown', () => { isPressed = true })
 for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { isPressed = false; if (state) draw() }))
 /** Drawn anew when something changed. What is typed, and where the cursor stands, stays; an open list or a chosen file is waited for. */
 function draw(isAsked = false) {
-  const main = $('#main'), at = pageOf(location.hash), isOther = at !== page
+  const main = $('#main'), place = placeNow(), at = place.page, isOther = at !== page
+  drawMenu(place)
   const waiting = state.computers.filter(c => c.online).flatMap(c => c.tools).filter(t => t.state === 'waiting').length
   document.title = `${waiting ? `(${waiting}) ` : ''}Emberjar`
   if (!isAsked && !isOther && (main.contains(document.activeElement) && document.activeElement.matches('select') || [...main.querySelectorAll('input[type=file]')].some(i => i.files.length))) return
@@ -806,7 +818,6 @@ function draw(isAsked = false) {
   if (typing && $('#' + typing.id)) { const i = $('#' + typing.id); i.focus({ preventScroll: true }); if (spot != null) i.setSelectionRange(spot, spotEnd) }
   if (had && !isOther && focusId && $('#' + CSS.escape(focusId))) $('#' + CSS.escape(focusId)).focus({ preventScroll: true })
   else if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
-  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
   keepTip()
   if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }
 }
@@ -820,9 +831,8 @@ async function open() {
   events.onmessage = e => { state = JSON.parse(e.data); $('#lost').hidden = true; draw() }
   events.onerror = () => { $('#lost').hidden = false; if (events?.readyState === EventSource.CLOSED) setTimeout(() => { if (state) open().catch(() => {}) }, 4000) }
 }
-for (const a of document.querySelectorAll('nav a')) told(a, TIPS[a.hash.slice(1)])
 told($('.name'), TIPS.home); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
-addEventListener('hashchange', () => { if (state) { const isSame = pageOf(location.hash) === page; if (!isSame) { local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary')) $('#main').focus({ preventScroll: true }) } })
+addEventListener('hashchange', () => { if (state) { const isSame = placeNow().page === page; if (!isSame) { local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary, #tabs a')) $('#main').focus({ preventScroll: true }) } })
 $('#login').addEventListener('submit', async e => {
   e.preventDefault()
   const word = $('#login .word')

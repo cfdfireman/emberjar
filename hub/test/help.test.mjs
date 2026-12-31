@@ -9,6 +9,7 @@ import { TOOLS as CALLS } from '../lib/mcp.mjs'
 import { GONE } from '../lib/status.mjs'
 import { CLAIM, KEPT, LONGEST, TRIES } from '../lib/tasks.mjs'
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from '../public/help.js'
+import { MENU } from '../public/view.js'
 
 const root = join(import.meta.dirname, '../..'), read = f => readFileSync(join(root, f), 'utf8')
 const tasks = HOWTO.flatMap(g => g.items), page = read('hub/public/app.js') + read('hub/public/view.js') + read('hub/public/index.html')
@@ -33,11 +34,21 @@ test('every label of the tray app stands in it', t => {
 })
 test('every way within the page leads somewhere', () => {
   const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
-  const known = new Set([...['live', 'docs', 'history', 'tasks', 'ask', 'skills', 'costs', 'vault', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const known = new Set([...MENU.flatMap(e => Object.keys(e.pages)).map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
   const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
   assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
   for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)
   for (const p of all.filter(p => p.link && p.link[0] !== '#')) assert.match(p.link, /^https:\/\//)
+})
+test('a step that opens a page behind a tab says under which entry of the menu it stands', () => {
+  const links = tasks.flatMap(i => i.steps).filter(x => typeof x === 'string').flatMap(pieces).filter(p => p.link?.startsWith('#') && !p.link.includes('/')), under = MENU.filter(e => Object.keys(e.pages).length > 1)
+  let looked = 0
+  for (const e of under) for (const [id, name] of Object.entries(e.pages)) for (const l of links.filter(l => l.link === `#${id}`)) { looked++; assert.equal(l.text, `${e.name}, ${name}`) }
+  assert.ok(looked > 8)
+})
+test('the page draws every page the menu has, and no other', () => {
+  const drawn = read('hub/public/app.js').match(/const PAGES = \{(.+?)\}/)[1].split(',').map(p => p.split(':')[0].trim())
+  assert.deepEqual(drawn.sort(), MENU.flatMap(e => Object.keys(e.pages)).sort())
 })
 test("the container's commands are taken as they stand", () => {
   const keys = { make: () => ({ token: 't' }), makeCode: () => ({ code: 'c' }), list: () => [], revoke: () => true }
@@ -84,8 +95,8 @@ test('every picture is there, light and dark, in the size that is told', () => {
 })
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
-  assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  assert.deepEqual([...direct, ...MENU.flatMap(e => [e.tip, ...Object.keys(e.pages)])].filter(k => !TIPS[k]), [])
+  const byName = [...MENU.map(e => e.tip), ...MENU.flatMap(e => Object.keys(e.pages)), 'live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })

@@ -506,6 +506,29 @@ export function httpsWords(v, date = at => new Date(at).toLocaleDateString()) {
   if (v.state === 'failed') return { look: 'bad', text: `It did not work: ${v.error} It is tried again by itself, and at once when you save.` }
   return { look: 'soft', text: 'Off. What goes between your computers and this server can be read by others in your network.' }
 }
+/** The menu: each entry with the pages it holds. An entry with more than one page shows them as tabs. */
+export const MENU = [
+  { name: 'Live', tip: 'live', pages: { live: 'Live' } },
+  { name: 'Tasks', tip: 'tasks', pages: { tasks: 'Tasks' } },
+  { name: 'Library', tip: 'inLibrary', pages: { docs: 'Docs', skills: 'Skills' } },
+  { name: 'History', tip: 'history', pages: { history: 'History' } },
+  { name: 'Activity', tip: 'inActivity', pages: { day: 'Your day', activity: 'Lookups', costs: 'Costs' } },
+  { name: 'Ask', tip: 'ask', pages: { ask: 'Ask' }, needsModels: true },
+  { name: 'Vault', tip: 'vault', pages: { vault: 'Vault' } },
+  { name: 'Connect', tip: 'connect', pages: { connect: 'Connect' } },
+  { name: 'Settings', tip: 'settings', pages: { settings: 'Settings' } },
+  { name: 'Help', tip: 'inHelp', pages: { howto: 'How-to', about: 'About' } },
+]
+/** What an address such as `#howto/add-docs` leads to: the page, the menu with the entry it stands under, and that entry's tabs. */
+export function placeOf(hash, hasModels) {
+  const asked = hash.replace(/^#/, '').split('/')[0], page = MENU.some(e => Object.hasOwn(e.pages, asked)) ? asked : 'live'
+  const shown = MENU.filter(e => hasModels || !e.needsModels)
+  // Without models of one's own, Ask is reached from the settings and stands under them.
+  const on = shown.find(e => Object.hasOwn(e.pages, page)) ?? shown.find(e => e.name === 'Settings')
+  const tabs = Object.entries(on.pages).map(([id, name]) => ({ id, name, isOn: id === page }))
+  return { page, menu: shown.map(e => ({ name: e.name, tip: e.tip, to: Object.keys(e.pages)[0], isOn: e === on })), tabs: tabs.length > 1 ? tabs : [] }
+}
+
 export function alertWords(v, now = Date.now()) {
   if (v.state === 'off') return { look: 'soft', text: 'Off. Enter an address below to switch it on.' }
   const last = v.last ? ` The last message went out ${ago(v.last, now)}.` : ' None was sent yet.'

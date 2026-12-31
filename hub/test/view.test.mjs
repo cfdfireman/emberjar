@@ -5,13 +5,27 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
   const now = 1e12, m = 60_000
   assert.deepEqual([null, now, now - 5 * m, now - 120 * m, now - 3000 * m].map(a => ago(a, now)), ['never', 'just now', '5 min ago', '2 h ago', '2 d ago'])
   assert.deepEqual([until(now + m, now), until(now + 90_000, now)], ['1 more minute', '2 more minutes'])
+})
+test('an address leads to its page, its entry in the menu and its tab', () => {
+  const at = (hash, has = true) => { const p = placeOf(hash, has); return [p.page, p.menu.filter(m => m.isOn).map(m => m.name).join(), p.tabs.map(t => t.isOn ? `[${t.name}]` : t.name).join(' ')] }
+  assert.deepEqual(placeOf('', false).menu.map(m => m.name), ['Live', 'Tasks', 'Library', 'History', 'Activity', 'Vault', 'Connect', 'Settings', 'Help'])
+  assert.deepEqual(placeOf('', true).menu.map(m => m.name), ['Live', 'Tasks', 'Library', 'History', 'Activity', 'Ask', 'Vault', 'Connect', 'Settings', 'Help'])
+  // Every address there was before the entries were grouped.
+  for (const [hash, ...is] of [['#live', 'live', 'Live', ''], ['#docs', 'docs', 'Library', '[Docs] Skills'], ['#history', 'history', 'History', ''], ['#tasks', 'tasks', 'Tasks', ''], ['#ask', 'ask', 'Ask', ''], ['#skills', 'skills', 'Library', 'Docs [Skills]'],
+    ['#costs', 'costs', 'Activity', 'Your day Lookups [Costs]'], ['#vault', 'vault', 'Vault', ''], ['#connect', 'connect', 'Connect', ''], ['#activity', 'activity', 'Activity', 'Your day [Lookups] Costs'], ['#settings', 'settings', 'Settings', ''], ['#howto', 'howto', 'Help', '[How-to] About'], ['#about', 'about', 'Help', 'How-to [About]']]) assert.deepEqual(at(hash), is, hash)
+  assert.deepEqual(at('#howto/live'), ['howto', 'Help', '[How-to] About']); assert.deepEqual(at('#day'), ['day', 'Activity', '[Your day] Lookups Costs'])
+  // Without models, Ask is reached from the settings.
+  assert.deepEqual(at('#ask', false), ['ask', 'Settings', ''])
+  for (const odd of ['', '#', '#nothing', '#/docs', '#constructor', '#__proto__']) assert.deepEqual(at(odd), ['live', 'Live', ''], odd)
+  // Each entry of the menu opens the first of its own pages.
+  for (const m of placeOf('', true).menu) assert.equal(placeOf('#' + m.to, true).menu.find(x => x.isOn).name, m.name)
 })
 test('the headline says the most urgent first', () => {
   assert.equal(headline([]), 'The jar is still empty'); assert.equal(headline([pc(false, ['a', 'working'])]), 'No computer is online'); assert.equal(headline([pc(true, ['a', 'idle'])]), 'All is calm')
