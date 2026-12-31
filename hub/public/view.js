@@ -383,12 +383,6 @@ export function reportOf(raw) {
   if (r.setup) out.push({ title: 'How it is set up', points: [`Connected here: ${(r.setup.tools ?? []).filter(t => t.on).map(t => t.name).join(', ') || 'none'}`, `Not connected: ${(r.setup.tools ?? []).filter(t => !t.on).map(t => t.name).join(', ') || 'none'}`, `Conversation history: ${r.setup.history === 'off' || !r.setup.history ? 'off' : 'on'}`, ...(typeof r.setup.first === 'boolean' ? [`Told to look in Emberjar first: ${r.setup.first ? (r.setup.tools ?? []).filter(t => t.first).map(t => t.name).join(', ') || 'none' : 'switched off'}`] : [])] })
   return out
 }
-/** What the traffic was, for a page that lists only lookups. */
-export function besides(computers) {
-  const all = computers.map(c => ({ name: c.name, ...contactOf(c.contact) })).filter(c => c.all.length > 0)
-  return all.map(c => `${c.name}: ${c.words}`)
-}
-
 /** The memory over the last day as two lines, from nothing up to a round number, and where the pointer finds what. */
 export function memoryOf(all, wide = 460, high = 110) {
   if (all.length < 2) return null
@@ -421,7 +415,28 @@ export function lookupOf(l) {
     found: l.found === undefined || !l.ok ? '' : l.found === 0 ? 'nothing found' : `${l.found} ${l.found === 1 ? 'passage' : 'passages'} found` }
 }
 /** The same lookup in one line: what for, and which tool. */
-export const lineOf = l => { const w = lookupOf(l); return { title: w.what || w.deed, by: (l.who ?? '').split(': ').at(-1) } }
+export const lineOf = l => { const w = lookupOf(l); return { title: w.what || w.deed, by: whoOf(l).tool } }
+/** Who asked, as a key names it: the AI tool, and the computer where it is known. */
+export function whoOf(l) {
+  const who = l.who ?? '', at = who.indexOf(': '), end = who.lastIndexOf(', ')
+  return at > 0 ? { tool: who.slice(at + 2), computer: who.slice(0, at) } : l.tool === WEB && end > 0 ? { tool: who.slice(0, end), computer: who.slice(end + 2) } : { tool: who, computer: '' }
+}
+/** Whether a lookup went to the internet. Null for a credential, where nobody here can know. */
+export const wentOut = l => l.tool === 'credential' ? null : l.tool === WEB || l.tool === 'fetch_page' || Boolean(l.to)
+/** What one tool asked in a row, together: at most ten, none long after the one before. From the oldest on, so that a new one moves nothing. */
+export function togetherOf(log) {
+  const groups = []
+  for (const l of log.toReversed()) {
+    const g = groups.at(-1), last = g?.[0]
+    if (last && g.length < 10 && last.who === l.who && kindOf(last) === kindOf(l) && l.at - last.at < 600_000) g.unshift(l); else groups.push([l])
+  }
+  return groups.reverse()
+}
+/** The lookups with all these words in them, of one AI tool where one is chosen. */
+export function lookBy(log, words = '', tool = '') {
+  const all = words.toLowerCase().split(/\s+/).filter(Boolean)
+  return log.filter(l => { if (tool && whoOf(l).tool !== tool) return false; const w = lookupOf(l), text = [w.deed, w.what, w.where, w.why, l.who, l.library].join(' ').toLowerCase(); return all.every(x => text.includes(x)) })
+}
 /** A share of something in words, such as 5.2 of 16 GB. */
 const GB = 1024 ** 3, gb = n => n >= 100 * GB ? String(Math.round(n / GB)) : (n / GB).toFixed(1).replace(/\.0$/, '')
 export function loadOf(pc) {
@@ -452,12 +467,12 @@ export function barsOf(days, wide = 720, high = 160) {
 export const dayWords = d => Object.entries(d.by).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, c]) => `${toolName(t)} ${money(c)}`).join(', ')
 export const dayName = day => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
 
-export const SHOWS = { all: 'All', on: 'Switched on', read: 'Reviewed', own: 'Your own' }
-/** The skills by what they are for. Without a search only the groups that are open have their skills with them. */
+export const SHOWS = { all: 'All', read: 'Reviewed', own: 'Your own' }
+/** The skills by what they are for: your own first, then groups with something reviewed. Without a search only the groups that are open have their skills with them. */
 export function skillGroups(all, show = 'all') {
-  const some = all.filter(s => show === 'on' ? s.isOn : show === 'read' ? s.isRead && !s.isOwn : show === 'own' ? s.isOwn : true), groups = new Map()
+  const some = all.filter(s => show === 'read' ? s.isRead && !s.isOwn : show === 'own' ? s.isOwn : true), groups = new Map()
   for (const s of some) groups.set(s.group, [...groups.get(s.group) ?? [], s])
-  return [...groups].map(([name, all]) => ({ name, all, on: all.filter(s => s.isOn).length })).sort((a, b) => (b.name === 'Your own') - (a.name === 'Your own') || a.name.localeCompare(b.name))
+  return [...groups].map(([name, all]) => ({ name, all, on: all.filter(s => s.isOn).length })).sort((a, b) => (b.name === 'Your own') - (a.name === 'Your own') || b.all.some(s => s.isRead) - a.all.some(s => s.isRead) || a.name.localeCompare(b.name))
 }
 /** Text with its blocks of code apart, also while the last one is still being written. */
 export const blocks = text => text.split(/^```/m).map((part, i) => i % 2 ? { code: part.replace(/^[^\n]*\n?/, '').replace(/\n$/, '') } : { text: part.trim() }).filter(b => b.code !== undefined || b.text)

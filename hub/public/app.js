@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -59,7 +59,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, only: {}, back: null, whose: '', provider: undefined, meaning: undefined, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, only: {}, back: null, looked: '', by: '', part: 'projects', whose: '', provider: undefined, meaning: undefined, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -192,18 +192,13 @@ function remember() {
   ask('GET', '/api/memory').then(all => { local.memory.all = all; if (page === 'live') { before = ''; draw() } }, () => { local.memory = null })
 }
 const whereWhy = (l, w) => h('dl', {}, h('dt', { tip: TIPS.where }, 'Where'), h('dd', { className: l.ok ? '' : 'bad' }, w.where), h('dt', { tip: TIPS.reason }, 'Why'), h('dd', { className: w.isTold ? '' : 'soft' }, w.why))
-/** One lookup: what for, where it went, why. */
-function lookupLine(l, isWhole) {
-  const w = lookupOf(l)
-  return h('li', { className: 'lookup' }, h('div', { className: 'grow' }, h('strong', {}, w.deed), w.what && h('span', { className: 'what' }, w.what),
-    whereWhy(l, w),
-    h('span', { className: 'soft', tip: TIPS.took }, [l.who, ago(l.at), w.found, isWhole && l.ms !== null && `${l.ms} ms`].filter(Boolean).join(' · '))))
-}
-/** The same in one line, that opens. */
-function lookupShort(l) {
-  const w = lookupOf(l), { title, by } = lineOf(l), id = `look-${l.at}-${l.tool}`.replace(/[^\w-]/g, ''), isOpen = opened.has(id)
-  return h('li', { className: 'lookup short' }, h('button', { id, className: 'line', tip: TIPS.lookMore, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(id)) opened.add(id); draw(true) } }, h('span', { className: 'title' }, title), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.ok ? '' : 'failed · '}${by} · ${ago(l.at)}`)),
-    isOpen && h('div', { className: 'whole' }, w.what && h('p', {}, w.deed), whereWhy(l, w), h('span', { className: 'soft', tip: TIPS.took }, [l.who, w.found].filter(Boolean).join(' · '))))
+const outMark = is => is !== null && h('span', { className: `went${is ? ' out' : ''}`, tip: is ? TIPS.wentOut : TIPS.stayed }, is ? '↗' : '⌂', h('span', {}, is ? ' internet' : ' stayed here'))
+/** What one tool looked up in a row, in one line that opens. */
+function lookupRow(g) {
+  const l = g[0], { title, by } = lineOf(l), { computer } = whoOf(l), id = `look-${g.at(-1).at}-${g.at(-1).tool}`.replace(/[^\w-]/g, ''), isOpen = opened.has(id), bad = g.filter(x => !x.ok).length, outs = g.map(wentOut)
+  return h('li', { className: 'lookup short' }, h('button', { id, className: 'line', tip: TIPS.lookMore, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(id)) opened.add(id); draw(true) } }, h('span', { className: 'title' }, title),
+      h('span', { className: 'soft' }, g.length > 1 && h('strong', { tip: TIPS.together }, `${g.length}×`), bad > 0 && h('span', { className: 'bad' }, g.length > 1 ? `${bad} failed` : 'failed'), outMark(outs.includes(true) ? true : outs[0]), h('span', {}, by, computer && h('span', { className: 'of' }, ` on ${computer}`)), h('span', {}, ago(l.at)))),
+    isOpen && h('div', { className: 'whole stack' }, g.map(x => { const w = lookupOf(x); return h('div', {}, g.length > 1 ? h('strong', {}, w.what || w.deed) : w.what && h('p', {}, w.what), whereWhy(x, w), h('span', { className: 'soft', tip: TIPS.took }, [w.what && w.deed, x.who, ago(x.at), w.found, x.ms !== null && x.ms !== undefined && `${x.ms} ms`].filter(Boolean).join(' · '))) })))
 }
 const figures = all => all.map(l => h('span', { className: 'limit', tip: l.tip }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used)))
 const loads = c => h('div', { className: 'loads' }, h('h3', {}, c.name), h('div', { className: 'mini' }, figures(smallLoads(c.pc, c.name))))
@@ -236,7 +231,7 @@ const SHOWN = {
         h('li', {}, b('Emberjar and your computers: '), 'the size of each question, answer and status report as sent. This page itself is not counted.'),
         h('li', {}, b('Internet and your computers: '), 'from what the AI tools write in their own logs. It tells when they asked and got an answer, and for some web pages how much. How much goes to an AI model is not known. Claude, Codex and Gemini CLI tell it, the others do not.'),
         h('li', {}, 'Totals count since the server started.')))) },
-  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(lookupShort), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
+  lookups: () => card('Recent lookups', '', list(togetherOf(state.log).slice(0, 5).map(lookupRow), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
   system: () => { const some = state.computers.filter(c => c.online && c.pc), silent = state.computers.filter(c => c.online && !c.pc)
     return some.length + silent.length > 0 && card('System resources', '', some.map(loads), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
   waiting: () => waitingOf(state.computers).length + warningsOf(state.computers).length > 0 && card('Needs a look', '', list([...waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))),
@@ -494,7 +489,7 @@ const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`p
 const tasks = () => { boarded(); const all = local.board?.plans, waits = state.history.handoffs.length
   return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.'),
     waits > 0 && all?.length > 0 && h('div', {}, h('button', { id: 'to-handoffs', className: 'quiet', tip: TIPS.toHandoffs, onclick: () => $('#handed').scrollIntoView() }, `${waits} handoff${waits === 1 ? ' waits' : 's wait'} below`))),
-    all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned. Tell an AI tool: “Plan this in Emberjar as tasks.” Then tell the same or another one, in the same project: “Take the next Emberjar task.”')),
+    all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned yet. To begin, describe a job to an AI tool and add: “Plan this in Emberjar as tasks.”')),
     ...(all ?? []).toSorted((a, b) => planOf(a).isOver - planOf(b).isOver).map(planCard), handoffs()] }
 
 // --- costs ---
@@ -513,12 +508,14 @@ function costChart(c) {
       b.bars.map(d => s('g', { class: 'bar', onpointerenter: over(d), onpointerdown: over(d) }, s('rect', { x: d.x, y: 0, width: d.slot, height: b.high }), d.path && s('path', { d: d.path })))),
     h('div', { className: 'ends soft' }, h('span', {}, dayName(c.days[0].day)), h('span', {}, 'Today')), find)
 }
-const partTable = (title, all, name) => all.length > 0 && h('section', { className: 'stack' }, h('h2', {}, title), h('table', { className: 'means costs' }, h('thead', {}, h('tr', {}, ['', 'Cost', 'Sent', 'From cache', 'Written'].map((t, i) => i ? h('th', { scope: 'col' }, t) : h('td', {})))),
+const PARTS = { projects: ['By project', n => n || 'No project'], tools: ['By AI tool', toolName], models: ['By model', n => n], computers: ['By computer', n => n] }
+const partTable = (all, name) => h('div', { className: 'stack' }, h('table', { className: 'means costs' }, h('thead', {}, h('tr', {}, ['', 'Cost', 'Sent', 'From cache', 'Written'].map((t, i) => i ? h('th', { scope: 'col' }, t) : h('td', {})))),
   h('tbody', {}, all.slice(0, 25).map(x => h('tr', {}, h('th', { scope: 'row' }, name(x.name)), h('td', {}, costOf(x)), h('td', {}, short(x.sent)), h('td', {}, short(x.cached)), h('td', {}, short(x.got)))))), all.length > 25 && none(`And ${all.length - 25} more.`))
 const limits = () => { const c = state.settings, amountOf = id => Number($('#' + id).value) || 0, isTold = state.alerts.state !== 'off' && c.alertOn.includes('spend')
   return h('section', { className: 'stack' }, h('h2', {}, 'Limits and prices'), saved('limits', () => ({ spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') }), h('p', { className: 'soft' }, 'Over a limit, your phone gets a message. Nothing is stopped. ', !isTold && [h('a', { href: '#settings/messages', tip: TIPS.settings, onclick: () => opened.add('part messages') }, 'Switch such messages on'), ' first.']),
     h('div', { className: 'cols' }, field('Limit for all in a day, in US dollars at API prices. 0 is none', 'spendDay', { tip: TIPS.spendDay, type: 'number', min: 0, step: 'any', value: String(c.spendDay) }), field('Limit for one project in a day', 'spendProject', { tip: TIPS.spendProject, type: 'number', min: 0, step: 'any', value: String(c.spendProject) })), saver()),
-    h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', id: 'freshPrices', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day')) }
+    h('label', { className: 'check', tip: TIPS.freshPrices }, h('input', { type: 'checkbox', id: 'freshPrices', checked: c.freshPrices, onchange: e => save(() => ({ freshPrices: e.target.checked }))(e) }), 'Get the prices of models once a day'),
+    local.costs?.view && h('div', { className: 'row' }, h('span', { className: 'soft' }, `They are from ${new Date(local.costs.view.pricesAt).toLocaleDateString()}, by the LiteLLM project.`), h('button', { tip: TIPS.prices, onclick: act(async () => { await ask('POST', '/api/prices', {}); local.costs = null; toast('The prices are up to date'); draw(true) }) }, 'Get them now'))) }
 const costs = () => {
   counted(); const c = local.costs?.view
   return [h('div', { className: 'stack' }, top('What your AI tools cost', 'costs'), h('p', { className: 'soft' }, 'What the tokens would have cost at the makers’ API prices. On a subscription such as Claude Max or ChatGPT you pay its fixed price, not this. Models on your own computers count as free.'),
@@ -526,9 +523,8 @@ const costs = () => {
   !c ? none('Adding up…') : c.tokens === 0 ? h('div', { className: 'empty' }, h('h2', {}, 'Nothing counted yet'), h('p', {}, 'The tray app from version 0.17 on, and the background program of this version, count what the AI tools on their computer use, and send the sums within a minute.')) : [
     h('section', { className: 'stack' }, h('div', { className: 'row sums' }, h('div', {}, h('strong', {}, money(c.days.at(-1).cost)), h('span', { className: 'soft' }, 'today')), h('div', {}, h('strong', {}, money(c.cost)), h('span', { className: 'soft' }, `in ${c.days.length} days`)), h('div', {}, h('strong', {}, short(c.tokens)), h('span', { className: 'soft' }, 'tokens')), c.local > 0 && h('div', {}, h('strong', {}, short(c.local)), h('span', { className: 'soft' }, 'of them free, on your own computers'))), costChart(c)),
     c.unknown.length > 0 && h('p', { className: 'soft' }, `No price is known for ${c.unknown.slice(0, 6).map(u => u.model).join(', ')}. Their tokens count, their cost does not.`),
-    h('div', { className: 'cols' }, partTable('By project', c.projects, n => n || 'No project'), partTable('By AI tool', c.tools, toolName), partTable('By model', c.models, n => n), partTable('By computer', c.computers, n => n)),
-    h('section', { className: 'stack' }, h('h2', {}, 'What is counted'), h('ul', { className: 'plain' }, h('li', {}, 'Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Hermes, LM Studio and AnythingLLM write down their tokens. Copilot, Cursor, Cline, Roo Code, Jan and the Ollama app do not, so they are missing here.'), h('li', {}, 'Searches on the web and other extras that makers charge for are not in it.'), h('li', {}, 'Sent are model and project names and numbers, nothing of what was said. The switch for it is in the tray app’s settings.')),
-      h('div', { className: 'row' }, h('span', { className: 'soft' }, `Prices from ${new Date(c.pricesAt).toLocaleDateString()}, by the LiteLLM project.`), h('button', { tip: TIPS.prices, onclick: act(async () => { await ask('POST', '/api/prices', {}); local.costs = null; toast('The prices are up to date'); draw(true) }) }, 'Get them now')))], limits()].flat()
+    h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(PARTS).map(([k, [w]]) => h('button', { id: `by-${k}`, tip: TIPS.costsBy, ariaPressed: String(local.part === k), onclick: () => { local.part = k; draw(true) } }, w))), partTable(c[local.part], PARTS[local.part][1]),
+      h('div', {}, foldIn('what is counted', 'what-counts', 'What is counted', TIPS.openPart)), opened.has('what is counted') && h('ul', { className: 'plain' }, h('li', {}, 'Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Hermes, LM Studio and AnythingLLM write down their tokens. Copilot, Cursor, Cline, Roo Code, Jan and the Ollama app do not, so they are missing here.'), h('li', {}, 'Searches on the web and other extras that makers charge for are not in it.'), h('li', {}, 'Sent are model and project names and numbers, nothing of what was said. The switch for it is in the tray app’s settings.')))], limits()].flat()
 }
 
 // --- skills ---
@@ -538,6 +534,8 @@ const openSkill = (x, file = '') => act(async () => { local.skill = { of: x, fil
 const marks = x => [x.isOwn ? 'Your own' : x.isRead ? 'Reviewed' : 'Not reviewed', x.origin && !x.isOwn && `by ${x.origin}`, x.license && x.license !== 'MIT' && x.license].filter(Boolean).join(', ')
 const skillRow = x => h('li', {}, h('button', { id: `k-${x.name}`, className: 'grow open', tip: TIPS.openSkill, onclick: openSkill(x) }, h('strong', {}, x.name), h('span', { className: 'soft' }, x.about), h('span', { className: 'soft small' }, marks(x)), x.notes.length > 0 && h('span', { className: 'noted small' }, x.notes.join('. '))),
   h('button', { ariaPressed: String(x.isOn), className: 'switch', tip: x.isOn ? TIPS.skillOff : TIPS.skillOn, onclick: flip([x.name], !x.isOn) }, x.isOn ? 'On' : 'Off'))
+/** One that is on, in one line. */
+const skillLine = x => h('li', { className: 'short' }, h('div', { className: 'row' }, h('button', { id: `k-${x.name}`, className: 'line grow', tip: TIPS.openSkill, onclick: openSkill(x) }, h('span', { className: 'title' }, x.name), h('span', { className: 'soft' }, x.about)), h('button', { ariaPressed: 'true', ariaLabel: `${x.name}: on`, className: 'switch', tip: TIPS.skillOff, onclick: flip([x.name], false) }, 'On')))
 const keepDraft = () => { if (local.draft) for (const k of ['name', 'about', 'text']) local.draft[k] = $(`#skill-${k}`)?.value ?? local.draft[k] }
 const editor = d => h('form', { className: 'stack', onsubmit: act(async () => { keepDraft(); await ask('POST', '/api/skills', local.draft); local.draft = local.skills = local.skill = local.sought = null; toast('Saved and switched on'); draw(true) }) },
   h('div', { className: 'row' }, h('h1', { className: 'grow' }, d.from ? 'Look it over before you keep it' : 'Write a skill'), h('button', { type: 'button', tip: TIPS.back, onclick: () => { local.draft = null; draw(true) } }, 'Back')),
@@ -552,16 +550,19 @@ const skills = () => {
   if (local.draft) return editor(local.draft)
   if (local.skill) return oneSkill(local.skill)
   shelf()
-  const all = local.skills?.all ?? [], had = local.sought
-  return [h('div', { className: 'stack' }, top('Skills', 'skills'), h('p', { className: 'soft' }, `Guides that show an AI tool how a kind of work is done well. Every connected tool, on every computer, fetches one when it has such work, with nothing to install there. ${state.skills.on} of ${state.skills.all} are switched on.`),
-    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#sq').value.trim(); local.sought = q ? { q, ...await ask('GET', `/api/skills?q=${encodeURIComponent(q)}`) } : null; draw(true) }) }, h('input', { id: 'sq', className: 'grow', type: 'search', placeholder: 'What do you want done? For example: test a C# class', ariaLabel: 'Search the skills', tip: TIPS.skillFind }), h('button', { className: 'main', tip: TIPS.skillSearch }, 'Search'), h('button', { type: 'button', tip: TIPS.newSkill, onclick: () => { local.draft = { name: '', about: '', text: '', from: '' }; draw(true) } }, 'Write one'))),
-  had ? h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Found for ${had.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.sought = null; draw(true) } }, 'Clear')), list(had.all.map(skillRow), 'No skill fits that. Try other words.'))
-  : h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(SHOWS).map(([k, w]) => h('button', { ariaPressed: String(local.show === k), tip: TIPS.shows, onclick: () => { local.show = k; draw(true) } }, w))),
-    skillGroups(all, local.show).map(g => h('details', { className: 'group', open: opened.has(`g ${g.name}`), ontoggle: e => { const id = `g ${g.name}`, is = e.currentTarget.open; if (is === opened.has(id)) return; if (is) opened.add(id); else opened.delete(id); draw(true) } }, h('summary', { tip: TIPS.group }, h('strong', {}, g.name), h('span', { className: 'soft' }, `${g.on} of ${g.all.length} on`)),
-      opened.has(`g ${g.name}`) && h('div', { className: 'stack' }, h('ul', { className: 'list' }, g.all.map(skillRow)), g.all.length > 1 && h('div', { className: 'row' }, g.on < g.all.length && h('button', { className: 'quiet', tip: TIPS.groupOn, onclick: e => { const n = g.all.filter(x => !x.isOn && !x.isRead).length; if (n === 0 || confirm(`Switch on all ${g.all.length}? ${n} of them were not reviewed. Your AI tools will follow what they say.`)) flip(g.all.map(x => x.name), true)(e) } }, 'Switch all on'), g.on > 0 && h('button', { className: 'quiet', tip: TIPS.groupOff, onclick: flip(g.all.map(x => x.name), false) }, 'Switch all off'))))), all.length > 0 && skillGroups(all, local.show).length === 0 && none('None yet.')),
-  h('div', { className: 'cols' }, h('form', { className: 'stack', onsubmit: act(async () => { local.draft = await ask('POST', '/api/skills/fetch', { url: $('#skill-url').value.trim() }); draw(true); scrollTo(0, 0) }) }, h('h2', {}, 'Get one from GitHub'), h('p', { className: 'soft' }, 'You see its text first. Nothing is kept until you save it.'), field('Address of the skill', 'skill-url', { tip: TIPS.skillUrl, required: true, placeholder: 'https://github.com/owner/repo/tree/main/skills/name' }), h('div', {}, h('button', { tip: TIPS.skillFetch }, 'Show it'))),
-    h('section', { className: 'stack' }, h('h2', {}, 'Where these come from'), h('p', {}, '328 are from the ', h('a', { href: local.skills?.from ?? '#skills', target: '_blank', rel: 'noreferrer', tip: TIPS.ecc }, 'ECC project'), ', free under the MIT license, as they were when this version was made. They change only with an update of this server, and then stay on or off as you left them.'),
-      h('p', {}, b('Reviewed '), 'means that Claude read it to its last line while building this server, and found neither wrong advice nor hidden orders. All others were only searched for risky commands. Read one before you switch it on.')))]
+  const all = local.skills?.all ?? [], had = local.sought, on = all.filter(x => x.isOn), isWhole = opened.has('skills on'), isOpen = opened.has('catalogue')
+  const group = g => h('details', { className: 'group', open: opened.has(`g ${g.name}`), ontoggle: e => { const id = `g ${g.name}`, is = e.currentTarget.open; if (is === opened.has(id)) return; if (is) opened.add(id); else opened.delete(id); draw(true) } }, h('summary', { tip: TIPS.skillGroup }, h('strong', {}, g.name), h('span', { className: 'soft' }, `${g.on} of ${g.all.length} on`)),
+    opened.has(`g ${g.name}`) && h('div', { className: 'stack' }, h('ul', { className: 'list' }, g.all.map(skillRow)), g.all.length > 1 && h('div', { className: 'row' }, g.on < g.all.length && h('button', { className: 'quiet', tip: TIPS.groupOn, onclick: e => { const n = g.all.filter(x => !x.isOn && !x.isRead).length; if (n === 0 || confirm(`Switch on all ${g.all.length}? ${n} of them were not reviewed. Your AI tools will follow what they say.`)) flip(g.all.map(x => x.name), true)(e) } }, 'Switch all on'), g.on > 0 && h('button', { className: 'quiet', tip: TIPS.groupOff, onclick: flip(g.all.map(x => x.name), false) }, 'Switch all off'))))
+  return [h('div', { className: 'stack' }, top('Skills', 'skills'), h('p', { className: 'soft' }, 'Guides that show an AI tool how a kind of work is done well. Every connected tool fetches one when it has such work.')),
+  !had && h('section', { className: 'stack' }, h('h2', {}, `Switched on, ${state.skills.on}`), local.skills?.from && on.length === 0 && none('None. Your AI tools get no skills now.'), h('ul', { className: 'list' }, on.slice(0, isWhole ? on.length : FEW).map(skillLine)), on.length > FEW && h('div', {}, foldIn('skills on', 'all-on', isWhole ? 'Show fewer' : `Show all ${on.length}`, TIPS.skillsOn))),
+  h('section', { className: 'stack' }, h('h2', {}, 'Find more'),
+    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#sq').value.trim(); local.sought = q ? { q, ...await ask('GET', `/api/skills?q=${encodeURIComponent(q)}`) } : null; draw(true); if (q) scrollTo(0, 0) }) }, h('input', { id: 'sq', className: 'grow', type: 'search', placeholder: 'What do you want done? For example: test a C# class', ariaLabel: 'Search the skills', tip: TIPS.skillFind }), h('button', { className: 'main', tip: TIPS.skillSearch }, 'Search'), had && h('button', { type: 'button', className: 'quiet', tip: TIPS.clear, onclick: () => { local.sought = null; $('#sq').value = ''; draw(true) } }, 'Clear')),
+    had ? [h('strong', {}, `Found for ${had.q}`), list(had.all.map(skillRow), 'No skill fits that. Try other words.')]
+    : [h('div', {}, foldIn('catalogue', 'catalogue', `All ${state.skills.all}, by what they are for`, TIPS.catalogue)),
+      isOpen && [h('div', { className: 'pick' }, Object.entries(SHOWS).map(([k, w]) => h('button', { ariaPressed: String(local.show === k), tip: TIPS.shows, onclick: () => { local.show = k; draw(true) } }, w))), h('div', {}, skillGroups(all, local.show).map(group)), all.length > 0 && skillGroups(all, local.show).length === 0 && none('None yet.'),
+        h('p', { className: 'soft' }, b('Reviewed '), 'means that Claude read it to its last line and found neither wrong advice nor hidden orders. Read any other one before you switch it on. They are from the ', h('a', { href: local.skills?.from ?? '#skills', target: '_blank', rel: 'noreferrer', tip: TIPS.ecc }, 'ECC project'), ', free under the MIT license, and change only with an update of this server.')]]),
+  h('section', { className: 'stack' }, h('h2', {}, 'Add your own'), h('div', {}, h('button', { tip: TIPS.newSkill, onclick: () => { local.draft = { name: '', about: '', text: '', from: '' }; draw(true) } }, 'Write one')),
+    h('form', { className: 'row low', onsubmit: act(async () => { local.draft = await ask('POST', '/api/skills/fetch', { url: $('#skill-url').value.trim() }); draw(true); scrollTo(0, 0) }) }, h('div', { className: 'grow' }, field('Or get one from GitHub, by the address of its folder', 'skill-url', { tip: TIPS.skillUrl, required: true, placeholder: 'https://github.com/owner/repo/tree/main/skills/name' })), h('button', { tip: TIPS.skillFetch }, 'Show it')), h('p', { className: 'soft' }, 'You see its text first. Nothing is kept until you save it.'))]
 }
 
 // --- ask ---
@@ -615,9 +616,10 @@ const vault = () => {
       h('div', { className: 'stack wide' },
         h('section', { className: 'stack' }, h('h2', {}, 'Computers'), h('ul', { className: 'list' }, v.devices.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, d.name), h('span', { className: 'soft' }, d.state === 'in' ? `Let in ${ago(d.made)}` : 'Asks to be let in. Type its code on a computer that is in the vault')),
           h('button', { className: 'quiet', tip: TIPS.dropPc, ariaLabel: `Remove ${d.name}`, onclick: drop('devices', d, `${d.name} gets nothing from the vault any more. ${inIt.length === 1 && d.state === 'in' ? 'It is the only computer in it: without the recovery code or master password nobody can open the vault again. ' : ''}If it was lost or stolen, also replace the credentials themselves where you got them. Remove it?`) }, 'Remove')))) ),
-        h('section', { className: 'stack' }, h('h2', {}, 'If you get locked out'), h('p', {}, `The recovery code opens the vault on any computer. ${v.hasMaster ? 'So does your master password.' : 'You can also set a master password: there is none yet.'} Both are looked after in the tray app, under Credentials, Ways back in. This server knows neither.`),
-          h('p', {}, h('a', { href: '#howto/vault-back', tip: TIPS.steps }, 'Get back in'))),
-        h('section', { className: 'stack' }, h('h2', {}, 'Start over'), h('p', { className: 'soft' }, 'Deletes the vault with all that is in it, for all computers.'), h('div', {}, h('button', { className: 'quiet', tip: TIPS.dropVault, onclick: act(async () => { if (prompt('This deletes all credentials for all computers and can’t be undone. Type delete to go on.')?.trim().toLowerCase() !== 'delete') return; state = await ask('DELETE', '/api/vault'); toast('Deleted'); draw(true) }) }, 'Delete the vault')))))]
+        h('section', { className: 'stack' }, h('div', { className: 'pick' }, foldIn('vault back', 'locked-out', 'If you get locked out', TIPS.openPart), foldIn('vault over', 'start-over', 'Start over', TIPS.openPart)),
+          opened.has('vault back') && [h('p', {}, `The recovery code opens the vault on any computer. ${v.hasMaster ? 'So does your master password.' : 'You can also set a master password: there is none yet.'} Both are looked after in the tray app, under Credentials, Ways back in. This server knows neither.`),
+          h('p', {}, h('a', { href: '#howto/vault-back', tip: TIPS.steps }, 'Get back in'))],
+          opened.has('vault over') && [h('p', { className: 'soft' }, 'Deletes the vault with all that is in it, for all computers.'), h('div', {}, h('button', { className: 'quiet', tip: TIPS.dropVault, onclick: act(async () => { if (prompt('This deletes all credentials for all computers and can’t be undone. Type delete to go on.')?.trim().toLowerCase() !== 'delete') return; state = await ask('DELETE', '/api/vault'); toast('Deleted'); draw(true) }) }, 'Delete the vault'))])))]
 }
 
 // --- connect ---
@@ -671,18 +673,28 @@ const connect = () => { const add = addComputer(), isNew = state.computers.lengt
 
 // --- activity ---
 /** All that is kept, once somebody asked for it, with what came since. */
+const logNow = () => local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log
+function wholeLog() {
+  if (local.log || local.isAsking || state.logged <= state.log.length) return
+  local.isAsking = true; ask('GET', '/api/activity').then(all => { local.log = all }, e => toast(e.message)).then(() => { local.isAsking = false; draw(true) })
+}
+/** Deleting stands behind a button of its own, away from what is used each day. */
+const removal = (key, words, tip, label, work) => h('div', { className: 'stack' }, h('div', {}, foldIn(`delete ${key}`, `delete-${key}`, 'Delete…', TIPS.toDelete)), opened.has(`delete ${key}`) && h('div', { className: 'row' }, h('p', { className: 'soft' }, words), h('button', { className: 'quiet', tip, onclick: act(work) }, label)))
+function lookList() {
+  if (local.looked.trim() || local.by || local.isAllLooks) wholeLog()
+  const all = togetherOf(lookBy(logOf(logNow(), local.kind), local.looked, local.by)), some = local.isAllLooks ? all : all.slice(0, FEW), isMore = all.length > FEW || !local.log && state.logged > state.log.length
+  return h('div', { className: 'stack', id: 'looks' }, all.length === 0 && none(local.isAsking ? 'Looking…' : local.kind === 'web' && !state.settings.webLog ? 'These are not listed yet. Tick the box below.' : local.looked.trim() || local.by ? 'No lookup fits that.' : 'None of these yet.'),
+    h('ul', { className: 'list' }, some.map(lookupRow)), isMore && h('div', {}, h('button', { id: 'all-looks', tip: TIPS.allLog, ariaExpanded: String(!!local.isAllLooks), onclick: () => { local.isAllLooks = !local.isAllLooks; draw(true) } }, local.isAllLooks ? 'Show fewer' : 'Show all')))
+}
 const activity = () => {
-  const all = local.log ? [...state.log.filter(l => l.at > (local.log[0]?.at ?? 0)), ...local.log] : state.log, some = logOf(all, local.kind), others = besides(state.computers)
-  return [h('div', { className: 'stack' }, top('What your AI tools looked up', 'activity'),
-    h('p', {}, 'Every search and page your AI tools ask this server for, and every prompt that was looked up by itself. The last 1000 are kept, also when the server restarts. What a prompt said is never kept.'),
+  const tools = [...new Set(logNow().map(l => whoOf(l).tool))].filter(Boolean).sort((a, b) => a.localeCompare(b)); if (local.by && !tools.includes(local.by)) tools.push(local.by)
+  return [h('div', { className: 'stack' }, top('Lookups', 'activity'), h('p', { className: 'soft' }, 'What your AI tools asked Emberjar for, the newest first. Press one to see where it went and why.')),
+  h('section', { className: 'stack' }, state.logged === 0 ? h('div', { className: 'empty' }, h('p', {}, 'No AI tool has looked anything up yet. To try it, ask a connected one: “Search the docs for how React handles form actions.”'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
+    : [h('div', { className: 'row' }, h('input', { id: 'looked', className: 'grow', type: 'search', placeholder: 'Find a lookup', ariaLabel: 'Find a lookup', tip: TIPS.looked, value: local.looked, oninput: e => { local.looked = e.target.value; $('#looks').replaceWith(lookList()) } }),
+        h('select', { id: 'by-tool', className: 'in', ariaLabel: 'Which AI tool', tip: TIPS.lookTool, onchange: e => { local.by = e.target.value; e.target.blur(); draw(true) } }, h('option', { value: '' }, 'All AI tools'), tools.map(t => h('option', { value: t, selected: t === local.by }, t)))),
+      h('div', { className: 'pick' }, Object.entries(KINDS).map(([k, w]) => h('button', { id: `k-${k}`, tip: TIPS.kinds, ariaPressed: String(local.kind === k), onclick: () => { local.kind = k; draw(true) } }, w))), lookList()],
     h('label', { className: 'check', tip: TIPS.webLog }, h('input', { type: 'checkbox', id: 'webLog', checked: state.settings.webLog, onchange: act(async e => { const on = e.target.checked; if (on && !confirm('Your computers will then also send what their AI tools look up straight on the internet: the search words or address, and the reason the tool gave. Passwords and keys are taken out where they are recognized. Go on?')) { e.target.checked = false; return } state = await ask('PUT', '/api/settings', { webLog: on }); draw(true) }) }), 'Also list what they look up straight on the internet, past Emberjar'),
-    others.length > 0 && h('p', { className: 'soft' }, `Not listed here is the steady traffic of your computers, which tells how their AI tools are doing. ${others.join('. ')}. `, h('a', { href: '#live', tip: TIPS.live }, 'What and why'))),
-  state.logged === 0 ? h('div', { className: 'empty' }, h('p', {}, 'No AI tool has looked anything up yet. Traffic can still show, as your computers report how their tools are doing all the time.'), h('p', {}, 'To try it, ask a connected tool: “Search the docs for how React handles form actions.”'), h('a', { href: '#connect', tip: TIPS.connect }, 'Connect an AI tool'))
-    : h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(KINDS).map(([k, w]) => h('button', { id: `k-${k}`, tip: TIPS.kinds, ariaPressed: String(local.kind === k), onclick: () => { local.kind = k; draw(true) } }, w))),
-      some.length === 0 && none(local.kind === 'web' && !state.settings.webLog ? 'These are not listed yet. Tick the box above.' : 'None of these yet.'),
-      h('ul', { className: 'list' }, some.map(l => lookupLine(l, true))),
-      h('div', { className: 'pick' }, !local.log && state.logged > state.log.length && h('button', { tip: TIPS.allLog, onclick: act(async () => { local.log = await ask('GET', '/api/activity'); draw(true) }) }, `Show all ${state.logged}`),
-        h('button', { className: 'quiet', tip: TIPS.clearLog, onclick: act(async () => { if (!confirm('Delete the whole list? This can’t be undone.')) return; state = await ask('DELETE', '/api/activity'); local.log = null; toast('Deleted'); draw(true) }) }, 'Delete the list')))]
+    state.logged > 0 && removal('looks', 'Takes all lookups off this list. Docs and conversations stay.', TIPS.clearLog, 'Delete the list', async () => { if (!confirm('Delete the whole list? This can’t be undone.')) return; state = await ask('DELETE', '/api/activity'); local.log = null; toast('Deleted'); draw(true) }))]
 }
 
 // --- the day's timeline ---
@@ -714,7 +726,7 @@ const dayPage = () => { const day = local.dayAt ?? today(); dayOf(day); const { 
     h('button', { id: 'day-after', tip: TIPS.dayAfter, ariaLabel: 'The day after', disabled: at <= 0, onclick: to(all[at - 1]) }, '→'))),
   !view ? none('Looking…') : timeline(view, false),
   list.length > 0 && h('details', { open: isOpen, ontoggle: e => { if (e.currentTarget.open) opened.add('stretches'); else opened.delete('stretches') } }, h('summary', { tip: TIPS.asList }, `As a list, ${list.length} ${list.length === 1 ? 'stretch' : 'stretches'}`), h('ul', { className: 'list tight' }, list.slice(0, 200).map(x => entry(`${x.name} on ${x.computer}`, stretchWords(x))), list.length > 200 && h('li', { className: 'soft' }, `And ${list.length - 200} more.`))),
-  days.length > 0 && h('div', {}, h('button', { className: 'quiet', tip: TIPS.clearDays, onclick: act(async () => { if (!confirm('Delete the whole timeline, of all days? This can’t be undone.')) return; await ask('DELETE', '/api/timeline'); local.day = null; toast('Deleted'); draw(true) }) }, 'Delete the timeline'))) }
+  days.length > 0 && removal('days', 'Takes away what was worked on, of all days.', TIPS.clearDays, 'Delete the timeline', async () => { if (!confirm('Delete the whole timeline, of all days? This can’t be undone.')) return; await ask('DELETE', '/api/timeline'); local.day = null; toast('Deleted'); draw(true) })) }
 
 // --- settings ---
 const save = values => act(async () => { state = await ask('PUT', '/api/settings', values()); toast('Saved'); draw(true) })

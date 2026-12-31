@@ -130,3 +130,7 @@ test('a box to copy from has a style of its own, so that its button stays inside
   const own = /const copied = .*?className: 'stack (\w+)'/.exec(app)[1]; assert.match(css, new RegExp(`\\.${own} \\.soft\\{`))
   assert.doesNotMatch(css, new RegExp(`\\.${own}\\{[^}]*display:flex`))
 })
+test('no tooltip stands twice, as the later one would take the place of the other', () => {
+  const text = readFileSync(new URL('../public/help.js', import.meta.url), 'utf8'), names = [...text.slice(text.indexOf('export const TIPS = {')).matchAll(/(?:^|[{,]\s*)(\w+): (?=['"`])/gm)].map(m => m[1])
+  assert.ok(names.length >= Object.keys(TIPS).length); assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [])
+})

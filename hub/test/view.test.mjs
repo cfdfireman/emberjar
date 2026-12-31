@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -214,7 +214,6 @@ test('what a computer sends is told in plain words', () => {
   const kind = (kind, minute, count = minute) => ({ kind, count, bytes: count * 1000, last: 1, minute, minuteBytes: minute * 1000 })
   const c = contactOf({ since: 0, why: [], at: 0, kinds: [kind('changed', 3), kind('regular', 1), kind('picture', 9), kind('docs', 2)] }); assert.equal(c.words, '4 status reports, 4 KB, in the last minute'); assert.equal(c.real, 2); assert.match(c.all[0].title, /something changed/)
   assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since the server started', []])
-  assert.deepEqual(besides([{ name: 'Desk', contact: { kinds: [kind('changed', 2)] } }, { name: 'New', contact: null }]), ['Desk: 2 status reports, 2 KB, in the last minute'])
   for (const k of CONTACTS) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 9)
 })
 test('a report is readable, and nothing in it is left out', () => {
@@ -284,7 +283,7 @@ test('a bar for each day, the highest below a round number', () => {
 })
 test('skills by group, one\'s own first', () => {
   const s = (name, group, more = {}) => ({ name, group, isOn: false, isRead: false, isOwn: false, ...more }), all = [s('b', 'Testing', { isOn: true, isRead: true }), s('a', 'Languages'), s('c', 'Testing'), s('d', 'Your own', { isOwn: true, isRead: true, isOn: true })], of = show => skillGroups(all, show).map(g => `${g.name} ${g.on}/${g.all.length}`)
-  assert.deepEqual(of(), ['Your own 1/1', 'Languages 0/1', 'Testing 1/2']); assert.deepEqual(of('on'), ['Your own 1/1', 'Testing 1/1']); assert.deepEqual(of('read'), ['Testing 1/1']); assert.deepEqual(of('own'), ['Your own 1/1'])
+  assert.deepEqual(of(), ['Your own 1/1', 'Testing 1/2', 'Languages 0/1'], 'with something reviewed before the rest'); assert.deepEqual(of('read'), ['Testing 1/1']); assert.deepEqual(of('own'), ['Your own 1/1'])
 })
 test('code stands apart in an answer, also while it is being written', () => {
   assert.deepEqual(blocks('Do this:\n```js\nlet a = 1\n```\nDone.'), [{ text: 'Do this:' }, { code: 'let a = 1' }, { text: 'Done.' }]); assert.deepEqual(blocks('```\nx'), [{ code: 'x' }]); assert.deepEqual(blocks(''), [])
@@ -356,4 +355,19 @@ test('search by meaning: a model of one\'s own is chosen, and what is set otherw
 test('keys stand by the computer they were made for', () => {
   const keys = [{ id: '1', role: 'admin', name: 'Sign-in' }, { id: '2', role: 'tools', name: 'Desk: Codex', of: 'd' }, { id: '3', role: 'tools', name: 'AI tools' }, { id: '4', role: 'tools', name: 'Old: Codex', of: 'gone' }], g = keyGroups(keys, [{ id: 'd', name: 'Desk' }, { id: 'l', name: 'Laptop' }])
   assert.deepEqual(g.own.map(k => k.id), ['1']); assert.deepEqual(g.groups.map(x => [x.name, x.keys.map(k => k.name)]), [['Desk', ['Codex']], ['Made by hand', ['AI tools', 'Old: Codex']]])
+})
+test('who looked something up, and whether it went to the internet', () => {
+  assert.deepEqual(whoOf({ who: 'Desk: Claude Code' }), { tool: 'Claude Code', computer: 'Desk' }); assert.deepEqual(whoOf({ who: 'Codex, Desk, upstairs', tool: WEB }), { tool: 'Codex, Desk', computer: 'upstairs' })
+  assert.deepEqual([whoOf({ who: 'my, key' }), whoOf({})], [{ tool: 'my, key', computer: '' }, { tool: '', computer: '' }])
+  assert.deepEqual([{ tool: 'credential', to: 'github-token' }, { tool: WEB }, { tool: 'fetch_page' }, { tool: 'search_docs', to: 'react.dev' }, { tool: 'search_docs' }].map(wentOut), [null, true, true, true, false])
+})
+test('what a tool asks in a row stands together', () => {
+  const at = (min, who = 'A', tool = 'search_docs') => ({ at: min * 60_000, who, tool }), sizes = log => togetherOf(log).map(g => g.length)
+  const log = [at(40), at(12), at(11), at(10, 'B'), at(9), at(8, 'A', 'credential'), at(7), at(6)]; assert.deepEqual(sizes(log), [1, 2, 1, 1, 1, 2]); assert.deepEqual(togetherOf(log).flat(), log)
+  // At most ten. A new one changes no line but the newest.
+  const many = Array.from({ length: 23 }, (_, i) => at(23 - i)); assert.deepEqual(sizes(many), [3, 10, 10]); assert.deepEqual(togetherOf([at(24), ...many]).slice(1), togetherOf(many).slice(1)); assert.deepEqual(togetherOf([]), [])
+})
+test('lookups are found by any word in them', () => {
+  const log = [{ tool: 'search_docs', about: 'form actions', library: 'react', who: 'Desk: Codex', ok: true }, { tool: 'search_docs', about: 'rate limits', library: '', to: 'nginx.org', why: 'to fix the proxy', who: 'Lap: Claude Code', ok: true }], n = (...x) => lookBy(log, ...x).length
+  assert.deepEqual([n(), n('REACT  form'), n('proxy nginx'), n('react proxy'), n('', 'Codex'), n('lap', 'Codex'), n('internet')], [2, 1, 1, 0, 1, 0, 1])
 })
