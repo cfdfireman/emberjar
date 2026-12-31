@@ -6,9 +6,10 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
 - **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search, whichever tool a conversation was held with.
 - **hands work over** from one AI tool to the next, on any computer: what is done, what is left, what did not work.
+- **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result.
 - **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
 - **tells what it costs**, by day, project, tool and computer.
-- **reaches you on your phone** when a tool waits for you, is done or stuck, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
+- **reaches you on your phone** when a tool waits for you, is done or stuck, a planned task needs you, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
 - **shows your day**: which tool worked on what, when, and when it waited for you.
 - **works with your own models**: ask them on its page, or let other programs use them with your docs and history.
 - **keeps itself up to date**, and the programs on your computers too.
@@ -111,6 +112,8 @@ Docs are read again every week, or as often as you say. What your AI tools can c
 | `read_conversation` | one of those conversations |
 | `save_note` | keeps a decision, a fact or a note there for the other AI tools, and marks what it replaces |
 | `leave_handoff`, `list_handoffs`, `take_handoff` | hands work to another tool or a later session |
+| `plan_tasks`, `list_tasks` | splits a job into tasks that several AI tools share, and shows how they stand |
+| `take_task`, `update_task`, `review_task` | claims a task so that nobody else does it, reports on it, and approves it or sends it back |
 | `find_skill`, `read_skill` | the guides that are switched on |
 | `list_credentials` | the names of the credentials it may ask to use, and how. Never a credential |
 

@@ -87,7 +87,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
       clocks.push(setInterval(() => docs.tick().catch(e => log(e.message)), tick))
       memory.look(); clocks.push(setInterval(() => memory.look(), EVERY))
       const look = () => { if (settings.value.autoUpdate) update.check().catch(e => log(e.message)) }
-      const watch = () => { const now = status.view(); tasks.look(now); alerts.look(now); timeline.look(now) }
+      const watch = () => { const now = status.view(); tasks.look(now); alerts.look(now); alerts.lookAtTasks(tasks.calls()); timeline.look(now) }
       still = status.listen(watch); clocks.push(setInterval(watch, 5000), setInterval(() => alerts.lookAtCosts(), 60_000))
       const trim = () => { history.trim(); costs.trim(); timeline.trim(); tasks.trim() }
       trim(); clocks.push(setInterval(trim, 3_600_000))

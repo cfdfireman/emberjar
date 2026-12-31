@@ -195,3 +195,16 @@ test('it never throws: broken settings, costs and files are only written down', 
   w.alerts.lookAtCosts(); assert.match(w.said[1], /could not be worked out: locked/); w.alerts.save(); assert.match(w.said[2], /could not be kept/); w.alerts.look(null); assert.equal(w.said.length, 4)
   w.set = { ...w.set, alertUrl: 'nonsense' }; await w.is(DESK, tool('waiting')); await w.pass(20 * S); assert.match(w.alerts.view().error, /ntfy topic/)
 })
+test('a task that is stuck or waits for review is told once, if that is ticked, and by its title only where titles go', async t => {
+  const path = join(folder(t), 'alerts.json'), w = world(t, { alertOn: ['tasks'] }, { path }), call = (id, state, at = w.now) => ({ id, state, at, title: 'Sum the cart', project: 'shop' }), tell = async (...calls) => { w.alerts.lookAtTasks(calls); await w.alerts.sending }, a = call('a', 'review'), b = call('b', 'stuck')
+  assert.ok(!ALERTS.alertOn.includes('tasks'), 'off until it is ticked'); checkAlerts({ alertOn: ['tasks'] })
+  await tell(a); w.now += 19 * S; await tell(a); assert.equal(w.got.length, 0, 'whoever approves at once needs none'); w.now += S; await tell(a)
+  assert.deepEqual(w.got.splice(0), [{ topic: 'secret-topic', title: 'A task waits for review', message: 'Another AI tool or you can approve it, or send it back.', priority: 3, tags: ['clipboard'] }])
+  w.now += MIN; await tell(a, b); assert.deepEqual([w.got[0].title, w.got[0].priority, w.got[0].tags], ['A task is stuck', 4, ['warning']]); w.got = []; await w.alerts.close()
+  // Not again after a restart, but for the next time it comes to that.
+  w.start(); w.now += MIN; await tell(a, b); assert.equal(w.got.length, 0); await tell(b); const again = call('a', 'review'); w.now += MIN; w.set.alertWords = true; await tell(again, b); assert.match(w.got.splice(0)[0].message, /^Sum the cart \(shop\)\nAnother AI tool/)
+  w.set.alertWords = false; const c = call('c', 'stuck'), d = call('d', 'stuck'), e = call('e', 'review'); w.now += MIN; await tell(c, d, e); assert.deepEqual([w.got[0].title, w.got[0].message], ['3 tasks wait for you', 'A task is stuck (2 tasks)\nA task waits for review'])
+  assert.match(wordsFor([{ kind: 'review', at: 0 }, { kind: 'done', tool: 'A', computer: 'B', worked: MIN, at: 0 }], { now: 0 }).title, /^1 task waits for you, 1 done$/)
+  // What came to be while it was not ticked is not told later on.
+  w.got = []; w.set.alertOn = []; const f = call('f', 'stuck'); w.now += MIN; await tell(f); w.set.alertOn = ['tasks']; w.now += MIN; await tell(f); assert.equal(w.got.length, 0)
+})

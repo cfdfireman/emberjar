@@ -85,7 +85,7 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  const byName = ['live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })

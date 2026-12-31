@@ -241,10 +241,11 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
       const past = wanted.past === true && ['new', 'all'].includes(status.all.get(key.id)?.setup?.history) ? history : null
       // Work that waits in this project is told of once, when a conversation begins.
       const places = [wanted.project].flat().filter(p => typeof p === 'string' && p).slice(0, 5).map(p => p.toLowerCase())
-      const handoffs = isFirst(wanted.session) ? history.view().handoffs.filter(h => h.state === 'open' && places.includes(h.project.toLowerCase())) : []
-      const { text, libraries, coming, talks } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log, past, handoffs })
+      const isNew = isFirst(wanted.session), handoffs = isNew ? history.view().handoffs.filter(h => h.state === 'open' && places.includes(h.project.toLowerCase())) : []
+      const free = isNew && places.length > 0 ? tasks.ready().filter(t => places.includes(t.place)) : []
+      const { text, libraries, coming, talks } = await lookUp(docs, wanted, { mayAdd: settings.value.autoAdd, log, past, handoffs, tasks: free })
       // Which libraries and how much, but nothing of what the person wrote.
-      const about = [handoffs.length > 0 && 'a handoff for this project', talks > 0 && `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}`, coming.length > 0 && `reading ${coming.join(', ')}`, !text && 'nothing fits this prompt'].filter(Boolean).join(', ')
+      const about = [handoffs.length > 0 && 'a handoff for this project', free.length > 0 && 'tasks for this project', talks > 0 && `${talks} earlier ${talks === 1 ? 'conversation' : 'conversations'}`, coming.length > 0 && `reading ${coming.join(', ')}`, !text && 'nothing fits this prompt'].filter(Boolean).join(', ')
       activity.add({ at: began, who: key.name, tool: 'automatic lookup', about, library: libraries.join(', '), ms: Date.now() - began, ok: true })
       traffic.add(key.id, 'down', Buffer.byteLength(text), libraries.length ? `${libraries.join(', ')} docs` : talks > 0 ? 'earlier conversations' : 'nothing fits')
       return send(r, 200, { text })

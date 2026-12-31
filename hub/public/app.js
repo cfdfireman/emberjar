@@ -685,7 +685,7 @@ const save = values => act(async () => { state = await ask('PUT', '/api/settings
 const check = (label, id, on) => h('label', { className: 'check', tip: TIPS[id] }, h('input', { type: 'checkbox', id, checked: on }), label)
 const how = w => h('p', { className: w.look }, w.text)
 const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
-const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below' }
+const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below', tasks: 'A task is stuck or waits for review' }
 function phone(c, secret) {
   const amountOf = id => Number($('#' + id).value) || 0
   return h('form', { className: 'stack', onsubmit: save(() => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: amountOf('alertAfter'), spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') })) },

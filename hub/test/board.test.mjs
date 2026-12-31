@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CLAIM } from '../lib/tasks.mjs'
-import { hub, report } from './kit.mjs'
+import { planned } from '../lib/lookup.mjs'
+import { hub, report, till } from './kit.mjs'
 
 const idIn = text => /\b[0-9a-f]{16}\b/.exec(text)[0], codeIn = text => /claim code is ([\w-]{24})\./.exec(text)[1]
 const one = (key, more) => ({ key, title: `Do ${key}`, text: `How to do ${key}`, ...more })
@@ -54,4 +55,16 @@ test('the person sees the plans, decides on tasks and deletes a plan, and nobody
   for (const token of [desk.token, codex]) for (const [m, at] of [['GET', '/api/tasks'], ['GET', `/api/tasks/${p.a}`], ['PUT', `/api/tasks/${p.a}`], ['DELETE', `/api/plans/${p.plan}`]]) assert.equal((await ask(m, at, m === 'PUT' ? { do: 'drop' } : undefined, { token })).status, 403, at)
   assert.equal((await ask('GET', '/api/tasks', undefined, { token: null })).status, 401); assert.equal((await call(desk.token, 'list_tasks', {}).catch(() => 'refused')), 'refused', 'nor by MCP')
   assert.equal((await ask('DELETE', `/api/plans/${p.plan}`)).json.removed, 1); assert.equal((await ask('DELETE', `/api/plans/${p.plan}`)).status, 404); assert.equal((await state()).plans, 0); assert.match(await call(claude, 'list_tasks', {}), /no tasks/)
+})
+test('a conversation that begins in the project is told once of up to three free tasks, and not to begin one', async t => {
+  const { ask, call, plan, codex, desk, activity } = await board(t), look = async more => (await ask('POST', '/api/lookup', { prompt: 'fix the header', session: 's1', project: ['src', 'SHOP'], ...more }, { token: desk.token })).json.text
+  const p = await plan([one('a', { to: 'Codex' }), one('b', { after: ['a'] }), one('c'), one('d'), one('e'), one('f')]), told = await look()
+  assert.match(told, /free in this project[^]+- “Do a” of the plan “Cart” for Codex, id \w{16}\n- “Do c”[^]+- “Do d”[^\n]+\nAnd 2 more, see list_tasks\.\nDo not begin one unless the message asks for it\./); assert.ok(told.includes(p.a)); assert.doesNotMatch(told, /Do b|How to do/); assert.equal(activity.all[0].about, 'tasks for this project')
+  assert.equal(await look(), '', 'once'); assert.equal(await look({ session: 's2', project: 'other' }), ''); assert.equal(await look({ session: 's3', project: undefined }), ''); assert.equal(await look({ session: undefined }), '')
+  for (const k of ['c', 'd', 'e', 'f']) await call(codex, 'take_task', { id: p[k] }); const last = await look({ session: 's4' }); assert.match(last, /Do a/); assert.doesNotMatch(last, /more, see/); assert.equal(planned([]), '')
+})
+test('a task that waits for the person comes to the phone, from the board itself', async t => {
+  const got = [], h = await board(t, { answers: { 'https://ntfy.example/': () => { got.push(1); return Response.json({ event: 'message' }) } } }); await h.ask('PUT', '/api/settings', { alertUrl: 'https://ntfy.example/topic', alertOn: ['tasks'] })
+  const { a } = await h.plan([one('a')]); await h.call(h.codex, 'update_task', { id: a, claim: codeIn(await h.call(h.codex, 'take_task', { id: a })), state: 'stuck', text: 'No access' }); h.tasks.db.exec('UPDATE tasks SET at = at - 30000')
+  await h.ask('POST', '/api/report', report(), { token: h.desk.token }); await till(() => got.length === 1)
 })
