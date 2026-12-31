@@ -101,3 +101,4 @@ svg.flow{width:100%;max-width:640px;margin:auto;height:auto;display:block;overfl
 @media(forced-colors:active){.spans b,.day .key span::before{forced-color-adjust:none}}
 .job{flex:1 0 100%;padding:4px 0 10px 14px}.worded{white-space:pre-wrap;overflow-wrap:anywhere}
 .job pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#handed{scroll-margin-top:88px}

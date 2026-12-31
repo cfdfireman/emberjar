@@ -36,6 +36,13 @@ test('history: what fits best comes first, no more than two passages of each con
   for (const [by, want] of [[{ tool: 'CODEX' }, 1], [{ project: 'web_' }, 1], [{ project: 'web%' }, 0], [{ computer: 'lap' }, 0], [{ computer: 'desk', tool: 'claude' }, 1]]) assert.equal(h.search({ query: 'cart', ...by }).length, want, JSON.stringify(by))
   assert.deepEqual(h.list().map(t => t.title), ['cart total number 0', 'the cart is blue', 'total eclipse'].sort((a, b) => h.list().findIndex(t => t.title === a) - h.list().findIndex(t => t.title === b)))
   assert.equal(h.list({ tool: 'codex' }).length, 1); assert.equal(h.list({ computer: 'Desk' }).length, 2); assert.equal(h.list({ before: NOW - 60_000 + 1 }).length, 2); assert.equal(h.list({ limit: 1 }).length, 1)
+  // The page chooses from a list, so there a name means just that one.
+  h.put('Desk', sent(talk('d', [say(0, 'user', 'a red cart')], { project: 'shop-api' })))
+  assert.equal(h.search({ query: 'cart', project: 'shop' }).length, 2); assert.deepEqual(h.search({ query: 'cart', project: 'shop', isExact: true }).map(t => t.project), ['shop']); assert.equal(h.search({ query: 'cart', tool: 'Codex', isExact: true }).length, 0); assert.equal(h.search({ query: 'cart', tool: 'codex', computer: 'Desk', isExact: true }).length, 1)
+  assert.deepEqual(h.list({ project: 'shop' }).map(t => t.project), ['shop']); assert.deepEqual(h.projects().toSorted(), ['shop', 'shop-api', 'web_site'])
+  // A note is found, but it is no conversation.
+  h.note('Codex', 'Cart', 'The cart stays blue', { kind: 'decision', project: 'shop' }); assert.ok(!h.list().some(t => t.tool === 'note')); assert.ok(h.search({ query: 'cart stays' }).some(t => t.tool === 'note')); assert.equal(h.view().notes, 1); h.clear('Codex')
+  h.remove(h.search({ query: 'red cart' })[0].id)
   assert.deepEqual(h.view().computers.map(c => [c.name, c.talks]), [['Desk', 2], ['Laptop', 1]]); assert.deepEqual(h.view().tools, [{ tool: 'claude', name: 'Claude Code' }, { tool: 'codex', name: 'Codex' }])
 })
 test('history: only what has the right form is taken, and it is cut to size', t => {
@@ -117,6 +124,7 @@ test('history: from a computer to the page and to the AI tools', async t => {
   h.history.put('Desk', sent(talk('big', [say(0, 'user', 'walrus '.repeat(100), at), say(1, 'user', 'later', at)]))); assert.match((await call('read_conversation', { id: h.history.search({ query: 'walrus' })[0].id, max_chars: 500 }))[0], /It goes on from message 1\.$/)
 
   const page = (await h.ask('GET', '/api/history?q=half')).json; assert.equal(page.length, 2); assert.equal((await h.ask('GET', '/api/history?tool=claude&computer=Desk')).json.length, 2); assert.equal((await h.ask('GET', '/api/history?before=1')).json.length, 0)
+  assert.deepEqual((await h.ask('GET', '/api/history/projects')).json, h.history.projects()); assert.deepEqual((await h.ask('GET', '/api/history?project=no-such')).json, []); assert.deepEqual((await h.ask('GET', '/api/history?q=half&project=no-such')).json, [])
   assert.equal((await h.ask('GET', `/api/history/${id}`)).json.messages.length, 2); assert.equal((await h.ask('GET', `/api/history/${id}?from=1`)).json.messages.length, 1); assert.equal((await h.ask('GET', '/api/history/0123456789abcdef')).status, 404)
   let s = (await h.ask('GET', '/api/state')).json.history; assert.deepEqual([s.talks, s.computers.map(c => c.name)], [4, ['Codex', 'Desk']])
   assert.equal((await h.ask('PUT', '/api/settings', { historyDays: 1 })).status, 200); assert.equal((await h.ask('GET', `/api/history/${id}`)).json.messages.length, 1, 'what is too old went at once')

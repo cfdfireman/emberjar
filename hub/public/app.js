@@ -59,7 +59,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, only: {}, back: null, whose: '', talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -246,7 +246,7 @@ const SHOWN = {
   costs: () => { const c = state.costs; return c.week === 0 && c.local === 0 ? card('Costs', '', none('No tokens were counted in the last 7 days.')) : card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
   limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
   docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
-  history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under Connect.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
+  history: () => { newest(); const talks = talksOf(); return card('Conversation history', talks ? `${talks} kept` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: openFrom(t.id, 'live') }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under Connect.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
 }
 /** Behind the figures at the top: what this server is, and its memory. */
 const aboutServer = () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
@@ -394,16 +394,20 @@ const docs = () => [
 // --- history ---
 const from = t => `${t.name}${t.project ? `, ${t.project}` : ''}, on ${t.computer}`
 const words = m => h('div', { className: `said ${m.role}` }, h('span', { className: 'soft' }, `${m.role === 'user' ? 'You' : 'AI'}, ${ago(m.at)}`), h('p', {}, m.text))
-/** The newest conversations, asked for anew when some have come or gone. */
-function newest() {
-  const now = `${state.history.talks} ${state.history.said}`
+const talksOf = () => state.history.talks - state.history.notes
+/** The newest conversations, asked for anew when some have come or gone. On Live they are never filtered. */
+function newest(only = {}) {
+  const now = JSON.stringify([state.history.talks, state.history.said, only])
   if (local.talks?.now === now) return
-  local.talks = { now, all: local.talks?.all ?? null }
-  ask('GET', '/api/history').then(all => { local.talks.all = all; if (['history', 'live'].includes(page)) { before = ''; draw() } }, () => { local.talks = null })
+  const mine = local.talks = { now, all: local.talks?.all ?? null, projects: local.talks?.projects ?? [] }
+  Promise.all([ask('GET', `/api/history?${new URLSearchParams(only)}`), ask('GET', '/api/history/projects')]).then(([all, projects]) => { Object.assign(mine, { all, projects }); if (local.talks === mine && ['history', 'live'].includes(page)) { before = ''; draw() } }, () => { if (local.talks === mine) local.talks = null })
 }
 const openTalk = (id, n = 0) => act(async () => { local.talk = await ask('GET', `/api/history/${id}?from=${n}`); draw(true); scrollTo(0, 0) })
-const forget = t => act(async () => { if (!confirm(`Delete “${t.title}” from the history? This can’t be undone.`)) return; await ask('DELETE', `/api/history/${t.id}`); local.talk = null; if (local.past) local.past.all = local.past.all.filter(x => x.id !== t.id); toast('Deleted'); draw(true) })
-const oneTalk = t => [h('div', { className: 'row' }, h('button', { tip: TIPS.back, onclick: () => { local.talk = null; draw(true) } }, 'Back'), h('div', { className: 'grow' }), h('button', { className: 'quiet', tip: TIPS.forget, onclick: forget(t) }, 'Delete')),
+/** Opens one from another page. Back then leads there again. */
+const openFrom = (id, name) => e => { local.back = name; location.hash = 'history'; openTalk(id)(e) }
+const leaveTalk = () => { const to = local.back; local.talk = local.back = null; if (to) location.hash = to; else draw(true) }
+const forget = t => act(async () => { if (!confirm(`Delete “${t.title}” from the history? This can’t be undone.`)) return; await ask('DELETE', `/api/history/${t.id}`); if (local.talk) leaveTalk(); if (local.past) local.past.all = local.past.all.filter(x => x.id !== t.id); toast('Deleted'); draw(true) })
+const oneTalk = t => [h('div', { className: 'row' }, h('button', { tip: TIPS.back, onclick: leaveTalk }, 'Back'), h('div', { className: 'grow' }), h('button', { className: 'quiet', tip: TIPS.forget, onclick: forget(t) }, 'Delete')),
   h('div', {}, h('h1', {}, t.title), h('p', { className: 'soft' }, `${from(t)}, ${t.count} message${t.count === 1 ? '' : 's'}, last ${ago(t.last)}`)),
   t.before > 0 && h('div', {}, h('button', { tip: TIPS.earlier, onclick: openTalk(t.id) }, 'From the beginning')), h('div', { className: 'talk' }, t.messages.map(words)),
   t.next !== null && h('div', {}, h('button', { tip: TIPS.later, onclick: act(async () => { const more = await ask('GET', `/api/history/${t.id}?from=${t.next}`); local.talk = { ...t, messages: [...t.messages, ...more.messages], next: more.next }; draw(true) }) }, 'Show more'))]
@@ -412,37 +416,41 @@ const isSureOf = (c, to) => to === 'off' || confirm(`${to === 'all' ? `Send all 
 const setKeep = c => act(async e => { const to = e.target.value, now = c.setup.history
   if (!isSureOf(c, to)) { e.target.value = now; return }
   e.target.blur(); await ask('POST', '/api/setup', { id: c.id, tools: [], history: to }); toast(`Asked ${c.name}. This takes a few seconds.`) })
+const seek = async q => { local.past = q ? { q, all: await ask('GET', `/api/history?${new URLSearchParams({ q, ...local.only })}`) } : null; draw(true) }
+/** Narrows what is found and what is newest, both at once. */
+const narrow = (key, words, all, tip) => h('select', { id: `by-${key}`, tip, ariaLabel: words, onchange: act(async e => { if (e.target.value) local.only[key] = e.target.value; else delete local.only[key]; await seek($('#hq').value.trim()) }) }, h('option', { value: '' }, words), all.map(([v, name]) => h('option', { value: v, selected: local.only[key] === v }, name)))
+const keepAndDelete = () => { const { said: count, bytes, computers } = state.history, talks = talksOf(), notes = state.history.notes, one = computers.find(c => c.name === local.whose)
+  return h('section', { className: 'stack' }, h('div', { className: 'pick' }, foldIn('keep', 'keep-delete', 'Keep and delete', TIPS.keepDelete), h('span', { className: 'soft' }, `${talks} conversation${talks === 1 ? '' : 's'} and ${notes} note${notes === 1 ? '' : 's'}, ${amount(bytes)}, kept ${daysOf(state.settings.historyDays).find(d => d[0] === state.settings.historyDays)[1].toLowerCase()}`)),
+    opened.has('keep') && h('div', { className: 'cols' }, h('div', { className: 'field', tip: TIPS.historyDays }, h('label', { htmlFor: 'days' }, 'Keep it'), h('select', { id: 'days', onchange: act(async e => { const n = +e.target.value; if (n > 0 && !confirm(`Delete all that is older than ${n} days, now and from now on? This can’t be undone.`)) { e.target.value = state.settings.historyDays; return } e.target.blur(); state = await ask('PUT', '/api/settings', { historyDays: n }); toast('Saved'); draw(true) }) }, daysOf(state.settings.historyDays).map(([n, w]) => h('option', { value: n, selected: n === state.settings.historyDays }, w)))),
+      computers.length > 0 && h('div', { className: 'field' }, h('label', { htmlFor: 'whose' }, 'Delete what came from'), h('div', { className: 'row' }, h('select', { id: 'whose', className: 'grow', tip: TIPS.whose, onchange: e => { local.whose = e.target.value; draw(true) } }, h('option', { value: '' }, 'Choose…'), h('option', { value: '*', selected: local.whose === '*' }, 'Everyone, the whole history'), computers.map(c => h('option', { value: c.name, selected: c.name === one?.name }, `${c.name} (${c.talks})`))),
+        h('button', { id: 'clear-history', disabled: !one && local.whose !== '*', tip: one ? TIPS.forgetPc : TIPS.forgetAll, onclick: act(async () => { if (!confirm(one ? `Delete all ${one.talks} conversations and notes from ${one.name}? This can’t be undone.` : `Delete the whole history, ${talks} conversations and ${notes} notes, among them open handoffs? They have ${count} messages. This can’t be undone.`)) return; await ask('DELETE', `/api/history${one ? `?computer=${encodeURIComponent(one.name)}` : ''}`); local.past = null; local.whose = ''; toast('Deleted'); draw(true) }) }, 'Delete')))))}
 const history = () => {
   if (local.talk) return oneTalk(local.talk)
-  newest()
-  const { talks, said: count, bytes, computers } = state.history, had = local.past
-  return [h('div', { className: 'stack' }, top('What was said before', 'history'), h('p', { className: 'soft' }, 'Conversations with your AI tools, for you and all of them to search. Connected tools are told to look here first when something may have come up before.'),
-    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#hq').value.trim(); if (!q) return; local.past = { q, all: await ask('GET', `/api/history?q=${encodeURIComponent(q)}`) }; draw(true) }) },
-      h('input', { id: 'hq', className: 'grow', type: 'search', placeholder: 'Search the conversations', ariaLabel: 'Search the conversations', tip: TIPS.past }), h('button', { className: 'main', tip: TIPS.searchPast }, 'Search'))),
-  had && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Found for ${had.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.past = null; draw(true) } }, 'Clear')), had.all.length === 0 && h('p', {}, 'Nothing was found. Try fewer or other words.'),
+  newest(local.only)
+  const { computers, tools } = state.history, had = local.past, talks = talksOf(), all = local.talks?.all ?? [], isNarrowed = Object.keys(local.only).length > 0, sending = state.computers.filter(c => ['new', 'all'].includes(c.setup?.history)).map(c => c.name)
+  return [h('div', { className: 'stack' }, top('History', 'history'), h('p', { className: 'soft' }, 'Conversations with your AI tools, for you and all of them to search. ', sending.length ? `They come from ${sending.join(', ')}.` : 'No computer sends any yet.', ' ', h('a', { href: '#connect', tip: TIPS.keepWhere }, 'Change it under Connect')),
+    h('form', { className: 'row', onsubmit: act(() => seek($('#hq').value.trim())) },
+      h('input', { id: 'hq', className: 'grow', type: 'search', value: had?.q ?? '', placeholder: 'Search conversations and notes', ariaLabel: 'Search conversations and notes', tip: TIPS.past }), h('button', { className: 'main', tip: TIPS.searchPast }, 'Search')),
+    h('div', { className: 'pick narrow' }, narrow('tool', 'All AI tools', tools.map(t => [t.tool, t.tool === 'note' ? 'Notes and handoffs' : t.name]), TIPS.byTool), narrow('computer', 'All computers', computers.map(c => [c.name, c.name]), TIPS.byPc), narrow('project', 'All projects', (local.talks?.projects ?? []).map(p => [p, p]), TIPS.byProject))),
+  had && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Found for ${had.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.past = null; $('#hq').value = ''; draw(true) } }, 'Clear')), had.all.length === 0 && h('p', {}, isNarrowed ? 'Nothing was found there. Try other words, or all tools, computers and projects.' : 'Nothing was found. Try fewer or other words.'),
     had.all.map(t => h('article', { className: 'hit' }, h('div', {}, h('h3', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)), t.passages.map(words), h('div', {}, h('button', { tip: TIPS.openHere, onclick: openTalk(t.id, t.passages[0].n) }, 'Open here'))))),
-  h('div', { className: 'cols' },
-    h('div', { className: 'stack wide' }, handoffs(), h('section', { className: 'stack' }, h('h2', {}, 'Newest'), talks === 0 ? h('p', { className: 'soft' }, 'Nothing here yet. Switch it on for a computer under Connect. Notes your AI tools leave for each other come here too.') : h('ul', { className: 'list' }, (local.talks?.all ?? []).map(oneOf)), talks > 50 && h('p', { className: 'soft' }, 'These are the last 50. Search for the others.'))),
-    h('div', { className: 'stack wide' }, h('section', { className: 'stack' }, h('h2', {}, 'Which computers send theirs'), h('p', { className: 'soft' }, state.computers.filter(c => ['new', 'all'].includes(c.setup?.history)).map(c => c.name).join(', ') || 'None yet. It is off until you switch it on.'), h('div', {}, h('a', { href: '#connect', tip: TIPS.connect }, 'Switch it on or off under Connect'))),
-    h('section', { className: 'stack' }, h('h2', {}, 'How long it stays'), h('div', { className: 'field', tip: TIPS.historyDays }, h('label', { htmlFor: 'days' }, 'Keep it'), h('select', { id: 'days', onchange: act(async e => { const n = +e.target.value; if (n > 0 && !confirm(`Delete all that is older than ${n} days, now and from now on? This can’t be undone.`)) { e.target.value = state.settings.historyDays; return } e.target.blur(); state = await ask('PUT', '/api/settings', { historyDays: n }); toast('Saved'); draw(true) }) }, daysOf(state.settings.historyDays).map(([n, w]) => h('option', { value: n, selected: n === state.settings.historyDays }, w)))),
-      h('p', { className: 'soft' }, `${talks} conversation${talks === 1 ? '' : 's'} with ${count} message${count === 1 ? '' : 's'}, ${amount(bytes)}. Whoever has a key for AI tools can search them.`),
-      computers.length > 0 && h('div', { className: 'pick' }, computers.map(c => h('button', { className: 'quiet', tip: TIPS.forgetPc, onclick: act(async () => { if (confirm(`Delete all ${c.talks} conversations from ${c.name}? This can’t be undone.`)) { await ask('DELETE', `/api/history?computer=${encodeURIComponent(c.name)}`); local.past = null; toast('Deleted') } }) }, `Delete those from ${c.name}`)),
-        h('button', { className: 'quiet', tip: TIPS.forgetAll, onclick: act(async () => { if (confirm(`Delete the whole history, ${talks} conversations? This can’t be undone.`)) { await ask('DELETE', '/api/history'); local.past = null; toast('Deleted') } }) }, 'Delete all')))))] }
+  h('section', { className: 'stack' }, h('h2', {}, 'Newest'), all.length > 0 ? h('ul', { className: 'list' }, all.map(oneOf)) : h('p', { className: 'soft' }, isNarrowed ? 'No conversation fits this choice. Notes and handoffs stand under Tasks.' : 'Nothing here yet. Switch it on for a computer under Connect.'), all.length === 50 && h('p', { className: 'soft' }, 'These are the last 50. Search for the others.')),
+  keepAndDelete()] }
 
 // --- handoffs and notes ---
 function handed() {
-  const seen = `${state.history.talks} ${state.history.handoffs.map(h => h.id + h.state)}`
+  const seen = `${state.history.notes} ${state.history.handoffs.map(h => h.id + h.state)}`
   if (local.notes?.seen === seen) return
   local.notes = { seen, all: local.notes?.all ?? [] }
   ask('GET', '/api/notes').then(all => { local.notes = { seen, all }; draw(true) }, () => { local.notes = null })
 }
 const turn = (n, to) => act(async () => { await ask('PUT', `/api/notes/${n.id}`, { state: to }); local.notes = null; draw(true) })
-const noteRow = n => h('li', {}, h('button', { id: `n-${n.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(n.id)(e) } }, h('strong', {}, n.title),
+const noteRow = n => h('li', {}, h('button', { id: `n-${n.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: openFrom(n.id, page) }, h('strong', {}, n.title),
   h('span', { className: 'soft' }, [`${KIND[n.kind] ?? 'Note'}${n.kind === 'handoff' || n.state === 'replaced' ? `, ${STATES[n.state]}${n.state !== 'open' && n.by && n.state !== 'replaced' ? ` by ${n.by}` : ''}` : ''}`, n.project, n.wants && `for ${n.wants}`, `left by ${n.computer}`, ago(n.last)].filter(Boolean).join(', '))),
   n.kind === 'handoff' && (n.state === 'done' ? h('button', { className: 'quiet', tip: TIPS.reopen, onclick: turn(n, 'open') }, 'Open again') : h('button', { className: 'quiet', tip: TIPS.finish, onclick: turn(n, 'done') }, 'Mark as finished')))
 const KIND = { handoff: 'Handoff', decision: 'Decision', fact: 'Fact', note: 'Note' }
 const handoffs = () => { handed(); const all = local.notes?.all ?? [], open = all.filter(n => n.kind === 'handoff' && n.state !== 'done' && n.state !== 'replaced'), rest = all.filter(n => !open.includes(n)), isOpen = opened.has('notes')
-  return h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Handoffs and notes'), h('a', { href: '#howto/handoff', tip: TIPS.help }, 'How to')),
+  return h('section', { className: 'stack', id: 'handed' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Handoffs and notes'), h('a', { href: '#howto/handoff', tip: TIPS.help }, 'How to')),
     h('p', { className: 'soft' }, 'Tell an AI tool “Leave a handoff in Emberjar”, and any other, on any computer, can go on where it stopped. Decisions and facts they note down stand here too.'),
     list(open.map(noteRow), 'No work waits.'),
     rest.length > 0 && h('ul', { className: 'list tight' }, rest.slice(0, isOpen ? 100 : 4).map(noteRow)), rest.length > 4 && h('div', {}, h('button', { id: 'more-notes', className: 'quiet', tip: TIPS.moreNotes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('notes')) opened.add('notes'); draw(true) } }, isOpen ? 'Show less' : `Show all ${Math.min(100, rest.length)}`))) }
@@ -483,10 +491,11 @@ const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`p
     h('p', { className: 'soft' }, `${p.project}, planned by ${p.by}, ${ago(p.made)}`), isOpen && [h('p', { className: 'worded' }, p.goal), h('ul', { className: 'list' }, p.tasks.map(taskRow))],
     h('div', { className: 'pick' }, v.isOver && h('button', { id: `p-${p.id}`, tip: TIPS.foldPlan, ariaExpanded: String(isOpen), onclick: () => { const k = `plan ${p.id}`; if (!opened.delete(k)) opened.add(k); draw(true) } }, isOpen ? 'Hide its tasks' : 'Show its tasks'),
       h('button', { id: `x-${p.id}`, className: 'quiet', tip: TIPS.dropPlan, onclick: act(async () => { if (!confirm(`Delete the plan “${p.title}” with all its tasks? This can’t be undone.`)) return; await ask('DELETE', `/api/plans/${p.id}`); local.board = null; toast('Deleted'); draw(true) }) }, 'Delete the plan'))) }
-const tasks = () => { boarded(); const all = local.board?.plans
-  return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.')),
+const tasks = () => { boarded(); const all = local.board?.plans, waits = state.history.handoffs.length
+  return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.'),
+    waits > 0 && all?.length > 0 && h('div', {}, h('button', { id: 'to-handoffs', className: 'quiet', tip: TIPS.toHandoffs, onclick: () => $('#handed').scrollIntoView() }, `${waits} handoff${waits === 1 ? ' waits' : 's wait'} below`))),
     all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned. Tell an AI tool: “Plan this in Emberjar as tasks.” Then tell the same or another one, in the same project: “Take the next Emberjar task.”')),
-    ...(all ?? []).toSorted((a, b) => planOf(a).isOver - planOf(b).isOver).map(planCard)] }
+    ...(all ?? []).toSorted((a, b) => planOf(a).isOver - planOf(b).isOver).map(planCard), handoffs()] }
 
 // --- costs ---
 const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']]

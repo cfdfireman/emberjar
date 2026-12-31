@@ -327,8 +327,9 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     if (is('GET', '/api/search')) return send(r, 200, await docs.search({ query: (url.searchParams.get('q') ?? '').slice(0, 500), library: url.searchParams.get('library') ?? '', limit: 8, maxChars: 20_000 }))
     if (at === '/api/history' && q.method === 'GET') {
       const get = k => (url.searchParams.get(k) ?? '').slice(0, 500), query = get('q')
-      return send(r, 200, query.trim() ? history.search({ query, tool: get('tool'), computer: get('computer'), limit: 30, most: 500 }) : history.list({ tool: get('tool'), computer: get('computer'), before: Number(get('before')) || 0 }))
+      return send(r, 200, query.trim() ? history.search({ query, tool: get('tool'), computer: get('computer'), project: get('project'), isExact: true, limit: 30, most: 500 }) : history.list({ tool: get('tool'), computer: get('computer'), project: get('project'), before: Number(get('before')) || 0 }))
     }
+    if (is('GET', '/api/history/projects')) return send(r, 200, history.projects())
     if (is('DELETE', '/api/history')) return send(r, 200, { removed: history.clear(url.searchParams.get('computer') ?? '') })
     const talk = /^\/api\/history\/([0-9a-f]{16})$/.exec(at)?.[1]
     if (talk && q.method === 'GET') { const t = history.read(talk, { from: Number(url.searchParams.get('from')) || 0, most: 60_000 }); if (t) return send(r, 200, t) }

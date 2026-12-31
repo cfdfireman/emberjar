@@ -75,6 +75,7 @@ export class History {
       forget: 'INSERT INTO gone VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at', dropSaid: 'DELETE FROM said WHERE talk = ?', drop: 'DELETE FROM talks WHERE id = ?',
       mark: 'INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?)', kind: 'SELECT * FROM notes WHERE id = ?', turn: 'UPDATE notes SET state = ?, by = ?, at = ? WHERE id = ?', dropNote: 'DELETE FROM notes WHERE id = ?', anew: "UPDATE notes SET state = 'open', by = '' WHERE by = ? AND state = 'replaced'", lost: 'DELETE FROM notes WHERE id NOT IN (SELECT id FROM talks)',
       notes: `SELECT t.*, COALESCE(n.kind, 'note') AS kind, COALESCE(n.state, 'open') AS state, COALESCE(n.wants, '') AS wants, COALESCE(n.by, '') AS by FROM talks t LEFT JOIN notes n ON n.id = t.id WHERE t.tool = 'note' ORDER BY t.last DESC, t.rowid DESC`,
+      projects: "SELECT project FROM talks WHERE project <> '' GROUP BY project ORDER BY MAX(last) DESC LIMIT 300",
       old: 'DELETE FROM said WHERE at < ?', empty: 'DELETE FROM talks WHERE id NOT IN (SELECT talk FROM said)', aged: 'SELECT 1 FROM said WHERE at < ? LIMIT 1',
       sum: 'SELECT (SELECT COUNT(*) FROM talks) AS talks, (SELECT COUNT(*) FROM said) AS said, (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size) AS bytes',
       computers: 'SELECT computer AS name, COUNT(*) AS talks, MAX(last) AS last FROM talks GROUP BY computer ORDER BY computer', tools: 'SELECT tool, MAX(name) AS name FROM talks GROUP BY tool ORDER BY name',
@@ -137,12 +138,12 @@ export class History {
   }
 
   /** The conversations where the words were said, the best first, each with its best passages. */
-  search({ query, tool = '', project = '', computer = '', limit = 5, most = 1200 }) {
+  search({ query, tool = '', project = '', computer = '', limit = 5, most = 1200, isExact = false }) {
     const w = words(query ?? '')
     if (w.length === 0) return []
-    const out = new Map(), has = (column, v) => v === '' ? '' : ` AND instr(lower(${column}), lower(?)) > 0`
+    const out = new Map(), has = (column, v) => v === '' ? '' : isExact ? ` AND ${column} = ?` : ` AND instr(lower(${column}), lower(?)) > 0`
     const ask = this.db.prepare(`SELECT s.n, s.role, s.at, s.text, t.id, t.tool, t.name, t.title, t.opening, t.project, t.computer, t.began, t.last FROM found JOIN said s ON s.id = found.rowid JOIN talks t ON t.id = s.talk
-      WHERE found MATCH ? AND t.id NOT IN (SELECT id FROM notes WHERE state = 'replaced')${has("t.tool || ' ' || t.name", tool)}${has('t.project', project)}${has('t.computer', computer)} ORDER BY found.rank LIMIT 300`)
+      WHERE found MATCH ? AND t.id NOT IN (SELECT id FROM notes WHERE state = 'replaced')${has(isExact ? 't.tool' : "t.tool || ' ' || t.name", tool)}${has('t.project', project)}${has('t.computer', computer)} ORDER BY found.rank LIMIT 300`)
     // First where all the words stand together, then where some do.
     for (const by of w.length > 1 ? [' ', ' OR '] : [' ']) {
       if (out.size >= limit) break
@@ -179,10 +180,14 @@ export class History {
   }
 
   /** The newest conversations, for the page. */
-  list({ tool = '', computer = '', before = 0, limit = 50 } = {}) {
-    const by = [[tool, 'tool = ?'], [computer, 'computer = ?'], [before, 'last < ?']].filter(([v]) => v)
-    return this.db.prepare(`SELECT * FROM talks${by.length ? ` WHERE ${by.map(b => b[1]).join(' AND ')}` : ''} ORDER BY last DESC, id LIMIT ?`).all(...by.map(b => b[0]), limit).map(shape)
+  /** The newest conversations. Notes the tools left are none, and have a list of their own. */
+  list({ tool = '', computer = '', project = '', before = 0, limit = 50 } = {}) {
+    const by = [['note', 'tool <> ?'], [tool, 'tool = ?'], [computer, 'computer = ?'], [project, 'project = ?'], [before, 'last < ?']].filter(([v]) => v)
+    return this.db.prepare(`SELECT * FROM talks WHERE ${by.map(b => b[1]).join(' AND ')} ORDER BY last DESC, id LIMIT ?`).all(...by.map(b => b[0]), limit).map(shape)
   }
+
+  /** The projects somebody spoke about, the latest first. */
+  projects() { return this.q.projects.all().map(p => p.project) }
 
   /** A conversation from its message `n` on, as many as fit. `next` is where it goes on, or null. */
   read(id, { from = 0, most = 20_000 } = {}) {
