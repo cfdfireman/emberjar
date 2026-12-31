@@ -281,6 +281,16 @@ export function arrange(saved, computers) {
   })
   return out
 }
+/** Whether the person gave the widgets an order of their own. To hide some, or to add some, is none. */
+export function isOwnOrder(saved, computers) {
+  const usual = arrange(undefined, computers), now = arrange(saved, computers), added = new Set([...usual.off, 'waiting'])
+  return COLUMNS.some(at => { const all = now[at].filter(id => !added.has(id)); return all.join() !== usual[at].filter(id => all.includes(id)).join() })
+}
+/** All in one column, for a phone: what needs the person, then the computers, then the rest. */
+export function inOne(layout) {
+  const all = COLUMNS.flatMap(at => layout[at]), rank = id => id === 'waiting' ? 0 : id.startsWith('pc:') ? 1 : 2
+  return [0, 1, 2].flatMap(n => all.filter(id => rank(id) === n))
+}
 /** The widget is put to that place of a column, or `off`. The place counts without the widget itself. */
 export function moved(layout, id, to, place = Infinity) {
   const next = Object.fromEntries(Object.entries(layout).map(([at, all]) => [at, all.filter(x => x !== id)]))
@@ -380,6 +390,8 @@ export function lookupOf(l) {
   return { deed: DEEDS[l.tool] ?? l.tool, what: l.about, where: l.ok ? where : `${where}. It failed`, why: l.why || REASONS[l.tool] || 'The AI tool gave no reason', isTold: Boolean(l.why || REASONS[l.tool]),
     found: l.found === undefined || !l.ok ? '' : l.found === 0 ? 'nothing found' : `${l.found} ${l.found === 1 ? 'passage' : 'passages'} found` }
 }
+/** The same lookup in one line: what for, and which tool. */
+export const lineOf = l => { const w = lookupOf(l); return { title: w.what || w.deed, by: (l.who ?? '').split(': ').at(-1) } }
 /** A share of something in words, such as 5.2 of 16 GB. */
 const GB = 1024 ** 3, gb = n => n >= 100 * GB ? String(Math.round(n / GB)) : (n / GB).toFixed(1).replace(/\.0$/, '')
 export function loadOf(pc) {
@@ -387,8 +399,8 @@ export function loadOf(pc) {
   const part = (name, p) => p && { name, used: Math.round(100 * p.used / p.all), words: `${gb(p.used)} of ${gb(p.all)} GB` }
   return [pc.cpu !== null && { name: 'Processor', used: pc.cpu, words: '' }, part('Memory', pc.memory), part('Disk', pc.disk)].filter(Boolean)
 }
-/** The server's, small enough for the top of the page. */
-export const smallLoads = pc => loadOf(pc).map(l => ({ name: l.name === 'Processor' ? 'CPU' : l.name, used: l.used, tip: `${l.name} of the server: ${l.used} % in use${l.words && `, ${l.words}`}` }))
+/** Small enough for one line: of the server, or of the computer that is named. */
+export const smallLoads = (pc, of = 'the server') => loadOf(pc).map(l => ({ name: l.name === 'Processor' ? 'CPU' : l.name, used: l.used, tip: `${l.name} of ${of}: ${l.used} % in use${l.words && `, ${l.words}`}` }))
 const kindOf = l => l.tool === 'automatic lookup' ? 'prompts' : l.tool === 'credential' ? 'vault' : l.tool === WEB ? 'web' : 'tools'
 export const logOf = (log, kind) => log.filter(l => kind === 'all' || kindOf(l) === kind)
 

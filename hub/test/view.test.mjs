@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -156,6 +156,18 @@ test('widgets: a layout kept before some of them were put together', () => {
   // Who had hidden the picture and kept the list has both where the list was; who had hidden the list keeps the picture; and both hidden stays hidden.
   const only = arrange({ left: ['jar'], middle: ['waiting', A, 'lanes', B, 'day'], right: ['costs'], off: ['flow'] }, pcs); assert.deepEqual([only.middle, only.off.includes('flow')], [['waiting', A, 'flow', B, 'day'], false])
   assert.ok(arrange({ left: ['jar'], middle: [], right: ['flow'], off: ['lanes'] }, pcs).right.includes('flow')); assert.ok(arrange({ left: ['jar'], middle: [], right: [], off: ['flow', 'lanes'] }, pcs).off.includes('flow'))
+})
+test('widgets on a phone: what needs the person first, then the computers, unless they stand in an order of their own', () => {
+  const usual = arrange(undefined, pcs); assert.deepEqual(inOne(usual), ['waiting', A, B, 'jar', 'lookups', 'system', 'day', 'flow', 'handoffs', 'costs'])
+  assert.equal(isOwnOrder(undefined, pcs), false); assert.equal(isOwnOrder({ left: [], middle: [], right: [], off: [] }, pcs), false)
+  assert.equal(isOwnOrder(moved(usual, 'jar', 'off'), pcs), false, 'one is hidden'); assert.equal(isOwnOrder(moved(usual, 'limits', 'right', 0), pcs), false, 'one is added')
+  assert.equal(isOwnOrder({ left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact', 'day'], right: ['flow', 'lanes', 'waiting', 'handoffs', 'costs'], off: ['left', 'limits', 'docs', 'history'] }, pcs), false, 'the usual one of 0.4.0')
+  for (const own of [moved(usual, 'lookups', 'left', 0), moved(usual, 'jar', 'right'), moved(usual, B, 'middle', 0)]) assert.equal(isOwnOrder(own, pcs), true)
+})
+test('a lookup in one line', () => {
+  const l = { tool: 'search_docs', about: 'form actions', who: 'Desk: Claude Code', ok: true }
+  assert.deepEqual([lineOf(l), lineOf({ ...l, about: '', who: undefined })], [{ title: 'form actions', by: 'Claude Code' }, { title: 'Searched the docs', by: '' }])
+  assert.equal(smallLoads({ cpu: 7, memory: null, disk: null }, 'Desk')[0].tip, 'Processor of Desk: 7 % in use')
 })
 test('widgets: moved by hand, by steps, and off', () => {
   const l = { left: ['jar', 'server'], middle: [], right: [A, 'flow'], off: ['docs'] }, m = { ...l, middle: [B] }

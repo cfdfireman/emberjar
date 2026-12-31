@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -190,14 +190,22 @@ function remember() {
   const at = state.memory.at; local.memory = { at, all: local.memory?.all ?? [] }
   ask('GET', '/api/memory').then(all => { local.memory.all = all; if (page === 'live') { before = ''; draw() } }, () => { local.memory = null })
 }
+const whereWhy = (l, w) => h('dl', {}, h('dt', { tip: TIPS.where }, 'Where'), h('dd', { className: l.ok ? '' : 'bad' }, w.where), h('dt', { tip: TIPS.reason }, 'Why'), h('dd', { className: w.isTold ? '' : 'soft' }, w.why))
 /** One lookup: what for, where it went, why. */
 function lookupLine(l, isWhole) {
   const w = lookupOf(l)
   return h('li', { className: 'lookup' }, h('div', { className: 'grow' }, h('strong', {}, w.deed), w.what && h('span', { className: 'what' }, w.what),
-    h('dl', {}, h('dt', { tip: TIPS.where }, 'Where'), h('dd', { className: l.ok ? '' : 'bad' }, w.where), h('dt', { tip: TIPS.reason }, 'Why'), h('dd', { className: w.isTold ? '' : 'soft' }, w.why)),
+    whereWhy(l, w),
     h('span', { className: 'soft', tip: TIPS.took }, [l.who, ago(l.at), w.found, isWhole && l.ms !== null && `${l.ms} ms`].filter(Boolean).join(' · '))))
 }
-const loads = (name, pc, side) => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, name), side && h('span', { className: 'soft' }, side)), loadOf(pc).map(l => h('div', { className: 'limit', tip: TIPS.load }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), l.words && h('span', { className: 'soft' }, l.words))))
+/** The same in one line, that opens. */
+function lookupShort(l) {
+  const w = lookupOf(l), { title, by } = lineOf(l), id = `look-${l.at}-${l.tool}`.replace(/[^\w-]/g, ''), isOpen = opened.has(id)
+  return h('li', { className: 'lookup short' }, h('button', { id, className: 'line', tip: TIPS.lookMore, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(id)) opened.add(id); draw(true) } }, h('span', { className: 'title' }, title), h('span', { className: l.ok ? 'soft' : 'bad' }, `${l.ok ? '' : 'failed · '}${by} · ${ago(l.at)}`)),
+    isOpen && h('div', { className: 'whole' }, w.what && h('p', {}, w.deed), whereWhy(l, w), h('span', { className: 'soft', tip: TIPS.took }, [l.who, w.found].filter(Boolean).join(' · '))))
+}
+const figures = all => all.map(l => h('span', { className: 'limit', tip: l.tip }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used)))
+const loads = c => h('div', { className: 'loads' }, h('h3', {}, c.name), h('div', { className: 'mini' }, figures(smallLoads(c.pc, c.name))))
 const showReport = id => act(async () => { local.report = { id, at: Date.now(), ...await ask('GET', `/api/reports/${id}`) }; draw(true) })
 /** What one computer sends, why, and the last of it as it came. */
 function contactWith(c) {
@@ -227,14 +235,14 @@ const SHOWN = {
         h('li', {}, b('Emberjar and your computers: '), 'the size of each question, answer and status report as sent. This page itself is not counted.'),
         h('li', {}, b('Internet and your computers: '), 'from what the AI tools write in their own logs. It tells when they asked and got an answer, and for some web pages how much. How much goes to an AI model is not known. Claude, Codex and Gemini CLI tell it, the others do not.'),
         h('li', {}, 'Totals count since the server started.')))) },
-  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(l => lookupLine(l)), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
+  lookups: () => card('Recent lookups', '', list(state.log.slice(0, 5).map(lookupShort), 'No AI tool has looked anything up here yet.'), h('a', { href: '#activity', tip: TIPS.activity }, state.logged > 5 ? `All ${state.logged}` : 'Activity')),
   system: () => { const some = state.computers.filter(c => c.online && c.pc), silent = state.computers.filter(c => c.online && !c.pc)
-    return card('System resources', '', state.computers.every(c => !c.online) && none('No computer is online.'), some.map(c => loads(c.name, c.pc)), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
+    return some.length + silent.length > 0 && card('System resources', '', some.map(loads), silent.length > 0 && none(`${silent.map(c => c.name).join(', ')}: not told. It needs the newest tray app or background program.`)) },
   waiting: () => waitingOf(state.computers).length + warningsOf(state.computers).length > 0 && card('Needs a look', '', list([...waitingOf(state.computers).map(t => entry(`${t.name} on ${t.computer}`, t.word, h('span', { className: 'soft' }, ago(t.at)))),
     ...warningsOf(state.computers).map(w => h('li', { className: 'warned', tip: TIPS.warning }, h('i', { ariaHidden: 'true' }, '!'), h('div', { className: 'grow' }, h('strong', {}, w.text), h('span', { className: 'soft' }, [w.task, `${w.name} on ${w.computer}`].filter(Boolean).join(', ')))))])),
   day: () => { dayOf(today()); const d = local.day?.is === today() ? local.day.view : null; return card('Your day', '', !d ? none('Looking…') : timeline(d, true), h('a', { href: '#day', tip: TIPS.dayMore }, 'Other days, and as a list')) },
-  handoffs: () => { handed(); const all = (local.notes?.all ?? []).filter(n => n.kind === 'handoff' && ['open', 'taken'].includes(n.state)); return card('Handoffs', '', list(all.slice(0, 5).map(noteRow), 'No work waits for another AI tool. Tell yours: “Leave a handoff in Emberjar.”')) },
-  costs: () => { const c = state.costs; return card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
+  handoffs: () => { handed(); const all = (local.notes?.all ?? []).filter(n => n.kind === 'handoff' && ['open', 'taken'].includes(n.state)); return all.length > 0 && card('Handoffs', '', list(all.slice(0, 5).map(noteRow))) },
+  costs: () => { const c = state.costs; return c.week === 0 && c.local === 0 ? card('Costs', '', none('No tokens were counted in the last 7 days.')) : card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
   limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
   docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
   history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under History.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
@@ -292,10 +300,14 @@ function widget(id, column) {
 function serverButton() {
   const all = smallLoads(state.system), isOpen = opened.has('server')
   return h('button', { id: 'this-server', className: 'mini', tip: TIPS.thisServer, ariaExpanded: String(isOpen), ariaLabel: ['This server', ...all.map(l => `${l.name} ${l.used} %`)].join(', '), onclick: () => { if (!opened.delete('server')) opened.add('server'); draw(true) } },
-    all.length ? all.map(l => h('span', { className: 'limit', tip: l.tip }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used))) : 'This server')
+    all.length ? figures(all) : 'This server')
 }
+// Where the columns stand beneath each other anyway, what matters most goes first.
+const isNarrow = matchMedia('(max-width:820px)')
+isNarrow.addEventListener('change', () => { if (state) draw(true) })
 function live() {
-  const at = layout(), all = COLUMNS.map(c => ({ at: c, widgets: at[c].map(id => widget(id, c)).filter(Boolean) })), some = all.filter(c => local.isArranging || c.widgets.length > 0)
+  const at = layout(), isOne = isNarrow.matches && !local.isArranging && !isOwnOrder(state.settings.live, state.computers)
+  const all = (isOne ? [['one', inOne(at)]] : COLUMNS.map(c => [c, at[c]])).map(([c, ids]) => ({ at: c, widgets: ids.map(id => widget(id, c)).filter(Boolean) })), some = all.filter(c => local.isArranging || c.widgets.length > 0)
   return [h('div', { className: 'top' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), h('div', { className: 'row' }, serverButton(), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
     opened.has('server') && h('section', { className: 'pc server' }, aboutServer()),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
