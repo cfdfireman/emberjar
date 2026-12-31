@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, setupOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -189,6 +189,14 @@ test('adding docs: what is offered while one types', () => {
   for (const none of ['', '  ', 'owner/repo', 'https://example.com/docs/', 'npm:zod', 'nothingLikeThat']) assert.deepEqual(offers(none, from), [], none)
   for (const [text, is] of [['https://a.example/x', true], ['http://a', true], ['owner/repo', true], ['github.com/owner/repo', true], ['pypi:httpx', true], ['devdocs:css', true], ['react', false], ['C#', false], ['c/c++', false], ['https://', false], ['game engine', false], ['', false]]) assert.equal(isAddress(text), is, text)
   const all = browse(LANGUAGES, presets); assert.deepEqual([all.languages.length, all.others.map(p => p.name)], [LANGUAGES.length, ['Angular', 'React', 'pytest']], 'each name once')
+})
+test('the library: found by name and by how it is doing, in one line each', () => {
+  const now = Date.now(), d = (library, state = 'ready', more = {}) => ({ id: library, library, version: '', state, kind: 'web', url: '', every: 7, last: now - 3 * 86_400_000, error: '', ...more })
+  const docs = [d('zod', 'ready', { kind: 'npm' }), d('astro', 'waiting'), d('mine', 'failed', { error: 'The site did not answer', url: 'https://docs.example.com/x' }), d('rust'), d('rust/book', 'reading'), d('notes', 'ready', { kind: 'upload', every: 0 })], shelf = shelfOf(docs), names = (...a) => shelfBy(shelf, ...a).map(e => e.name)
+  assert.deepEqual(names(), ['mine', 'astro', 'notes', 'Rust', 'zod'], 'failed first'); assert.deepEqual([names('', 'failed'), names('', 'reading'), names(' ZO '), names('example.com'), names('book'), names('zod', 'failed')], [['mine'], ['astro', 'Rust'], ['zod'], ['mine'], ['Rust'], []])
+  assert.deepEqual(shelfBy(shelf).map(entryWords), ['The site did not answer', 'Waits for its turn', 'Read 3 d ago, from a file', '2 sources, 1 being read', 'Read 3 d ago, from npm'])
+  assert.equal(entryWords({ docs: [d('a', 'ready', { last: null }), d('b')] }), '2 sources, read 3 d ago'); assert.equal(entryWords({ docs: [d('a', 'ready', { last: null }), d('b', 'ready', { last: null })] }), '2 sources, read never'); assert.equal(docWords(d('a', 'reading')), 'Being read...'); assert.equal(docWords(d('a')), 'Read 3 d ago, from the web')
+  assert.deepEqual([sameEvery(docs), sameEvery([...docs, d('b', 'ready', { every: 30 })]), sameEvery([])], [7, null, null])
 })
 test('a time that runs goes on between two reports', () => {
   assert.deepEqual([span(5), span(80), span(3700), span(-3)], ['5s', '1m 20s', '1h 1m', '0s'])

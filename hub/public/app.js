@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, PARTS, placeOf, planOf, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, PARTS, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, setupOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -14,7 +14,7 @@ function make(node, props, kids) {
     // As it was drawn, so that what a person changed can be told from it.
     else if (node instanceof HTMLInputElement && (k === 'value' || k === 'checked')) node[k === 'value' ? 'defaultValue' : 'defaultChecked'] = v
     else if (k.startsWith('on')) node.addEventListener(k.slice(2), v)
-    else if (k in node && !(node instanceof SVGElement)) node[k] = v
+    else if (k in node && k !== 'list' && !(node instanceof SVGElement)) node[k] = v
     else node.setAttribute(k, v === true ? '' : v)
   }
   node.append(...kids.flat(3).filter(x => x !== null && x !== undefined && x !== false))
@@ -52,13 +52,14 @@ addEventListener('scroll', hideTip, { passive: true, capture: true })
 addEventListener('keydown', e => { if (e.key === 'Escape') hideTip() })
 addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) { pointer.x = 0; showTip(tipAt(e.target)) } })
 addEventListener('focusout', hideTip)
+addEventListener('input', hideTip)
 /** After a new drawing the pointer may stand on the same thing, made anew. */
 function keepTip() { if (!tipped || tipped.isConnected) return; const isOn = bubble.className === 'on', words = tipped.dataset.tip, next = pointer.x ? tipAt(document.elementFromPoint(pointer.x, pointer.y)) : tipAt(document.activeElement); if (isOn && next?.dataset.tip === words) tipped = next; else hideTip() }
 const h = (name, props, ...kids) => make(document.createElement(name), props, kids)
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', projects: null, unfolded: new Set(), all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -339,18 +340,24 @@ function browseList() {
     others.length > 0 && h('h3', {}, 'Libraries and tools, from DevDocs'), others.map(p => { const o = { name: p.name, key: p.slug, here: slugs.has(p.slug) ? 1 : 0, of: 1 }; return offer(o, `p-${p.slug}`, isIn(o) ? 'In the library' : `Adds the docs of ${p.name} from DevDocs`, addSet(o)) }))
 }
 const missingSources = () => LANGUAGES.reduce((n, l) => { const has = hasOf(l, state.docs); return n + has.of - has.here }, 0)
-const docRow = (d, title) => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, title ?? `${d.library}${d.version ? ` ${d.version}` : ''}`),
-  h('span', { className: d.state === 'failed' ? 'bad' : 'soft' }, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}, from ${{ devdocs: 'DevDocs', github: 'GitHub', npm: 'npm', pypi: 'PyPI', upload: 'a file' }[d.kind] ?? 'the web'}`)),
-h('select', { tip: TIPS.every, ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, EVERY.map(([n, w]) => h('option', { value: n, selected: n === d.every }, w))),
-h('button', { tip: TIPS.refresh, disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
-h('button', { className: 'quiet', tip: TIPS.removeDocs, onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'))
-/** A language with several sources folds them away. */
+const everyList = (props, now, first) => h('select', props, first && h('option', { value: '', selected: now === null }, first), EVERY.map(([n, w]) => h('option', { value: n, selected: n === now }, w)))
+/** All that can be done with one set of docs. */
+const docTools = d => h('div', { className: 'row' }, d.kind !== 'upload' && everyList({ id: `e-${d.id}`, tip: TIPS.every, ariaLabel: `How often to refresh ${d.library}`, onchange: act(e => ask('PATCH', `/api/docs/${d.id}`, { every: +e.target.value })) }, d.every),
+  h('button', { id: `f-${d.id}`, tip: TIPS.refresh, disabled: d.state === 'reading', onclick: act(() => ask('POST', `/api/docs/${d.id}/refresh`)) }, 'Refresh'),
+  h('button', { id: `x-${d.id}`, className: 'quiet', tip: TIPS.removeDocs, onclick: act(async () => { if (confirm(`Remove ${d.library}${d.version ? ` ${d.version}` : ''} from the library?`)) await ask('DELETE', `/api/docs/${d.id}`) }) }, 'Remove'),
+  /^https?:/.test(d.url) && h('a', { href: d.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page these docs are from' }, 'Where it is from'))
+const TITLES = new Map(LANGUAGES.flatMap(l => l.sources).map(s => [s.library, s.title]))
+/** An entry is one line that opens. A language then shows its sources. */
 function shelfRow(e) {
-  if (e.docs.length === 1) return docRow(e.docs[0], e.isLanguage ? `${e.name}${e.docs[0].version ? ` ${e.docs[0].version}` : ''}` : undefined)
-  const isOpen = local.unfolded.has(e.id), how = readingOf(e.docs), titles = new Map(LANGUAGES.flatMap(l => l.sources).map(s => [s.library, s.title]))
-  return [h('li', {}, h('div', { className: 'grow' }, h('strong', {}, e.name), h('span', { className: 'soft' }, `${e.docs.length} sources${how ? `, ${how}` : ''}`)),
-    h('button', { id: `s-${e.id}`, tip: TIPS.sources, ariaExpanded: String(isOpen), onclick: () => { if (!local.unfolded.delete(e.id)) local.unfolded.add(e.id); draw(true) } }, isOpen ? 'Hide sources' : 'Show sources')),
-  isOpen && h('li', { className: 'inner' }, h('ul', { className: 'list' }, e.docs.map(d => docRow(d, `${titles.get(d.library) ?? d.library}${d.version ? ` ${d.version}` : ''}`))))]
+  const isOpen = local.unfolded.has(e.id), isBad = e.docs.some(d => d.state === 'failed'), only = e.docs.length === 1 && e.docs[0]
+  return h('li', { className: 'short' }, h('button', { id: `s-${e.id}`, className: 'line', tip: TIPS.sources, ariaExpanded: String(isOpen), onclick: () => { if (!local.unfolded.delete(e.id)) local.unfolded.add(e.id); draw(true) } }, h('span', { className: 'title' }, `${e.name}${only.version ? ` ${only.version}` : ''}`), h('span', { className: isBad ? 'bad' : 'soft' }, entryWords(e))),
+    isOpen && h('div', { className: 'whole stack' }, only.error && h('p', { className: 'bad' }, only.error), only ? docTools(only) : h('ul', { className: 'list tight' }, e.docs.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, `${TITLES.get(d.library) ?? d.library}${d.version ? ` ${d.version}` : ''}`), h('span', { className: d.state === 'failed' ? 'bad' : 'soft' }, docWords(d))), docTools(d))))))
+}
+const FEW = 25
+function shelfList() {
+  const all = shelfBy(shelfOf(state.docs), local.seek, local.doing), some = local.isWhole ? all : all.slice(0, FEW)
+  return h('div', { className: 'stack', id: 'shelf' }, all.length === 0 && state.docs.length > 0 && none(local.seek.trim() ? `Nothing in the library fits ${local.seek.trim()}.` : local.doing === 'failed' ? 'Nothing failed.' : 'Nothing is being read.'), h('ul', { className: 'list' }, some.map(shelfRow)),
+    all.length > FEW && h('div', {}, h('button', { id: 'whole-shelf', tip: TIPS.wholeShelf, ariaExpanded: String(!!local.isWhole), onclick: () => { local.isWhole = !local.isWhole; draw(true) } }, local.isWhole ? 'Show fewer' : `Show all ${all.length}`)))
 }
 function projectList() {
   const p = local.projects
@@ -359,27 +366,28 @@ function projectList() {
 }
 const docs = () => [
   h('div', { className: 'stack' }, top('Docs for all your AI tools', 'add-docs'),
-    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(); if (!q) return; local.hits = { q, in: $('#in').value, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent($('#in').value)}`) }; draw(true) }) },
+    h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(), typed = $('#in').value.trim(), library = typed && state.docs.find(d => d.library.toLowerCase() === typed.toLowerCase())?.library; if (!q) return; if (library === undefined) throw new Error(`There is no ${typed} in the library.`); local.in = library; local.hits = { q, in: library, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent(library)}`) }; draw(true) }) },
       h('input', { id: 'q', className: 'grow', type: 'search', placeholder: 'Search the docs', ariaLabel: 'Search the docs', tip: TIPS.query }),
-      h('select', { id: 'in', ariaLabel: 'Library', tip: TIPS.library }, h('option', { value: '' }, 'All libraries'), [...new Set(state.docs.map(d => d.library))].map(l => h('option', { value: l, selected: l === local.hits?.in }, l))), h('button', { className: 'main', tip: TIPS.search }, 'Search')),
+      h('input', { id: 'in', type: 'search', className: 'in', ariaLabel: 'Library', tip: TIPS.library, placeholder: 'All libraries', autocomplete: 'off', value: local.in ?? '', list: 'libraries' }), h('datalist', { id: 'libraries' }, [...new Set(state.docs.map(d => d.library))].map(l => h('option', { value: l }))), h('button', { className: 'main', tip: TIPS.search }, 'Search')),
     state.engine !== 'ready' && h('p', { className: 'soft', role: 'status' }, 'The docs engine is starting. This takes a few seconds.')),
   local.hits && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Results for ${local.hits.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.hits = null; draw(true) } }, 'Clear')),
     local.hits.all.length === 0 && h('p', {}, 'Nothing was found. Try other words.'),
     local.hits.all.map(r => h('article', { className: 'hit' }, h('h3', {}, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page this passage is from' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/')), h('pre', {}, r.text)))),
   h('div', { className: 'cols' },
-    h('section', { className: 'stack' }, h('h2', {}, 'Library'), state.docs.length === 0 && h('p', { className: 'soft' }, 'Nothing here yet. Add docs, or let an AI tool add what it needs.'),
-      readingOf(state.docs) && h('p', { className: 'soft', role: 'status' }, `${readingOf(state.docs)}. ${state.isFull ? 'Less than 1 GB is free on the disk, so nothing new is begun.' : 'You can leave this page meanwhile.'}`),
-      h('ul', { className: 'list' }, shelfOf(state.docs).map(shelfRow))),
+    h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Library'), state.docs.length > 0 && h('span', { className: 'soft' }, `${shelfOf(state.docs).length} in it`)), state.docs.length === 0 && h('p', { className: 'soft' }, 'Nothing here yet. Add docs, or let an AI tool add what it needs.'),
+      readingOf(state.docs) && h('p', { className: 'soft', role: 'status' }, `${readingOf(state.docs)}. ${state.isFull ? 'Less than 1 GB is free on the disk, so nothing new is begun.' : state.docs.some(d => d.state === 'reading' || d.state === 'waiting') ? 'You can leave this page meanwhile.' : ''}`),
+      state.docs.length > 0 && [h('div', { className: 'row' }, h('input', { id: 'seek', className: 'grow', type: 'search', placeholder: 'Find in the library', ariaLabel: 'Find in the library', tip: TIPS.seek, value: local.seek, oninput: e => { local.seek = e.target.value; $('#shelf').replaceWith(shelfList()) } }),
+        h('div', { className: 'pick' }, [['all', 'All'], ['failed', 'Failed'], ['reading', 'Being read']].map(([k, w]) => h('button', { id: `d-${k}`, tip: TIPS.doing, ariaPressed: String(local.doing === k), onclick: () => { local.doing = k; draw(true) } }, w)))),
+      shelfList(), h('div', { className: 'field', tip: TIPS.everyAll }, h('label', { htmlFor: 'every-all' }, 'How often all are read again'), everyList({ id: 'every-all', onchange: act(async e => { if (e.target.value === '') return; const n = +e.target.value; e.target.blur(); await ask('PATCH', '/api/docs', { every: n }); toast('Set for all docs') }) }, sameEvery(state.docs), 'Differs from one to the other'))]),
     h('section', { className: 'stack' }, h('h2', {}, 'Add docs'),
       h('form', { className: 'stack', onsubmit: act(async () => { await add($('#source').value.trim(), { version: $('#version')?.value.trim() ?? '' }); local.add = ''; local.projects = null; draw(true) }) },
         field('Name or address', 'source', { tip: TIPS.source, required: true, value: local.add, autocomplete: 'off', placeholder: 'C#, react, owner/repo, npm:zod, https://...', oninput: e => { local.add = e.target.value; local.projects = null; $('#offers').replaceWith(offerList()); $('#projects').replaceWith(projectList()); $('#add').textContent = addWords() } }), offerList(),
         h('div', { className: 'row' }, h('button', { id: 'add', className: 'main', tip: TIPS.add }, addWords()),
           h('button', { type: 'button', id: 'find-project', tip: TIPS.findProject, onclick: act(async () => { const q = $('#source').value.trim(); if (!q) return $('#source').focus(); local.projects = { q, all: await ask('GET', `/api/github?q=${encodeURIComponent(q)}`) }; $('#projects').replaceWith(projectList()) }) }, 'Search GitHub'),
-          foldIn('add-more', 'add-more', 'Version or file', TIPS.addMore)),
+          foldIn('add-more', 'add-more', 'Version or file', TIPS.addMore), foldIn('browse', 'browse', 'Browse all', TIPS.browse)),
         opened.has('add-more') && [field('Version, if you need a certain one', 'version', { tip: TIPS.version, placeholder: 'Newest' }),
           h('div', { className: 'field', tip: TIPS.file }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) }))],
         projectList()),
-      h('div', {}, foldIn('browse', 'browse', 'Browse all', TIPS.browse)),
       opened.has('browse') && [browseList(),
         missingSources() > 0 && h('div', {}, h('button', { id: 'all-languages', tip: TIPS.allLanguages, onclick: act(async () => { const n = missingSources(); if (!confirm(`Add ${n} sources of ${LANGUAGES.length} languages? Reading them all takes hours and several GB on the server’s disk. It goes on in the background.`)) return; const { added } = await ask('POST', '/api/languages', {}); toast(`${added} sources wait to be read`) }) }, `Add every language (${missingSources()} sources)`))]))]
 

@@ -54,6 +54,23 @@ export function shelfOf(docs) {
   }
   return [...shelf.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
 }
+/** What of the library is shown: by a part of the name or of where it is from, and by how it is doing. What failed stands first. */
+export function shelfBy(shelf, find = '', state = 'all') {
+  const f = find.trim().toLowerCase(), isBad = e => e.docs.some(d => d.state === 'failed'), is = { all: () => true, failed: isBad, reading: e => e.docs.some(d => ['reading', 'waiting'].includes(d.state)) }[state]
+  const some = shelf.filter(e => is(e) && (!f || [e.name, ...e.docs.flatMap(d => [d.library, d.url ?? ''])].some(n => n.toLowerCase().includes(f))))
+  return [...some.filter(isBad), ...some.filter(e => !isBad(e))]
+}
+const FROM = { devdocs: 'DevDocs', github: 'GitHub', npm: 'npm', pypi: 'PyPI', upload: 'a file' }
+/** One set of docs in a few words: how it is doing, or how old it is and where it is from. */
+export const docWords = d => d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}, from ${FROM[d.kind] ?? 'the web'}`
+/** An entry of the library in one line. */
+export function entryWords(e) {
+  if (e.docs.length === 1) return docWords(e.docs[0])
+  const how = readingOf(e.docs), last = Math.max(0, ...e.docs.map(d => d.last ?? 0))
+  return [`${e.docs.length} sources`, how || `read ${ago(last || null)}`].join(', ')
+}
+/** The rhythm all of them have, or null where they differ. Files are read once only. */
+export function sameEvery(docs) { const all = new Set(docs.filter(d => d.kind !== 'upload').map(d => d.every)); return all.size === 1 ? [...all][0] : null }
 /** How the reading goes, in a line, or '' where nothing is left to read. */
 export function readingOf(docs) {
   const n = s => docs.filter(d => d.state === s).length, [now, then, bad] = [n('reading'), n('waiting'), n('failed')]

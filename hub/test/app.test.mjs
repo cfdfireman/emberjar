@@ -69,7 +69,7 @@ test('docs, from adding to taking away', async t => {
   const doc = async () => (await h.ask('GET', '/api/state')).json.docs.find(x => x.id === d.id)
   await till(async () => (await doc()).state === 'ready')
   const hits = (await h.ask('GET', '/api/search?q=x&library=a/b')).json; assert.equal(hits[0].url, 'https://docs.example.com/a/b/one')
-  assert.equal((await h.ask('PATCH', `/api/docs/${d.id}`, { every: 30 })).json.docs[0].every, 30); assert.equal((await h.ask('PATCH', `/api/docs/${d.id}`, { every: 5 })).status, 404)
+  assert.equal((await h.ask('PATCH', `/api/docs/${d.id}`, { every: 30 })).json.docs[0].every, 30); assert.equal((await h.ask('PATCH', `/api/docs/${d.id}`, { every: 5 })).status, 404); assert.equal((await h.ask('PATCH', '/api/docs', { every: 1 })).json.docs[0].every, 1); assert.equal((await h.ask('PATCH', '/api/docs', { every: 5 })).status, 400)
   await h.ask('POST', `/api/docs/${d.id}/refresh`); await till(async () => (await doc()).state === 'ready'); assert.ok((await h.engine()).asked.some(a => a.name === 'refresh_version'))
   assert.equal((await h.ask('DELETE', `/api/docs/${d.id}`)).json.docs.length, 0); assert.equal((await h.ask('DELETE', `/api/docs/${d.id}`)).status, 404)
   assert.deepEqual((await h.ask('POST', '/api/upload?name=notes.md', Buffer.from('# hi'))).json, { source: 'upload:notes.md' }); assert.equal((await h.ask('POST', '/api/upload', 'x')).status, 400)

@@ -43,6 +43,7 @@ test('docs are read, followed to the end, and read again when due', async t => {
   later(6 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 0)
   later(DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1)
   await done(); assert.equal(docs.setEvery(d.id, 0), true); assert.equal(docs.setEvery(d.id, 3), false); assert.equal(docs.setEvery('x', 7), false)
+  docs.save({ ...docs.get(d.id), id: 'f'.repeat(16), kind: 'upload', every: 0 }); assert.equal(docs.setAll(30), true); assert.deepEqual([docs.get(d.id).every, docs.get('f'.repeat(16)).every], [30, 0], 'not a file'); assert.equal(docs.setAll(3), false); await docs.remove('f'.repeat(16)); docs.setEvery(d.id, 0)
   later(99 * DAY); await done(); assert.equal(calls.filter(c => c[0] === 'refresh_version').length, 1)
   assert.equal(docs.refresh('0'.repeat(16)), false)
 })
@@ -364,4 +365,15 @@ test('failed docs say why when they are searched', async t => {
 test('cutting closes a code block, and only results are taken for results', () => {
   assert.match(cut('a\n```js\nlet a\nlet b\nlet c\n```', 18), /let a\n```\n\[cut/); assert.match(cut('x'.repeat(50), 10), /^x{10}\n/)
   assert.deepEqual(parse('No results'), [])
+})
+
+test('what is taken away while its reading begins stays away, and a rhythm chosen meanwhile stays too', async t => {
+  let meanwhile = () => {}
+  const { docs, calls, done, jobs } = make(t, { does: { scrape_docs: async () => { await meanwhile(); return `started with ID: ${JOB}.` }, get_job_info: async () => { await meanwhile(); return `Status: ${jobs.status}\n  Error: broken site` } } })
+  let id; meanwhile = () => docs.remove(docs.list()[0]?.id ?? '')
+  ;({ id } = await docs.add({ source: 'https://docs.example.com/guide' })); await Promise.all(docs.busy)
+  assert.equal(docs.get(id), null); assert.deepEqual(calls.slice(-2).map(c => c[0]), ['cancel_job', 'remove_docs'], 'nor does the engine go on with it')
+  // Taken away while one asks how it goes, whether it then ended well or not.
+  for (const status of ['completed', 'failed']) { jobs.status = status; meanwhile = () => {}; ({ id } = await docs.add({ source: 'https://docs.example.com/guide' })); await Promise.all(docs.busy); assert.equal(docs.get(id).state, 'reading'); meanwhile = () => docs.remove(id); await docs.tick(); await Promise.all(docs.busy); assert.equal(docs.get(id), null, status) }
+  jobs.status = 'completed'; meanwhile = () => { docs.setAll(30) }; ({ id } = await docs.add({ source: 'https://docs.example.com/guide' })); await done(); assert.deepEqual([docs.get(id).state, docs.get(id).every], ['ready', 30])
 })

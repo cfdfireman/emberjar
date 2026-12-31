@@ -371,6 +371,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
       setups.ask(id, { tools, docs: withDocs, off, history: keep, first }); status.tell()
       return send(r, 202, { ok: true })
     }
+    if (is('PATCH', '/api/docs')) { if (!docs.setAll((await json(q)).every)) throw new Refused(400, 'Docs are read again every 1, 7 or 30 days, or never.'); return send(r, 200, state()) }
     if (is('POST', '/api/docs')) { const { source, library, version: v, every, maxPages } = await json(q); return send(r, 200, await docs.add({ source, library, version: v, every, maxPages })) }
     if (is('POST', '/api/languages')) {
       const { names } = await json(q)

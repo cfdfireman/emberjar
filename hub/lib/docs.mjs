@@ -92,6 +92,8 @@ export class Docs {
   list() { return listJson(this.registry).sort((a, b) => a.library.localeCompare(b.library) || a.version.localeCompare(b.version)) }
   get(id) { return /^[0-9a-f]{16}$/.test(id) ? readJson(join(this.registry, id + '.json')) : null }
   save(doc) { writeJson(join(this.registry, doc.id + '.json'), doc) }
+  /** Saves how its reading goes. Meanwhile it may have been taken away, then it stays away, or got another rhythm. False where it is gone. */
+  put(doc) { const now = this.get(doc.id); if (now) this.save({ ...doc, every: now.every }); return Boolean(now) }
 
   /** DevDocs' list of ready-made docs, looked up once a day. */
   async presets() {
@@ -190,7 +192,7 @@ export class Docs {
   /** Read by an earlier version, which stopped at a thousand pages without a word, or three links deep. */
   isShort(doc) { return doc.last !== null && (doc.kind === 'web' && indexOf(doc.url) ? !doc.index : doc.kind === 'devdocs' ? doc.pages === undefined : doc.kind !== 'upload' && KNOWN.has(doc.url) && doc.depth === undefined) }
   /** What was read before stays searchable. The next try is a whole period away, unless only a restart came between: then it is taken up again soon. */
-  fail({ next, ...doc }, why, isCut = false) { this.save({ ...doc, ...(next && { drop: [...(doc.drop ?? []), next] }), state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
+  fail({ next, ...doc }, why, isCut = false) { this.put({ ...doc, ...(next && { drop: [...(doc.drop ?? []), next] }), state: 'failed', job: '', tried: this.now(), error: why.slice(0, 300), cuts: isCut ? (doc.cuts ?? 0) + 1 : 0 }) }
   /** A reading that a restart ended. One that ends so again and again may be what brings the engine down. */
   isCut(doc) { return doc.state === 'failed' && doc.cuts > 0 && doc.cuts <= 3 }
   async read(doc, isNew) {
@@ -229,7 +231,7 @@ export class Docs {
     }
     if (doc.kind === 'npm' || doc.kind === 'pypi') {
       const { file, version, isSame } = await this.fetchPackage(doc)
-      if (isSame && !isNew) return this.save({ ...doc, state: 'ready', last: this.now(), error: '' })
+      if (isSame && !isNew) return this.put({ ...doc, state: 'ready', last: this.now(), error: '' })
       // Another version is another file, which is nothing to refresh from.
       Object.assign(doc, { got: version }); isWhole = true
       url = pathToFileURL(file).href
@@ -245,7 +247,10 @@ export class Docs {
     const said = isWhole ? await whole() : await this.engine.call('refresh_version', which).catch(e => { if (NOTHING.test(e.message)) return whole(); throw e })
     const job = /ID:\s*([0-9a-f-]{36})/i.exec(said)?.[1]
     if (next && !job) throw new Error('The docs engine did not begin to read.')
-    this.save({ ...doc, ...(next && { next }), state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })
+    if (this.put({ ...doc, ...(next && { next }), state: job ? 'reading' : 'ready', job: job ?? '', last: job ? doc.last : this.now(), error: '' })) return
+    // Taken away before the engine had begun: nothing of it is to stay there either.
+    if (job) await this.engine.call('cancel_job', { jobId: job }).catch(() => {})
+    await this.takeOut(doc, which.library)
   }
 
   /**
@@ -349,7 +354,7 @@ export class Docs {
       // Unsure is not empty: it is asked again at the next look.
       try { isEmpty = await this.isEmpty(doc) } catch { return }
       if (isEmpty) this.fail({ ...doc, last: null }, `Nothing to read was found there.${doc.kind === 'web' ? ' Try the address of the docs’ start page.' : ''}`)
-      else this.save({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
+      else this.put({ ...doc, state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
     } else if (state === 'failed' || state === 'cancelled') this.fail(doc, doc.next && SITES.has(doc.kind) ? away(said) : /Error:\s*(.+)/i.exec(said)?.[1] ?? `The reading was ${state}.`)
   }
   /** The new copy is complete: from now on it is the one that is searched, unless hardly anything came. */
@@ -360,7 +365,7 @@ export class Docs {
     // A site that is half away, or shows the same notice everywhere, brings only a few pages. One that really became smaller does so twice.
     if (!doc.fresh && had >= 10 && size * 2 < had && !(Math.abs(size - doc.thin) <= size * 0.1)) return this.fail({ ...doc, thin: size }, `Only ${size} of ${had} pages could be read, so what was read before stays. If it is as few the next time, they are taken.`)
     const { next, fresh, thin, ...rest } = doc
-    this.save({ ...rest, store: next, drop: [...(doc.drop ?? []), doc.store ?? doc.library], state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
+    this.put({ ...rest, store: next, drop: [...(doc.drop ?? []), doc.store ?? doc.library], state: 'ready', job: '', last: this.now(), error: '', cuts: 0 })
   }
   /** Copies that are no longer needed go. What can't be removed now is at the next look. */
   async tidy() {
@@ -390,6 +395,8 @@ export class Docs {
     this.begin(next, doc.last === null || doc.state === 'failed' || Boolean(doc.whole) || this.isShort(doc))
     return true
   }
+  /** The same rhythm for all. A file that was uploaded has nothing to be read again from. */
+  setAll(every) { if (!EVERY.includes(every)) return false; for (const d of this.list()) if (d.kind !== 'upload' && d.every !== every) this.save({ ...d, every }); return true }
   setEvery(id, every) { const doc = this.get(id); if (!doc || !EVERY.includes(every)) return false; this.save({ ...doc, every }); return true }
   async remove(id) {
     const doc = this.get(id)
