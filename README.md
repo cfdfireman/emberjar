@@ -166,7 +166,7 @@ A command you allow has the credential, and harmful software under your own name
 
 ## Starting tools on tasks
 
-Off until you switch it on at the computer itself, and only with **https**. Then **Run** on the Tasks page has Claude Code or Codex do a task there.
+Off until you switch it on at the computer itself, and only with **https**. It needs tray app 0.19.0 or `emberjar-node` 0.4.0, or later. Then **Run** on the Tasks page has Claude Code or Codex do a task there.
 
 - **The computer decides.** Which projects, which tools and how many at once is set in the tray app's settings, or with `emberjar-node runs on <folder> <claude|codex>`. The hub sends the text of the task, never a command, an option or a path.
 - **You are asked each time** by the tray app, with all that the tool will be told. `emberjar-node` has no window, so naming the folder and the tool there is your yes in advance.
