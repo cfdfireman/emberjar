@@ -67,13 +67,14 @@ try {
   const tool = (id, name, state, word, model, source, lines = [], more = {}) => ({ id, name, state, word, model, source, at: new Date().toISOString(), there: true, lines, ...more })
   const setup = (tools, others = []) => ({ may: true, docs: true, first: true, others, history: 'new', did: '', done: [], tools: tools.map(([id, name, on]) => ({ id, name, on, first: on })) })
   await ask('PUT', '/api/settings', { webLog: true })
+  // Whole numbers: the server takes no fractions of a byte.
   const GB = 1024 ** 3, began = Date.now() + 1000
   const report = async () => {
     const now = Date.now()
-    await ask('POST', '/api/report', { v: 1, app: 'tray 0.18.0', os: 'windows', pc: { cpu: 23, used: 11.4 * GB, memory: 32 * GB, filled: 412 * GB, disk: 931 * GB }, webs: [{ id: 'made-up', at: began, by: 'Claude', what: 'https://registry.npmjs.org/zod/latest', to: 'registry.npmjs.org', why: 'Look up the newest version of zod' }], setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'tray 0.18.0', os: 'windows', pc: { cpu: 23, used: Math.round(11.4 * GB), memory: Math.round(32 * GB), filled: Math.round(412 * GB), disk: Math.round(931 * GB) }, webs: [{ id: 'made-up', at: began, by: 'Claude', what: 'https://registry.npmjs.org/zod/latest', to: 'registry.npmjs.org', why: 'Look up the newest version of zod' }], setup: setup([['claude', 'Claude Code', true], ['codex', 'Codex', true], ['copilot', 'GitHub Copilot', false], ['cursor', 'Cursor', false]], ['android-studio', 'lmstudio']), tools: [
       tool('claude', 'Claude', 'working', 'working', 'Opus 5.6', 'VS Code', [line('head', 0, 'shop', { about: '2 of 4 steps' }), line('done', 0, '2 steps done', { key: 'd' }), line('now', 0, 'Build the cart', { time: '1m 20s · ≈ 50 s left' }), ...crew('build', 'Frontend developer', 'Cart total in the header', '2m · ≈3m left', 42, 'ddnoo', 'Editing Header.tsx'), ...crew('test', 'Tester', 'Tests of the price sum', '1m · ≈1m left', 70, 'dddno', 'Running the tests'), line('open', 0, 'Run the tests', { time: '≈ 1 min' })], { ai: { asked: now, got: now - 9000 } }),
       tool('copilot', 'Copilot', 'waiting', 'needs you', 'gpt-5', 'VS Code'), tool('gemini', 'Gemini', 'idle', 'idle', 'Gemini 3 Pro', 'Gemini CLI')] }, desk)
-    await ask('POST', '/api/report', { v: 1, app: 'node 0.3.0', os: 'linux', pc: { cpu: 8, used: 3.1 * GB, memory: 16 * GB, filled: 96 * GB, disk: 238 * GB }, setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
+    await ask('POST', '/api/report', { v: 1, app: 'node 0.3.0', os: 'linux', pc: { cpu: 8, used: Math.round(3.1 * GB), memory: Math.round(16 * GB), filled: Math.round(96 * GB), disk: Math.round(238 * GB) }, setup: setup([['codex', 'Codex', true], ['opencode', 'OpenCode', true]]), tools: [
       tool('codex', 'Codex', 'working', 'working', 'gpt-5', 'Terminal', [line('head', 0, 'website'), line('now', 0, 'Find the broken link', { time: '35s' }), line('open', 0, 'Fix it')], { ai: { asked: now - 9000, got: now } })] }, laptop)
   }
   const reporting = (async () => { while (!isOver) { await report().catch(() => {}); await pause(1000) } })()
@@ -120,24 +121,27 @@ try {
     page.on('console', m => { if (m.type() === 'error') wrong.push(m.text()) }); page.on('pageerror', e => wrong.push(e.message))
     const end = colorScheme === 'dark' ? '-dark' : ''
     await page.goto('http://emberjar.lan:8420/'); await page.fill('#key', admin); await page.click('#login button'); await page.waitForSelector('.pc'); wrong.length = 0
+    // Without the tooltip of what the mouse stood on last.
+    const still = async () => { await page.mouse.move(2, 400); await page.evaluate(() => document.activeElement?.blur()); await pause(400); return page.screenshot() }
     const open = async name => { await page.evaluate(n => { location.hash = n }, name); await pause(900)
       for (const x of await page.evaluate(() => [...document.querySelectorAll('button,input,select,summary,a')].filter(n => n.checkVisibility() && !n.closest('[data-tip]')).map(n => `${location.hash} ${n.localName} ${n.textContent.slice(0, 40) || n.id}`))) bare.add(x)
       for (const x of await page.evaluate(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode().catch(() => {}) } return [...(document.body.innerText.match(/\[object \w+\]|\bundefined\b|\bNaN\b/g) ?? []).map(w => `${location.hash} says ${w}`), ...[...document.images].filter(i => !i.naturalWidth).map(i => `${location.hash} lacks ${i.src}`)] })) wrong.push(x) }
-    await open('live'); await webp(await page.screenshot(), `live${end}`)
+    await open('live'); await webp(await still(), `live${end}`)
     await page.setViewportSize({ width: 1920, height: 1080 })
     for (let i = 0; i < 3; i++) await call(i % 2 ? codex : claude, 'search_docs', { query: ['keep state between renders', 'lift state up', 'reset state with a key'][i], library: 'react', why: ['The cart forgets its items', 'The header needs the cart total too', 'The form must be empty after an order'][i] })
     call(claude, 'fetch_page', { url: 'https://nodejs.org/api/net.html' }).catch(() => {}); await pause(1600)
     // The page draws itself anew when something moves; a picture taken in that moment is taken again.
-    const flow = async (left = 5) => { try { return await page.locator('[data-id=flow]').screenshot() } catch (e) { if (left === 0 || !/not attached/.test(e.message)) throw e; return flow(left - 1) } }
+    const flow = async (left = 5) => { try { await page.mouse.move(2, 400); return await page.locator('[data-id=flow]').screenshot() } catch (e) { if (left === 0 || !/not attached/.test(e.message)) throw e; return flow(left - 1) } }
     await webp(await flow(), `flow${end}`); await page.setViewportSize({ width: 1240, height: 800 })
-    await open('docs'); await page.fill('#q', 'form actions'); await page.fill('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `docs${end}`)
-    await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await page.screenshot(), `history${end}`)
+    await open('docs'); await page.fill('#q', 'form actions'); await page.fill('#in', 'react'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await still(), `docs${end}`)
+    await open('history'); await page.fill('#hq', 'cart total'); await page.click('#main form .main'); await page.waitForSelector('.hit'); await pause(300); await webp(await still(), `history${end}`)
     await page.click('.hit button'); await page.waitForSelector('.talk'); await open('history'); await page.locator('#main button').first().click(); await pause(300)
-    await open('ask'); await page.waitForSelector('#aq'); await page.fill('#aq', 'How do we round the cart total?'); await page.click('#main form .main'); await page.waitForSelector('.said pre'); await pause(500); await webp(await page.screenshot(), `ask${end}`)
-    await open('costs'); await page.waitForSelector('.bars'); await pause(300); await webp(await page.screenshot(), `costs${end}`)
-    await open('skills'); await page.waitForSelector('.group'); await page.locator('.group summary').first().click(); await open('skills'); await page.fill('#sq', 'write tests for C#'); await page.click('#main form .main'); await page.waitForSelector('.list .switch'); await pause(300); await webp(await page.screenshot(), `skills${end}`)
+    await open('ask'); await page.waitForSelector('#aq'); await page.fill('#aq', 'How do we round the cart total?'); await page.click('#main form .main'); await page.waitForSelector('.said pre'); await pause(500); await webp(await still(), `ask${end}`)
+    await open('costs'); await page.waitForSelector('.bars'); await pause(300); await webp(await still(), `costs${end}`)
+    await open('skills'); await page.waitForSelector('.switch'); await webp(await still(), `skills${end}`); await page.click('#catalogue'); await page.waitForSelector('.group'); await page.locator('.group summary').first().click(); await open('skills'); await page.fill('#sq', 'write tests for C#'); await page.click('#main form .main'); await page.waitForSelector('.list .open'); await pause(300)
     await page.locator('.list .open').first().click(); await page.waitForSelector('pre.text'); await open('skills'); await page.locator('#main button').first().click(); await page.getByRole('button', { name: 'Write one' }).click(); await page.waitForSelector('textarea'); await open('skills'); await page.locator('#main button').first().click(); await page.getByRole('button', { name: 'Clear' }).click()
-    for (const name of ['vault', 'connect', 'activity', 'settings']) { await open(name); await webp(await page.screenshot(), `${name}${end}`) }
+    for (const name of ['vault', 'connect', 'settings']) { await open(name); await webp(await still(), `${name}${end}`) }
+    await open('day'); await page.waitForSelector('.spans'); await webp(await still(), `activity${end}`); await open('activity'); await page.locator('#looks .line').first().click(); await open('activity'); await open('tasks')
     await page.evaluate(() => { location.hash = 'howto' }); await pause(400); await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true })); await open('howto'); await open('about')
     await context.close()
   }

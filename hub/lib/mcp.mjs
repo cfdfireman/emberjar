@@ -125,7 +125,7 @@ export class Mcp {
     switch (name) {
       case 'search_history': {
         const found = this.history.search({ ...a, most: 1200 })
-        if (found.length === 0) return this.history.view().talks === 0 ? 'The history is empty. The person can switch it on for each computer on the History page of the hub.' : 'Nothing was said about that, or not in these words. Try fewer or other words.'
+        if (found.length === 0) return this.history.view().talks === 0 ? 'The history is empty. The person can switch it on for each computer on the Connect page of Emberjar.' : 'Nothing was said about that, or not in these words. Try fewer or other words.'
         return found.map(t => `## ${t.title}\n${about(t)}\nid ${t.id}\n\n${t.passages.map(said).join('\n\n')}`).join('\n\n---\n\n')
       }
       case 'read_conversation': {

@@ -43,7 +43,7 @@ export class Runs {
       id: c.id, name: c.name, projects: c.runner.projects,
       // Only a tool that is connected can tell how its task goes.
       tools: c.runner.tools.flatMap(id => { const k = keys.find(k => k.of === c.id && k.tool === id); return k ? [{ id, name: k.name.split(': ').slice(1).join(': ') }] : [] }),
-      why: !c.isSafe ? 'It reaches this hub without encryption. Set up https first.' : live.filter(r => r.computer === c.id).length >= c.runner.most ? 'It is busy with as many tasks as it may do at once.' : '',
+      why: !c.isSafe ? 'It reaches this server without encryption. Set up https first.' : live.filter(r => r.computer === c.id).length >= c.runner.most ? 'It is busy with as many tasks as it may do at once.' : '',
     }))
   }
   /** The person wants a tool on a computer to do a task. Nothing begins before that computer agrees. */

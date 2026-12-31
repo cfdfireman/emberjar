@@ -71,7 +71,7 @@ export function wordsFor(events, { hasWords = false, more = 0, now = Date.now() 
     const next = `${message && `${message}\n`}${line}${times > 1 ? ` (${times} ${what})` : ''}`
     if (bytes(next) > ROOM) left += times; else message = next
   }
-  return { title: title || 'Emberjar', message: [message, left > 0 && `${message ? 'And ' : ''}${left} more, see the page of your hub.`].filter(Boolean).join('\n'), ...looks }
+  return { title: title || 'Emberjar', message: [message, left > 0 && `${message ? 'And ' : ''}${left} more, see the Live page of Emberjar.`].filter(Boolean).join('\n'), ...looks }
 }
 
 /** What went wrong with ntfy, in one plain sentence without the token or the topic. `isAsked`: it wants fewer messages. */
@@ -88,7 +88,7 @@ function refusal(status, code, hasToken) {
 function unreached(e) {
   const code = String(e?.cause?.code ?? e?.code ?? '')
   if (e?.name === 'TimeoutError') return new Refused('The ntfy server did not answer in time.')
-  if (/^(ENOTFOUND|EAI_AGAIN)$/.test(code)) return new Refused('No server of this name was found. The address may be wrong, or the hub is not on the internet.')
+  if (/^(ENOTFOUND|EAI_AGAIN)$/.test(code)) return new Refused('No server of this name was found. The address may be wrong, or this server is not on the internet.')
   if (/CERT|TLS|SSL|SIGNATURE/.test(code)) return new Refused('The certificate of the ntfy server can not be trusted.')
   return new Refused('The ntfy server can not be reached.')
 }

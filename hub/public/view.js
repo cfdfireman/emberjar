@@ -180,7 +180,7 @@ export const WAYS = {
 export function setupOf(c) {
   const no = why => ({ why, tools: [], switches: [], others: [], isAll: false })
   if (!c.online) return no('Offline. It can be set up once it is on again.')
-  if (!c.setup) return no('Its program is older than this hub. It updates by itself within a few hours.')
+  if (!c.setup) return no('Its program is older than this server. It updates by itself within a few hours.')
   if (!c.setup.may) return no('Its own settings do not let this page set it up.')
   const { tools } = c.setup, switches = [...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs }]), ...(typeof c.setup.first === 'boolean' ? [{ id: 'first', name: 'Look in Emberjar first', on: c.setup.first }] : [])]
   const others = (c.setup.others ?? []).filter(o => OTHERS[o]).map(o => OTHERS[o])
@@ -354,7 +354,7 @@ export const limitsOf = computers => computers.filter(c => c.online).flatMap(c =
 const WHY = {
   changed: ['Status report: something changed', 'A tool started, stopped, took a step or needs you. Looked at once a second, sent only when it is so.'],
   clock: ['Status report: only a running time went on', 'Programs from before tray app 0.13 send these every second while a tool works.'],
-  regular: ['Status report: nothing new', 'Sent every 15 seconds, so that this hub knows the computer is still on.'],
+  regular: ['Status report: nothing new', 'Sent every 15 seconds, so that this server knows the computer is still on.'],
   picture: ['Asked for the data-flow picture', 'Only while its list or island is open there.'],
   docs: ['Lookup for a prompt', 'You sent a prompt, and what fits it was looked up.'],
   history: ['Conversation history', 'New messages, where you switched that on.'],
@@ -366,7 +366,7 @@ const WHY = {
 export function contactOf(contact) {
   const all = (contact?.kinds ?? []).map(k => ({ ...k, title: WHY[k.kind][0], about: WHY[k.kind][1] })), routine = all.filter(k => ['changed', 'clock', 'regular'].includes(k.kind))
   const sum = (of, k) => of.reduce((n, x) => n + x[k], 0), n = sum(routine, 'minute')
-  return { all, words: contact ? `${n === 0 ? 'No status report' : `${n} status report${n === 1 ? '' : 's'}, ${amount(sum(routine, 'minuteBytes'))},`} in the last minute` : 'Nothing since the server started', real: sum(all, 'count') - sum(routine, 'count') - sum(all.filter(k => k.kind === 'picture'), 'count') }
+  return { all, words: contact ? `${n === 0 ? 'No status report' : `${n} status report${n === 1 ? '' : 's'}, ${amount(sum(routine, 'minuteBytes'))},`} in the last minute` : 'Nothing since this server started', real: sum(all, 'count') - sum(routine, 'count') - sum(all.filter(k => k.kind === 'picture'), 'count') }
 }
 /** A report in plain words: a heading and points for each part of it. */
 export function reportOf(raw) {
@@ -445,7 +445,7 @@ export function loadOf(pc) {
   return [pc.cpu !== null && { name: 'Processor', used: pc.cpu, words: '' }, part('Memory', pc.memory), part('Disk', pc.disk)].filter(Boolean)
 }
 /** Small enough for one line: of the server, or of the computer that is named. */
-export const smallLoads = (pc, of = 'the server') => loadOf(pc).map(l => ({ name: l.name === 'Processor' ? 'CPU' : l.name, used: l.used, tip: `${l.name} of ${of}: ${l.used} % in use${l.words && `, ${l.words}`}` }))
+export const smallLoads = (pc, of = 'this server') => loadOf(pc).map(l => ({ name: l.name === 'Processor' ? 'CPU' : l.name, used: l.used, tip: `${l.name} of ${of}: ${l.used} % in use${l.words && `, ${l.words}`}` }))
 const kindOf = l => l.tool === 'automatic lookup' ? 'prompts' : l.tool === 'credential' ? 'vault' : l.tool === WEB ? 'web' : 'tools'
 export const logOf = (log, kind) => log.filter(l => kind === 'all' || kindOf(l) === kind)
 

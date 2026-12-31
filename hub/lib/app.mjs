@@ -123,7 +123,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
 
   async function installer(q, r, url, kind) {
     const code = url.searchParams.get('code') ?? '', app = url.searchParams.get('app') === 'node' ? 'node' : 'tray'
-    if (!CODE.test(code)) throw new Refused(400, 'echo "Get this line from the hub: Add a computer."')
+    if (!CODE.test(code)) throw new Refused(400, 'echo "Get this line from the page Connect of Emberjar, under Add a computer."')
     const wanted = kind === 'sh' ? { X64: 'emberjar-node-linux-x64', ARM64: 'emberjar-node-linux-arm64' } : { X64: app === 'node' ? 'emberjar-node-win-x64.exe' : 'LiveStatusTray.exe' }
     let text = scripts[kind].replaceAll('__HUB__', addressOf(q).replace(/[^\w:/.[\]-]/g, '')).replaceAll('__CODE__', code).replaceAll('__APP__', app)
     for (const [k, name] of Object.entries(wanted)) text = text.replaceAll(`__${k}__`, (await programs.get(name).catch(e => (log(`${name}: ${e.message}`), null)))?.sha256 ?? '')
@@ -178,7 +178,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     if (is('POST', '/api/prove')) {
       const { id, nonce } = await json(q, 10_000)
       const here = `${q.socket.localAddress.replace(/^::ffff:/, '')}:${q.socket.localPort}`, proof = keys.prove(id, nonce, here), { at: safe } = https()
-      if (!proof) throw new Refused(404, 'This hub does not know that computer.')
+      if (!proof) throw new Refused(404, 'This server does not know that computer.')
       // The name of the https address, and that http is good enough, count only with a proof too: anybody on the way could say either.
       return send(r, 200, { proof, ...(safe && { https: keys.prove(id, nonce, safe) }), ...(!(safe && settings.value.onlyHttps) && { plain: keys.prove(id, nonce, `${here} plain`) }) })
     }

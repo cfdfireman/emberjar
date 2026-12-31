@@ -48,10 +48,10 @@ export function checkHttps({ httpsName, httpsProvider, httpsToken } = {}) {
   if (!/^[\x21-\x7e]{16,300}$/.test(token)) throw new Error('Give the whole token as the provider shows it, without spaces.')
   return { name, provider: httpsProvider, token }
 }
-/** An address other computers can reach the hub at. One of IPv4 may come in the clothes of IPv6. */
+/** An address other computers can reach this server at. One of IPv4 may come in the clothes of IPv6. */
 function plainIp(ip) {
   const s = String(ip ?? '').replace(/^::ffff:(?=\d+\.)/i, '')
-  if (!isIP(s) || s.includes('%') || /^(?:0|127|169\.254)\.|^::1?$|^fe80:/i.test(s)) throw new Error(`"${s.slice(0, 60)}" is not an address that other computers can reach the hub at.`)
+  if (!isIP(s) || s.includes('%') || /^(?:0|127|169\.254)\.|^::1?$|^fe80:/i.test(s)) throw new Error(`"${s.slice(0, 60)}" is not an address that other computers can reach this server at.`)
   return s
 }
 const isPrivate = ip => /^(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.|^f[cd][0-9a-f]{2}:/i.test(ip)

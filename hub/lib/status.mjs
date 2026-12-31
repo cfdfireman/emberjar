@@ -82,7 +82,7 @@ export class Status {
         for (const l of t.lines.filter(l => !l.in).slice(0, 30)) out.push(`    ${'  '.repeat(l.depth)}${{ done: '[x] ', open: '[ ] ', now: '[>] ', warn: '[!] ' }[l.mark] ?? ''}${l.text}${l.about ? ` (${l.about})` : ''}${l.time ? `, ${l.time}` : ''}`)
       }
     }
-    return out.join('\n') || 'No computer is paired with this hub that fits.'
+    return out.join('\n') || 'No computer is paired with this server that fits.'
   }
 }
 export const urgency = s => URGENCY.indexOf(s)

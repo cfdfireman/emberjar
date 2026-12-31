@@ -27,7 +27,7 @@ export function createFront(handler, { secure, onlySecure = () => false, name = 
     if (name() && ['GET', 'HEAD'].includes(q.method)) return a.writeHead(308, { ...head, location: to + (q.url.startsWith('/') ? q.url : '/') }).end()
     // The computers move over to it by themselves, once it has proven to be the same hub. Told only when all has arrived: whoever is still
     // sending while the connection closes gets an error in place of the answer.
-    q.on('end', () => a.writeHead(426, { ...head, upgrade: 'TLS/1.2, HTTP/1.1', ...(name() && { 'emberjar-https': to }), 'content-type': 'application/json' }).end(JSON.stringify({ error: name() ? `This hub is only to be reached by https now. Use the address ${to}` : 'This hub is only to be reached by https now.' }))).resume()
+    q.on('end', () => a.writeHead(426, { ...head, upgrade: 'TLS/1.2, HTTP/1.1', ...(name() && { 'emberjar-https': to }), 'content-type': 'application/json' }).end(JSON.stringify({ error: name() ? `This server is only to be reached by https now. Use the address ${to}` : 'This server is only to be reached by https now.' }))).resume()
   })
 
   // What begins a connection of http is node's own. It gets the bare connections and the ones that come out of the encryption, so that

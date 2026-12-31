@@ -130,9 +130,9 @@ test('the queue has an end, and says how many it left out', async t => {
   const w = world(t); w.answer = () => new Response('', { status: 503 })
   for (let i = 0; i < 150; i++) w.alerts.tell({ kind: 'waiting', tool: `Tool ${i}`, computer: 'Desk' }, w.set)
   await w.look(); assert.equal(w.alerts.view().error, 'The ntfy server has a problem of its own (503).'); w.alerts.tell({ kind: 'done', tool: 'X', computer: 'Desk', worked: 5 * MIN }, w.set)
-  w.answer = taken; w.now += 30 * S; await w.look(); assert.equal(w.got[0].title, '99 need you, 1 done'); assert.match(w.got[0].message, /And \d+ more, see the page of your hub\.$/); assert.ok(Buffer.byteLength(w.got[0].message) < 4096)
+  w.answer = taken; w.now += 30 * S; await w.look(); assert.equal(w.got[0].title, '99 need you, 1 done'); assert.match(w.got[0].message, /And \d+ more, see the Live page of Emberjar\.$/); assert.ok(Buffer.byteLength(w.got[0].message) < 4096)
   w.set.alertUrl = ''; w.alerts.pending = []; w.alerts.more = 3; await w.look(); assert.equal(w.alerts.more, 0)
-  assert.deepEqual(wordsFor([], { more: 2 }), { title: 'Emberjar', message: '2 more, see the page of your hub.', priority: 3, tags: ['bell'] })
+  assert.deepEqual(wordsFor([], { more: 2 }), { title: 'Emberjar', message: '2 more, see the Live page of Emberjar.', priority: 3, tags: ['bell'] })
 })
 test('what is wrong, in one sentence each', async t => {
   const w = world(t), said = async (answer, token = '') => { w.set.alertToken = token; w.answer = answer; let e; try { await w.alerts.test() } catch (x) { e = x } assert.equal(w.alerts.view().error, e?.message ?? ''); assert.doesNotMatch(e?.message ?? '', /secret|tk_/); return e?.message }

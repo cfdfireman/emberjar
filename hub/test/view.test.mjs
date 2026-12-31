@@ -213,7 +213,7 @@ test('widgets: who waits, what is at work, and the limits', () => {
 test('what a computer sends is told in plain words', () => {
   const kind = (kind, minute, count = minute) => ({ kind, count, bytes: count * 1000, last: 1, minute, minuteBytes: minute * 1000 })
   const c = contactOf({ since: 0, why: [], at: 0, kinds: [kind('changed', 3), kind('regular', 1), kind('picture', 9), kind('docs', 2)] }); assert.equal(c.words, '4 status reports, 4 KB, in the last minute'); assert.equal(c.real, 2); assert.match(c.all[0].title, /something changed/)
-  assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since the server started', []])
+  assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since this server started', []])
   for (const k of CONTACTS) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 9)
 })
 test('a report is readable, and nothing in it is left out', () => {
@@ -251,7 +251,7 @@ test('system resources in words, and only what is known', () => {
   const GB = 1024 ** 3
   assert.deepEqual(loadOf({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: { used: 375 * GB, all: 931 * GB } }), [{ name: 'Processor', used: 7, words: '' }, { name: 'Memory', used: 33, words: '5.2 of 16 GB' }, { name: 'Disk', used: 40, words: '375 of 931 GB' }])
   assert.deepEqual(loadOf({ cpu: null, memory: null, disk: null }), []); assert.deepEqual(loadOf(null), [])
-  assert.deepEqual(smallLoads({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: null }), [{ name: 'CPU', used: 7, tip: 'Processor of the server: 7 % in use' }, { name: 'Memory', used: 33, tip: 'Memory of the server: 33 % in use, 5.2 of 16 GB' }]); assert.deepEqual(smallLoads(null), [])
+  assert.deepEqual(smallLoads({ cpu: 7, memory: { used: 5.2 * GB, all: 16 * GB }, disk: null }), [{ name: 'CPU', used: 7, tip: 'Processor of this server: 7 % in use' }, { name: 'Memory', used: 33, tip: 'Memory of this server: 33 % in use, 5.2 of 16 GB' }]); assert.deepEqual(smallLoads(null), [])
   const words = reportOf(JSON.stringify({ v: 1, app: 'a', tools: [], pc: { cpu: 3, used: GB, memory: 2 * GB, filled: null, disk: null }, webs: [{ by: 'Claude', what: 'x', to: 'y', why: 'z' }, { by: 'Codex', what: 'x', to: 'y', why: '' }] }))
   assert.deepEqual(words.slice(1).map(p => p.points), [['processor 3 %, memory 1 of 2 GB'], ['Claude: x, at y, because: z', 'Codex: x, at y']])
 })

@@ -8,7 +8,7 @@ import { FILES, sourceOf } from '../lib/docs.mjs'
 import { TOOLS as CALLS } from '../lib/mcp.mjs'
 import { GONE } from '../lib/status.mjs'
 import { CLAIM, KEPT, LONGEST, TRIES } from '../lib/tasks.mjs'
-import { ABOUT, findTasks, HOWTO, pieces, TIPS } from '../public/help.js'
+import { ABOUT, findTasks, HOWTO, MOVED, pieces, TIPS } from '../public/help.js'
 import { GROUPS, MENU } from '../public/view.js'
 
 const root = join(import.meta.dirname, '../..'), read = f => readFileSync(join(root, f), 'utf8')
@@ -117,7 +117,7 @@ test('what happens when the address changes is told the same way everywhere', ()
 })
 test('what is told of the vault is so', () => {
   const vault = read('hub/lib/vault.mjs'), told = JSON.stringify(tasks.filter(i => i.id.startsWith('vault')))
-  assert.match(vault, /TRIES = 5, REST = 10 \* 60_000/); assert.match(told, /After 5 wrong tries the server waits 10 minutes/); assert.match(vault, /HOUR = 3_600_000/)
+  assert.match(vault, /TRIES = 5, REST = 10 \* 60_000/); assert.match(told, /After 5 wrong tries this server waits 10 minutes/); assert.match(vault, /HOUR = 3_600_000/)
   const at = join(root, '../Claude-Live-Status/tray')
   if (existsSync(join(at, 'src/Vault.cs'))) { const s = ['src/Vault.cs', 'src/AskWindow.cs', 'src/Runner.cs', 'cli/emberjar.cs'].map(f => readFileSync(join(at, f), 'utf8')).join(''); for (const part of ['ShortestMaster = 16', 'FromMinutes(5)', 'Refused = 125', 'args[0] == "list"', '"--why"']) assert.ok(s.includes(part), part) }
 })
@@ -133,4 +133,16 @@ test('a box to copy from has a style of its own, so that its button stays inside
 test('no tooltip stands twice, as the later one would take the place of the other', () => {
   const text = readFileSync(new URL('../public/help.js', import.meta.url), 'utf8'), names = [...text.slice(text.indexOf('export const TIPS = {')).matchAll(/(?:^|[{,]\s*)(\w+): (?=['"`])/gm)].map(m => m[1])
   assert.ok(names.length >= Object.keys(TIPS).length); assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [])
+})
+test('one name for each thing: Emberjar, this server, and each page as the menu calls it', () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), app = read('public/app.js'), names = MENU.flatMap(m => m.pages ? Object.values(m.pages) : [m.name])
+  const titles = [...app.matchAll(/\btop\('([^']+)'/g)].map(m => m[1]); assert.ok(titles.length >= 11); assert.deepEqual(titles.filter(t => !names.includes(t)), [])
+  // What the tray app and the code call so may stay: names in [[ ]], and comments.
+  const told = [app, read('public/view.js'), read('public/help.js').replace(/\[\[.*?\]\]/g, ''), read('public/index.html')].join('\n').split('\n').filter(l => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n')
+  assert.deepEqual([...told.matchAll(/.{0,30}\b(?:this|the|your|a) hub\b.{0,30}/gi)].map(m => m[0]).filter(x => !/“The hub does not take|“Let the hub’s page/.test(x)), [])
+})
+test('old links to a task lead to the one it became part of, and links to a page say where they go', () => {
+  const ids = tasks.map(i => i.id); for (const [from, to] of Object.entries(MOVED)) assert.ok(!ids.includes(from) && ids.includes(to), from)
+  const links = texts.flatMap(x => pieces(x)).map(p => p.link).filter(l => l?.startsWith('#') && !l.startsWith('#howto/')); assert.ok(links.length > 20)
+  assert.deepEqual([...new Set(links)].filter(l => !TIPS[l.slice(1).split('/')[0]]), [])
 })

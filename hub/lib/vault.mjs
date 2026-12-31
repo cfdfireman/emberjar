@@ -70,7 +70,7 @@ export class Vault {
       const isRight = ID.test(m.device) && HASH.test(m.token) && (fits(m.token, v.rescue) || fits(m.token, v.master))
       if (!isRight) this.wrong.push(this.now())
       must(isRight, 'That is not right for this vault.')
-      must(known || v.devices.length < MOST.devices, 'There are too many computers in the vault. Remove one on the hub\'s page.')
+      must(known || v.devices.length < MOST.devices, 'There are too many computers in the vault. Remove one on Emberjar\'s page.')
       v.devices = [...v.devices.filter(d => d.id !== m.device), { id: m.device, name: who, state: 'in', made: this.now() }]
       return this.keep()
     }
