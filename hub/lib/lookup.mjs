@@ -86,7 +86,7 @@ export async function lookUp(docs, { prompt, deps, session }, { mayAdd = true, p
   const here = hits.filter(h => h.doc && h.doc.last !== null).slice(0, LIBRARIES), coming = hits.filter(h => h.doc?.state === 'reading' && h.doc.last === null).map(h => h.doc.library)
   const missing = hits.find(h => !h.doc)?.dep
   if (missing && mayAdd && all.filter(d => d.state === 'reading').length < AT_ONCE)
-    try { await docs.add({ source: missing.kind === 'pypi' ? `pypi:${missing.name}` : missing.name, library: missing.name }); coming.push(missing.name) }
+    try { await docs.add({ source: missing.kind === 'pypi' ? `pypi:${missing.name}` : missing.name, library: missing.name, isNpm: missing.kind === 'npm' }); coming.push(missing.name) }
     catch (e) { log(`${missing.name} was not added: ${e.message}`) }
   let clock
   const late = new Promise(done => { clock = setTimeout(done, patience, []) })

@@ -90,7 +90,7 @@ Type what you want read. The hub finds out what it is:
 
 | You type | It reads |
 |---|---|
-| `react` | the DevDocs set, or else what npm or PyPI knows of it |
+| `react` | the DevDocs set, or else the package or project that is best known by that name. Where that is not clear it asks for the address |
 | `owner/repo`, a github.com or gitmcp.io address | the repository |
 | `npm:zod`, `pypi:httpx` | the package, from its registry |
 | `https://docs.example.com/` | the web site, with the pages its `llms.txt` lists. The address of the `llms.txt` itself works too |

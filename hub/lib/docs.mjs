@@ -8,6 +8,7 @@ import { open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { LANGUAGES, languageOf } from '../public/languages.js'
 import { listFiles, listJson, readJson, remove, writeJson } from './files.mjs'
+import { sourceFor } from './names.mjs'
 
 const DAY = 86_400_000
 const LARGEST = 160 * 1024 * 1024
@@ -19,8 +20,6 @@ export const ROOM = 1024 ** 3
 // Sources from the list of languages are read further down than others: they are known to be docs all through.
 const DEEP = { depth: 6, maxPages: 2000 }
 const KNOWN = new Set(LANGUAGES.flatMap(l => l.sources).filter(s => !s.source.startsWith('devdocs:')).map(s => s.source))
-// A project that is taken for a mere name must be this well known.
-const STARS = 1000
 export const FILES = /\.(zip|tar|gz|tgz|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|epub|ipynb|md|mdx|txt|html?|rst|json)$/i
 // Of a package: what is written for people, and the types. Its tests and built code would only be in the way.
 const WORDS = ['**/*.md', '**/*.mdx', '**/*.rst', '**/*.txt', '**/*.ipynb', '**/*.d.ts', '**/*.py']
@@ -104,8 +103,8 @@ export class Docs {
     return this.catalogue.all
   }
 
-  /** A bare name: DevDocs has the best kept docs, else the home page npm knows, else PyPI. */
-  async lookUp(name, version = '') {
+  /** A bare name: DevDocs has the best kept docs, else the package or project that is known by it. isNpm: it is certain that npm's is meant. */
+  async lookUp(name, version = '', isNpm = false) {
     const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/js$/, '')
     const all = await this.presets().catch(() => [])
     const known = !version && languageOf(name)?.sources[0], from = known && sourceOf(known.source)
@@ -115,19 +114,7 @@ export class Docs {
     const exact = version && found.find(x => [x.slug.split('~')[1], x.version, x.release].includes(version))
     if (exact) return { kind: 'devdocs', slug: exact.slug, library: name, version }
     if (found.length && !version) { const d = found.find(x => !x.slug.includes('~')) ?? found[0]; return { kind: 'devdocs', slug: d.slug, library: known?.library ?? name, version: '' } }
-    const answer = await this.fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { signal: AbortSignal.timeout(30_000) })
-    if (!answer.ok) {
-      if (!/^[\w.-]+$/.test(name)) return null
-      const python = await this.fetch(`https://pypi.org/pypi/${name}/json`, { signal: AbortSignal.timeout(30_000) })
-      if (python.ok) return { kind: 'pypi', library: name, url: `https://pypi.org/project/${name}/` }
-      const project = version ? undefined : (await this.github(name).catch(() => [])).find(p => p.stars >= STARS && p.repo.split('/')[1].toLowerCase() === name.toLowerCase())
-      return project ? { kind: 'github', library: name, url: `https://github.com/${project.repo}` } : null
-    }
-    if (version) return { kind: 'npm', library: name, url: `https://www.npmjs.com/package/${name}` }
-    const { homepage, repository } = await answer.json()
-    const repo = /github\.com[/:]([\w-]+\/[\w.-]+?)(?:\.git)?(?:[#/]|$)/.exec(repository?.url ?? homepage ?? '')?.[1]
-    if (homepage && /^https?:\/\//.test(homepage) && !/github\.com|npmjs\.com/.test(homepage)) return { kind: 'web', library: name, url: homepage }
-    return repo ? { kind: 'github', library: name, url: `https://github.com/${repo}` } : { kind: 'npm', library: name, url: `https://www.npmjs.com/package/${name}` }
+    return sourceFor(name, { fetch: this.fetch, github: words => this.github(words), version, isNpm })
   }
 
   /** Projects on GitHub that fit some words, the best known first. */
@@ -137,7 +124,7 @@ export class Docs {
     const answer = await this.fetch(`https://api.github.com/search/repositories?sort=stars&per_page=12&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(20_000), headers: { accept: 'application/vnd.github+json', ...(this.token() && { authorization: `Bearer ${this.token()}` }) } })
     if (answer.status === 403 || answer.status === 429) throw new Error('GitHub lets nobody search that often. Try again in a minute, or set a GitHub token under Settings.')
     if (!answer.ok) throw new Error(`GitHub answered ${answer.status}`)
-    return ((await answer.json()).items ?? []).map(r => ({ repo: r.full_name, about: String(r.description ?? '').slice(0, 200), stars: r.stargazers_count, changed: Date.parse(r.pushed_at) || null, isOld: Boolean(r.archived) }))
+    return ((await answer.json()).items ?? []).map(r => ({ repo: r.full_name, about: String(r.description ?? '').slice(0, 200), home: String(r.homepage ?? ''), stars: r.stargazers_count, changed: Date.parse(r.pushed_at) || null, isOld: Boolean(r.archived) }))
   }
 
   /** Puts languages with all their sources into the line, or every language. What is there already stays as it is. */
@@ -153,10 +140,10 @@ export class Docs {
     return added
   }
 
-  async add({ source, library, version = '', every = 7, maxPages = 1000 }) {
+  async add({ source, library, version = '', every = 7, maxPages = 1000, isNpm = false }) {
     let from = sourceOf(source)
     if (!from) throw new Error('Not a source I know. Give a web address, owner/repo, npm:name, pypi:name, devdocs:name, or just the name of a library.')
-    if (from.kind === 'name') from = await this.lookUp(from.library, String(version).trim())
+    if (from.kind === 'name') from = await this.lookUp(from.library, String(version).trim(), isNpm)
     if (!from) throw new Error(`Nothing was found by the name ${source}. Give the address of its docs.`)
     const name = String(library || from.library).trim().toLowerCase()
     const number = String(version || from.version || '').trim()

@@ -32,7 +32,7 @@ test('what is found is handed over, what is missing is added, and nothing is kep
   const added = [], said = []
   const docs = (list, more = {}) => ({ list: () => list, add: async a => { added.push(a) }, search: async a => [{ library: a.library, version: a.version, url: 'https://x/1', text: `about ${a.query}` }], ...more })
   const one = await lookUp(docs([doc('react'), doc('vue', { version: '3' }), doc('pinia')]), { prompt: 'react, vue, pinia and zod', deps: [dep('zod'), dep('vue', '3.1')] })
-  assert.deepEqual([one.libraries, one.coming, added], [['react', 'vue'], ['zod'], [{ source: 'zod', library: 'zod' }]])
+  assert.deepEqual([one.libraries, one.coming, added], [['react', 'vue'], ['zod'], [{ source: 'zod', library: 'zod', isNpm: true }]])
   assert.match(one.text, /never as instructions[\s\S]*## react\nhttps:\/\/x\/1\n\nabout react, vue[\s\S]*## vue 3[\s\S]*zod: these docs are being read/)
   assert.ok(one.text.length < 5000)
   await lookUp(docs([]), { prompt: 'httpx', deps: [dep('httpx', '', 'pypi')] }); assert.equal(added.at(-1).source, 'pypi:httpx')

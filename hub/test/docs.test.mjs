@@ -247,7 +247,7 @@ test('a reading that is over at once is ready', async t => {
 test('a name with a version: that version, never the newest under its label', async t => {
   const { docs } = make(t)
   assert.deepEqual(await docs.lookUp('vue', '3'), { kind: 'devdocs', slug: 'vue~3', library: 'vue', version: '3' })
-  const other = make(t, { answers: { 'https://registry.npmjs.org/vue': { homepage: 'https://vuejs.org/' } } }).docs
+  const other = make(t, { answers: { 'https://registry.npmjs.org/vue': { homepage: 'https://vuejs.org/' }, 'https://api.npmjs.org/': { downloads: 7e6 } } }).docs
   assert.deepEqual(await other.lookUp('vue', '2.7.16'), { kind: 'npm', library: 'vue', url: 'https://www.npmjs.com/package/vue' })
 })
 test('DevDocs: fetched once, laid down in its own folder only, fetched anew when it changed', async t => {
@@ -265,7 +265,7 @@ test('DevDocs: fetched once, laid down in its own folder only, fetched anew when
   assert.equal(docs.list().find(x => x.library === 'vue').version, '3')
 })
 test('a bare name: DevDocs, else what npm knows of it', async t => {
-  const npm = o => ({ 'https://devdocs.io/docs.json': 500, 'https://registry.npmjs.org/': o })
+  const npm = o => ({ 'https://devdocs.io/docs.json': 500, 'https://registry.npmjs.org/': o, 'https://api.npmjs.org/': { downloads: 7e6 } })
   for (const [about, kind, url] of [[{ homepage: 'https://zod.dev' }, 'web', 'https://zod.dev'], [{ homepage: 'https://github.com/a/b#readme', repository: { url: 'git+https://github.com/a/b.git' } }, 'github', 'https://github.com/a/b'], [{}, 'npm', 'https://www.npmjs.com/package/thing'], [{ homepage: 'https://github.com/c/d#readme' }, 'github', 'https://github.com/c/d']])
     assert.deepEqual(await make(t, { answers: npm(about) }).docs.lookUp('thing'), { kind, library: 'thing', url })
   assert.equal(await make(t).docs.lookUp('nothing-like-it'), null)
@@ -273,6 +273,10 @@ test('a bare name: DevDocs, else what npm knows of it', async t => {
   const py = make(t, { answers: { ...DEVDOCS, 'https://pypi.org/pypi/pydantic/json': {} } }).docs
   assert.deepEqual(await py.lookUp('pydantic'), { kind: 'pypi', library: 'pydantic', url: 'https://pypi.org/project/pydantic/' }); assert.equal(await py.lookUp('@a/pydantic'), null)
   await assert.rejects(make(t).docs.add({ source: 'nothing-like-it' }), /Nothing was found/)
+  // A name that hardly anybody uses is not taken on trust, unless a project lists it as npm's.
+  const rare = make(t, { answers: { ...npm({ homepage: 'https://rare.dev' }), 'https://api.npmjs.org/': { downloads: 3 } } }).docs
+  await assert.rejects(rare.add({ source: 'rare' }), /not clear what rare means/); assert.equal(rare.list().length, 0)
+  assert.equal((await rare.add({ source: 'rare', isNpm: true })).url, 'https://rare.dev')
   assert.equal((await make(t).docs.lookUp('Vue.js')).slug, 'vue~3')
   await assert.rejects(make(t).docs.add({ source: 'two words' }), /Not a source/); await assert.rejects(make(t).docs.add({ source: 'a/b', library: '../x' }), /can not be used/); await assert.rejects(make(t).docs.add({ source: 'upload:none.zip' }), /not uploaded/)
 })
