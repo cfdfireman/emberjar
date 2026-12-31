@@ -81,7 +81,7 @@ export class Tasks {
     if (state === 'open' && this.q.needs.all(t.id).some(n => n.state === 'dropped')) this.halt({ ...t, tries, result, branch })
   }
   halt(t) { this.turn(t, 'stuck'); this.say(t.id, 'Emberjar', 'stuck', 'A task that this one waits for was dropped.') }
-  find(id) { const t = this.q.task.get(id); if (!t) throw new Error('There is no task with that id. list_tasks shows them.'); return t }
+  find(id) { this.expire(); const t = this.q.task.get(id); if (!t) throw new Error('There is no task with that id. list_tasks shows them.'); return t }
 
   /** Keeps all the tasks or none. `after` names others by their key in this call, or tasks of the same plan by their id. */
   plan(who, { title: name, goal, project, tasks, plan = '' }) {
@@ -168,7 +168,6 @@ export class Tasks {
 
   /** What the holder of a claim has to say. `state` is working, finished, stuck or release. */
   update(who, { id, claim, state, text: words = '', branch = '' }) {
-    this.expire()
     const t = this.find(id), said = text(words), now = this.now()
     // The code of a claim that ran out is still good, as long as nobody else has the task.
     if (!t.claim || !isSame(t.claim, hash(claim))) throw new Error(t.state === 'taken' ? `That is not the claim code of this task, which ${t.by} has now. Nothing was changed. Stop work on it, and tell the person what you have done.` : `You do not hold this task: it is ${WORDS[t.state]}. Nothing was changed.`)
@@ -224,6 +223,7 @@ export class Tasks {
   }
   /** One task in full, with the results it stands on and all that happened to it, or null. */
   read(id) {
+    this.expire()
     const t = this.q.task.get(id)
     return t ? { ...this.shape(t), results: this.q.needs.all(id).filter(n => n.result).map(({ title, result, branch }) => ({ title, result, branch })), events: this.q.events.all(id).map(e => ({ ...e })) } : null
   }

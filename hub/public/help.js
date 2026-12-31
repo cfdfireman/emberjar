@@ -269,6 +269,7 @@ export const ABOUT = {
   ],
   tools: { title: 'What a connected AI tool can do here', rows: [
     ['search_history', 'Search what was said earlier, in all tools and on all computers that send it.'], ['read_conversation', 'Read one of those conversations.'], ['save_note', 'Note a decision, a fact or anything else for your other AI tools, and mark what it replaces.'], ['leave_handoff', 'Leave its work for another tool: what is done and what is left.'], ['list_handoffs', 'See which work waits.'], ['take_handoff', 'Take that work over, or mark it as finished.'],
+    ['plan_tasks', 'Split a job into tasks that several AI tools can share.'], ['list_tasks', 'See the plans and how their tasks stand.'], ['take_task', 'Claim a task, so that nobody else does it.'], ['update_task', 'Tell how a task goes on, that it is finished, or that it needs you.'], ['review_task', 'Approve what another tool did, or send it back with the reason.'],
     ['find_skill', 'Look for a guide to the work at hand, among those you switched on.'], ['read_skill', 'Read such a guide, or a file that belongs to it.'],
     ['search_docs', 'Search one library or all of them. One that is not here yet is read in.'], ['read_page', 'Read a whole page that a search found, or only the parts that fit a question.'], ['list_docs', 'List the libraries and their versions.'],
     ['add_docs', 'Add docs by name or address.'], ['fetch_page', 'Read one public web page without keeping it.'], ['agent_status', 'See what your other AI tools are doing, on all computers.'],

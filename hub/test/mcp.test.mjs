@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Mcp, TOOLS, wrong } from '../lib/mcp.mjs'
+import { FEWER, INSTRUCTIONS, Mcp, TOOLS, wrong } from '../lib/mcp.mjs'
 import { NEW } from './kit.mjs'
 
 const calls = []
@@ -76,4 +76,13 @@ test('what is given to a tool is looked at first', () => {
   const of = name => TOOLS.find(t => t.name === name).inputSchema, s = of('search_docs')
   for (const [a, why] of [[null, /object/], [[], /object/], [{}, /missing/], [{ query: 1 }, /text/], [{ query: 'x', odd: 1 }, /not known/], [{ query: 'x', constructor: 1 }, /not known/], [{ query: 'x', limit: 0 }, /from 1/], [{ query: 'x', limit: 11 }, /to 10/], [{ query: 'x', limit: 1.5 }, /integer/], [{ query: 'x', exclude: [1] }, /at most 15/], [{ query: 'x'.repeat(2001) }, /2000/]]) assert.match(wrong(s, a), why)
   assert.equal(wrong(s, { query: 'x', limit: 3, exclude: ['a'] }), null); assert.match(wrong(of('agent_status'), { all: 'yes' }), /boolean/)
+})
+test('a list of objects is looked at too, and what is wrong is told with its number, its key and the field', () => {
+  const { inputSchema: s } = TOOLS.find(t => t.name === 'plan_tasks'), one = { key: 'api', title: 'a', text: 'b' }, of = (...tasks) => wrong(s, { title: 't', tasks })
+  assert.equal(of(one, { ...one, key: 'page', after: ['api'], files: ['x'], to: 'Codex', review: true }), null)
+  for (const [bad, why] of [[of(), /^tasks must be a list of 1 to 20$/], [of(...Array(21).fill(one)), /^tasks must be a list of 1 to 20$/], [wrong(s, { tasks: 'x' }), /^tasks must be a list/], [of(one, { key: 'page', title: 'a' }), /^tasks 2 \(page\): text is missing$/], [of({ title: 'a' }), /^tasks 1: key is missing$/], [of('x'), /^tasks 1: .*object/], [of(null), /^tasks 1: .*object/],
+    [of({ ...one, odd: 1 }), /^tasks 1 \(api\): odd is not known$/], [of({ ...one, after: 'x' }), /\(api\): after must be at most 50 texts/], [of({ ...one, after: [5] }), /at most 50 texts/], [of({ ...one, review: 'yes' }), /review must be of the type boolean/], [of({ ...one, title: 'x'.repeat(301) }), /title must be a text of at most 300/]]) assert.match(bad, why)
+})
+test('the first 512 characters of the instructions, where some tools stop, are only about looking things up', () => {
+  assert.doesNotMatch(INSTRUCTIONS.slice(0, 512), /task from|plan_tasks/); assert.match(INSTRUCTIONS, /call leave_handoff[^\n]+\n[^\n]+plan_tasks, list_tasks, take_task, update_task and review_task/); assert.ok(!FEWER.some(t => /_tasks?$/.test(t.name)), 'too much for a small model')
 })
