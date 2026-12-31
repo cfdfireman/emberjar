@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -138,14 +138,24 @@ test('one-touch setup: what the page offers for a computer, and why it can not',
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
 test('widgets: the usual layout, and each new one in its usual place', () => {
   const usual = arrange(undefined, pcs)
-  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system', 'server'], middle: [A, B, 'contact', 'day'], right: ['flow', 'lanes', 'waiting', 'handoffs', 'costs'], off: ['left', 'limits', 'docs', 'history'] })
-  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['contact', 'day'])
+  assert.deepEqual(usual, { left: ['jar', 'lookups', 'system'], middle: ['waiting', A, B, 'day'], right: ['flow', 'handoffs', 'costs'], off: ['limits', 'docs', 'history'] })
+  assert.deepEqual(arrange({ left: [], right: [], off: [] }, pcs), usual); assert.deepEqual(arrange({}, []).middle, ['waiting', 'day'])
   // Kept is what was chosen; what is gone, twice or unknown is left out; a new computer stands behind the others.
-  const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['server', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
-  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [[A, B, 'contact', 'day'], ['jar', 'lanes', 'waiting', 'handoffs', 'costs']], 'kept with two columns: the computers go to the middle, all else stays');
-  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: [B, 'contact', 'day'], right: ['server', 'flow', 'waiting', 'handoffs', 'costs'], off: ['lanes', 'left', 'limits', 'docs', 'history'] })
-  const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [[B, 'contact', 'day'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('server') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
+  const own = { left: ['flow', 'flow', 'nonsense'], right: [A, 'jar'], off: ['costs', 'pc:' + 'c'.repeat(12)] }, got = arrange(own, pcs)
+  assert.deepEqual(got.left, ['lookups', 'system', 'flow']); assert.deepEqual([got.middle, got.right], [['waiting', A, B, 'day'], ['jar', 'handoffs']], 'kept with two columns: the computers go to the middle, all else stays');
+  assert.deepEqual(arrange({ left: ['jar', A], right: ['server', B, 'flow'], off: ['lanes'] }, pcs), { left: ['jar', 'lookups', 'system', A], middle: ['waiting', B, 'day'], right: ['flow', 'handoffs', 'costs'], off: ['limits', 'docs', 'history'] })
+  const put = arrange({ left: [], middle: [], right: [A], off: [] }, pcs); assert.deepEqual([put.middle, put.right.includes(A)], [['waiting', B, 'day'], true], 'with three it stays where it was put'); assert.ok(got.off.includes('costs') && got.off.includes('limits')); assert.ok(!JSON.stringify(got).includes('nonsense'))
   const all = Object.values(got).flat(); assert.equal(new Set(all).size, all.length); assert.equal(all.length, Object.keys(WIDGETS).length + 1); assert.deepEqual(arrange(got, pcs), got, 'it stays as it is')
+})
+test('widgets: a layout kept before some of them were put together', () => {
+  // Three columns as 0.4.0 kept them, arranged by hand: only what is gone is left out, and nothing else moves.
+  const old = { left: ['lookups', 'server', 'jar'], middle: ['day', B, 'contact', A], right: ['costs', 'lanes', 'waiting', 'flow', 'left'], off: ['handoffs', 'limits', 'docs', 'history', 'system'] }
+  assert.deepEqual(arrange(old, pcs), { left: ['lookups', 'jar'], middle: ['day', B, A], right: ['costs', 'waiting', 'flow'], off: ['handoffs', 'limits', 'docs', 'history', 'system'] })
+  // Two columns, from before 0.1.11.
+  assert.deepEqual(arrange({ left: ['jar', 'server', 'flow'], right: [B, A, 'lanes', 'costs', 'contact', 'waiting', 'handoffs', 'lookups', 'system'], off: ['day', 'left', 'limits', 'docs', 'history'] }, pcs), { left: ['jar', 'flow'], middle: [B, A, 'waiting'], right: ['costs', 'handoffs', 'lookups', 'system'], off: ['day', 'limits', 'docs', 'history'] })
+  // Who had hidden the picture and kept the list has both where the list was; who had hidden the list keeps the picture; and both hidden stays hidden.
+  const only = arrange({ left: ['jar'], middle: ['waiting', A, 'lanes', B, 'day'], right: ['costs'], off: ['flow'] }, pcs); assert.deepEqual([only.middle, only.off.includes('flow')], [['waiting', A, 'flow', B, 'day'], false])
+  assert.ok(arrange({ left: ['jar'], middle: [], right: ['flow'], off: ['lanes'] }, pcs).right.includes('flow')); assert.ok(arrange({ left: ['jar'], middle: [], right: [], off: ['flow', 'lanes'] }, pcs).off.includes('flow'))
 })
 test('widgets: moved by hand, by steps, and off', () => {
   const l = { left: ['jar', 'server'], middle: [], right: [A, 'flow'], off: ['docs'] }, m = { ...l, middle: [B] }
@@ -165,7 +175,6 @@ const at = (name, tools, more) => ({ id: name, name, online: true, tools, ...mor
 test('widgets: who waits, what is at work, and the limits', () => {
   const all = [at('Desk', [is('Claude', 'working', [head('shop', { about: 'done ~14:20', time: 'working', state: 'working' }), head('old', { state: 'idle' }), { mark: 'note', text: 'Session: 91 %', time: 'resets in 2 h' }, { mark: 'note', text: 'Half: 5 % of it', time: '' }, { mark: 'open', text: 'Raise it: 5 %', time: '' }]), is('Copilot', 'waiting')]), at('Lap', [is('Codex', 'working'), is('Gemini', 'waiting', [], { there: false })]), at('Off', [is('Claude', 'waiting')], { online: false })]
   assert.deepEqual(waitingOf(all), [{ computer: 'Desk', name: 'Copilot', state: 'waiting', word: 'waiting', at: 5 }])
-  assert.deepEqual(leftOf(all), [{ computer: 'Desk', name: 'Claude', task: 'shop', about: 'done ~14:20', time: 'working' }, { computer: 'Lap', name: 'Codex', task: 'working', about: '', time: '' }])
   assert.deepEqual(limitsOf(all), [{ computer: 'Desk', name: 'Claude', all: [{ name: 'Session', used: 91, note: 'resets in 2 h' }] }])
 })
 test('what a computer sends is told in plain words', () => {

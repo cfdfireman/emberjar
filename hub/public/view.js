@@ -253,14 +253,10 @@ export const WIDGETS = {
   jar: { name: 'Ember jar', about: 'An ember for each AI tool', at: 'left' },
   lookups: { name: 'Recent lookups', about: 'What your AI tools looked up last, where and why', at: 'left' },
   system: { name: 'System resources', about: 'Processor, memory and disk of your computers', at: 'left' },
-  server: { name: 'This server', about: 'Version, memory and how long it has run', at: 'left' },
+  waiting: { name: 'Needs a look', about: 'Tools that wait for you, go around in circles, hang or have a full memory. Shows only while there is one', at: 'middle' },
   pc: { name: 'Computer', about: 'What the AI tools on a computer are doing', at: 'middle' },
-  flow: { name: 'Data on its way', about: 'The picture of what flows where', at: 'right' },
-  lanes: { name: 'Traffic list', about: 'The same in words, with amounts', at: 'right' },
-  contact: { name: 'What your computers send', about: 'How often, how much, why, and the last report itself', at: 'middle' },
-  waiting: { name: 'Needs a look', about: 'Tools that wait for you, go around in circles, hang or have a full memory', at: 'right' },
+  flow: { name: 'Data on its way', about: 'What flows where, as a picture and as a list', at: 'right' },
   day: { name: 'Your day', about: 'When which AI tool worked today', at: 'middle' },
-  left: { name: 'Time left', about: 'What is at work and when it may be done', at: 'off' },
   handoffs: { name: 'Handoffs', about: 'Work one AI tool left for another', at: 'right' },
   costs: { name: 'Costs', about: 'What today’s tokens cost at the makers’ API prices', at: 'right' },
   limits: { name: 'Usage limits', about: 'How much of your plans is used, on all computers', at: 'off' },
@@ -274,6 +270,8 @@ export function arrange(saved, computers) {
   const known = new Set(usual.map(u => u.id)), seen = new Set(), out = {}
   // Kept when there were only two columns: what now usually stands in the middle goes there from the right one, and all else stays.
   if (saved?.right && !saved.middle) { const isMiddle = id => usual.find(u => u.id === id)?.at === 'middle'; saved = { ...saved, middle: saved.right.filter(isMiddle), right: saved.right.filter(id => !isMiddle(id)) } }
+  // The list of the traffic was a widget of its own. Who had only that one now has it with its picture, in the same place.
+  if (saved?.off?.includes('flow') && COLUMNS.some(at => saved[at]?.includes('lanes'))) saved = Object.fromEntries(Object.entries(saved).map(([at, all]) => [at, all.filter(id => id !== 'flow').map(id => id === 'lanes' ? 'flow' : id)]))
   for (const at of [...COLUMNS, 'off']) out[at] = (saved?.[at] ?? []).filter(id => known.has(id) && !seen.has(id) && seen.add(id))
   usual.forEach(({ id, at }, i) => {
     if (seen.has(id)) return
@@ -309,11 +307,6 @@ export const timeOf = (l, seen, now = Date.now()) => l.runs > 0 ? [span(l.runs +
 export const warningsOf = computers => computers.filter(c => c.online).flatMap(c => shown(c).flatMap(t => { let task = ''; return (t.lines ?? []).flatMap(l => { if (l.mark === 'head') task = l.text; return l.mark === 'warn' ? [{ computer: c.name, name: t.name, task, text: l.text }] : [] }) }))
 const atWork = (computers, is) => computers.filter(c => c.online).flatMap(c => shown(c).filter(is).map(t => ({ computer: c.name, tool: t })))
 export const waitingOf = computers => atWork(computers, t => ['waiting', 'maybe', 'error'].includes(t.state)).map(({ computer, tool: t }) => ({ computer, name: t.name, state: t.state, word: t.word, at: t.at }))
-/** What is at work, each session with what is known of its end. */
-export const leftOf = computers => atWork(computers, t => t.state === 'working').flatMap(({ computer, tool: t }) => {
-  const heads = t.lines.filter(l => l.mark === 'head' && (l.state === null || l.state === 'working'))
-  return heads.length ? heads.map(l => ({ computer, name: t.name, task: l.text, about: l.about, time: l.time })) : [{ computer, name: t.name, task: t.lines.find(l => l.mark === 'now')?.text ?? t.word, about: '', time: '' }]
-})
 /** The limits of the plans, as the tray app tells them: one line for each window. */
 export const limitsOf = computers => computers.filter(c => c.online).flatMap(c => shown(c).map(t => ({ computer: c.name, name: t.name, all: t.lines.flatMap(l => { const m = l.mark === 'note' && /^(.{1,60}): (\d{1,4}) %$/.exec(l.text); return m ? [{ name: m[1], used: +m[2], note: l.time }] : [] }) }))).filter(t => t.all.length > 0)
 
