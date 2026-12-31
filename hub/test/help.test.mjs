@@ -46,6 +46,17 @@ test('a step that opens a page behind a tab says under which entry of the menu i
   for (const e of under) for (const [id, name] of Object.entries(e.pages)) for (const l of links.filter(l => l.link === `#${id}`)) { looked++; assert.equal(l.text, `${e.name}, ${name}`) }
   assert.ok(looked > 8)
 })
+test('on a narrow screen a button opens the whole menu', () => {
+  const html = read('hub/public/index.html'), narrow = read('hub/public/style.css').match(/@media\(max-width:820px\)\{(.+)/)[1]
+  // The button stands right before the menu: the style that opens it, and the way of the keyboard, need that.
+  assert.match(html, /<button id="more" type="button" aria-expanded="false" aria-controls="menu">.+<\/button>\s+<nav id="menu" aria-label="Menu"><\/nav>/)
+  assert.match(narrow, /#more\{display:flex\}#menu\{display:none/); assert.match(narrow, /#more\[aria-expanded=true\]\+#menu\{display:grid\}/)
+})
+test('nothing on a page has the name of a page', () => {
+  // The browser would jump to it, and into it, when its entry of the menu is pressed.
+  const ids = [...read('hub/public/app.js').matchAll(/\bid: '([\w-]+)'|field\((?:'[^']*'|[^,]+), '([\w-]+)'/g)].map(m => m[1] ?? m[2]), names = new Set(MENU.flatMap(e => Object.keys(e.pages)))
+  assert.ok(ids.length > 40); assert.deepEqual(ids.filter(i => names.has(i)), [])
+})
 test('the page draws every page the menu has, and no other', () => {
   const drawn = read('hub/public/app.js').match(/const PAGES = \{(.+?)\}/)[1].split(',').map(p => p.split(':')[0].trim())
   assert.deepEqual(drawn.sort(), MENU.flatMap(e => Object.keys(e.pages)).sort())

@@ -680,7 +680,7 @@ const dayPage = () => { const day = local.dayAt ?? today(); dayOf(day); const { 
   const to = d => () => { local.dayAt = d === today() ? null : d; draw(true) }, list = view?.computers.flatMap(c => c.tools.flatMap(t => t.stretches.map(x => ({ ...x, name: t.name, computer: c.name })))).sort((a, b) => b.from - a.from) ?? []
   return h('section', { className: 'stack' }, top('Your day', 'day'), h('div', { className: 'row' }, h('div', { className: 'pick' },
     h('button', { id: 'day-before', tip: TIPS.dayBefore, ariaLabel: 'The day before', disabled: at >= all.length - 1, onclick: to(all[at + 1]) }, '←'),
-    h('select', { id: 'day', ariaLabel: 'Day', tip: TIPS.dayPick, onchange: e => to(e.target.value)() }, all.map(d => h('option', { value: d, selected: d === day }, d === today() ? 'Today' : new Date(dayRange(d).from).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })))),
+    h('select', { id: 'day-pick', ariaLabel: 'Day', tip: TIPS.dayPick, onchange: e => to(e.target.value)() }, all.map(d => h('option', { value: d, selected: d === day }, d === today() ? 'Today' : new Date(dayRange(d).from).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })))),
     h('button', { id: 'day-after', tip: TIPS.dayAfter, ariaLabel: 'The day after', disabled: at <= 0, onclick: to(all[at - 1]) }, '→'))),
   !view ? none('Looking…') : timeline(view, false),
   list.length > 0 && h('details', { open: isOpen, ontoggle: e => { if (e.currentTarget.open) opened.add('stretches'); else opened.delete('stretches') } }, h('summary', { tip: TIPS.asList }, `As a list, ${list.length} ${list.length === 1 ? 'stretch' : 'stretches'}`), h('ul', { className: 'list tight' }, list.slice(0, 200).map(x => entry(`${x.name} on ${x.computer}`, stretchWords(x))), list.length > 200 && h('li', { className: 'soft' }, `And ${list.length - 200} more.`))),
@@ -790,9 +790,20 @@ function links(nav, all) {
 }
 function drawMenu({ menu, tabs }) {
   links($('#menu'), menu.map(m => ({ href: '#' + m.to, name: m.name, tip: m.tip, on: m.isOn && (tabs.length ? 'true' : 'page') })))
-  $('#tabs').hidden = tabs.length === 0; $('#tabs').ariaLabel = menu.find(m => m.isOn).name
+  const on = menu.find(m => m.isOn).name
+  // On a narrow screen the button stands for the menu, and tells where one is.
+  $('#more span').textContent = on; $('#more').ariaLabel = `Menu: ${on}`
+  $('#tabs').hidden = tabs.length === 0; $('#tabs').ariaLabel = on
   links($('#tabs'), tabs.map(t => ({ href: '#' + t.id, name: t.name, tip: t.id, on: t.isOn && 'page' })))
 }
+const more = $('#more')
+function unfold(isOpen) { more.ariaExpanded = String(isOpen) }
+more.addEventListener('click', () => { hideTip(); unfold(more.ariaExpanded !== 'true') })
+// It closes after a choice, by Escape, by a press beside it and when the keyboard goes on to the page.
+$('#menu').addEventListener('click', e => { if (e.target.closest('a') && more.ariaExpanded === 'true') { unfold(false); more.focus({ preventScroll: true }) } })
+addEventListener('keydown', e => { if (e.key === 'Escape' && more.ariaExpanded === 'true') { unfold(false); more.focus({ preventScroll: true }) } })
+addEventListener('pointerdown', e => { if (!e.target.closest?.('#more, #menu')) unfold(false) })
+addEventListener('focusin', e => { if (!e.target.closest?.('#more, #menu')) unfold(false) })
 let drawn = '', isPressed = false
 // A button that is being pressed must not be replaced under the finger.
 addEventListener('pointerdown', () => { isPressed = true })
@@ -831,7 +842,7 @@ async function open() {
   events.onmessage = e => { state = JSON.parse(e.data); $('#lost').hidden = true; draw() }
   events.onerror = () => { $('#lost').hidden = false; if (events?.readyState === EventSource.CLOSED) setTimeout(() => { if (state) open().catch(() => {}) }, 4000) }
 }
-told($('.name'), TIPS.home); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
+told($('.name'), TIPS.home); told(more, TIPS.menu); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
 addEventListener('hashchange', () => { if (state) { const isSame = placeNow().page === page; if (!isSame) { local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary, #tabs a')) $('#main').focus({ preventScroll: true }) } })
 $('#login').addEventListener('submit', async e => {
   e.preventDefault()
