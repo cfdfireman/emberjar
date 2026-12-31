@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, planOf, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -419,7 +419,7 @@ const handoffs = () => { handed(); const all = local.notes?.all ?? [], open = al
 // --- tasks ---
 /** The plans, asked for anew when something has happened, and with them the task that is open. */
 function boarded() {
-  const { stamp } = state.tasks
+  const stamp = `${state.tasks.stamp} ${state.runs.stamp}`
   if (local.board?.stamp === stamp) return
   local.board = { stamp, plans: local.board?.plans ?? null }
   Promise.all([ask('GET', '/api/tasks'), local.job && ask('GET', `/api/tasks/${local.job.id}`).catch(() => null)]).then(([plans, job]) => { local.board.plans = plans; if (local.job && local.job.id === job?.id) local.job = job; if (page === 'tasks') { before = ''; draw() } }, () => { local.board = null })
@@ -430,12 +430,18 @@ const decide = (t, what) => act(async () => {
   if (what === 'back' && !text) { $('#why')?.focus(); throw new Error('Say what is missing or wrong first.') }
   if (what === 'open' && t.state === 'taken' && !confirm(`Take “${t.title}” away from ${t.by}? What it still reports is refused then.`) || what === 'drop' && !confirm(`Drop “${t.title}”? Tasks that wait for it are then stuck until you decide on them.`)) return
   local.job = await ask('PUT', `/api/tasks/${t.id}`, { do: what, text }); draw(true) })
+const runRow = r => { const v = runOf(r); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, v.title), h('span', { className: 'soft' }, v.about), r.tail && h('details', {}, h('summary', { tip: TIPS.runTail }, 'The last it wrote'), h('pre', {}, r.tail))), h('span', { className: v.look }, v.state),
+  v.isLive && h('button', { id: `stop-${r.id}`, tip: TIPS.stopRun, onclick: act(async () => { if (!confirm(`Stop ${v.title}? What it did so far stays on its branch.`)) return; await ask('DELETE', `/api/runs/${r.id}`); local.job = await ask('GET', `/api/tasks/${r.task}`); draw(true) }) }, 'Stop')) }
+const runsOf = t => { const v = runnersOf(t, state.runs.can, state.runs.live)
+  return [t.runs.length > 0 && [h('strong', {}, 'Runs'), h('ul', { className: 'list tight' }, t.runs.map(runRow))], v.why && h('p', { className: 'soft' }, v.why),
+    v.all.length > 0 && h('div', { className: 'pick' }, v.all.map(c => h('button', { id: `run-${c.computer}-${c.tool}`, tip: TIPS.runTask, onclick: act(async () => { local.job = await ask('POST', `/api/tasks/${t.id}/run`, { computer: c.computer, tool: c.tool }); toast('Asked. The computer has to agree first'); draw(true) }) }, c.words)))] }
 const jobOf = t => h('div', { className: 'job stack' },
   h('div', { className: 'said' }, h('span', { className: 'soft' }, 'What to do'), h('p', {}, t.text)),
   t.files.length > 0 && h('p', { className: 'soft' }, `Files: ${t.files.join(', ')}`),
   t.needs.length > 0 && h('p', { className: 'soft' }, `Stands on: ${t.needs.map(n => `${n.n}. ${n.title}`).join('; ')}`),
   t.result && h('div', { className: 'said user' }, h('span', { className: 'soft' }, `What ${t.by} says it did`), h('p', {}, t.result)),
   h('ul', { className: 'list tight' }, t.events.toReversed().slice(0, 30).map(e => h('li', {}, h('div', { className: 'grow' }, h('span', { className: 'soft' }, `${eventOf(e)}, ${ago(e.at)}`), e.text && e.text !== t.result && h('span', { className: 'worded' }, e.text))))),
+  runsOf(t),
   t.state === 'review' && h('div', { className: 'field', tip: TIPS.whyTask }, h('label', { htmlFor: 'why' }, 'Your word on it'), h('textarea', { id: 'why', rows: 3 })),
   h('div', { className: 'pick' }, taskOf(t).can.map(k => { const [words, tip, look] = DO[k]; return h('button', { id: `${k}-${t.id}`, className: look, tip: TIPS[tip], onclick: decide(t, k) }, k === 'open' && t.state === 'taken' ? 'Take back' : words) })))
 const taskRow = t => { const v = taskOf(t), isOpen = local.job?.id === t.id

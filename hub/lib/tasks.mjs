@@ -15,7 +15,7 @@ const TEXT = 12_000, EVENTS = 200
 // A step that has had no answer for a while (maybe) is mostly a long build.
 const BUSY = ['working', 'waiting', 'maybe']
 const title = v => line(mask(line(v, 2000)), 160), text = v => mask(body(v)).trim().slice(0, TEXT)
-const hash = code => createHash('sha256').update(String(code)).digest('hex')
+export const hash = code => createHash('sha256').update(String(code)).digest('hex')
 const isSame = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const letters = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const pathOf = f => f.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
@@ -132,15 +132,24 @@ export class Tasks {
   }
   /** What the computers are at, as status.view() has it: a tool that can be seen at its work keeps its claim for a while longer. */
   look(computers) {
-    const now = this.now()
     for (const t of this.q.taken.all()) {
-      const until = Math.min(now + CLAIM, t.heard + LONGEST)
-      // One that has run out is over, and the others are written once a minute at most.
-      if (t.until <= now || until - t.until < MINUTE) continue
       const key = this.key(t.key), pc = key?.of && computers.find(c => c.id === key.of && c.online)
-      if (pc && pc.tools.some(x => x.id === key.tool && x.there && BUSY.includes(x.state))) this.q.extend.run(until, t.id)
+      if (pc && pc.tools.some(x => x.id === key.tool && x.there && BUSY.includes(x.state))) this.extend(t)
     }
     this.expire()
+  }
+  extend(t) {
+    const now = this.now(), until = Math.min(now + CLAIM, t.heard + LONGEST)
+    // One that has run out is over, and the others are written once a minute at most.
+    if (t.until > now && until - t.until >= MINUTE) this.q.extend.run(until, t.id)
+  }
+  /** The program that does it is still at work, as its computer says. `claim` is the hash that is kept. */
+  seen(id, claim) { const t = this.q.task.get(id); if (t?.state === 'taken' && t.claim === claim) this.extend(t) }
+  /** The program has ended, and its tool said nothing of how the task stands. Work goes to review, also where none was asked for, as nobody vouches for it. */
+  settle(who, id, claim, { isWork, text: words, branch }) {
+    const t = this.q.task.get(id), said = text(words)
+    if (!t?.claim || t.claim !== claim) return
+    this.all(() => { this.turn(t, isWork ? 'review' : 'stuck', { branch: t.branch || branch, ...(isWork && { result: said }) }); this.say(id, who.name, isWork ? 'finished' : 'stuck', said) })
   }
 
   /** The tasks somebody could begin now, in the order of their plans. */

@@ -4,7 +4,8 @@ import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, planOf, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { RUNS } from '../lib/runs.mjs'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -158,7 +159,7 @@ test('what a computer sends is told in plain words', () => {
   const c = contactOf({ since: 0, why: [], at: 0, kinds: [kind('changed', 3), kind('regular', 1), kind('picture', 9), kind('docs', 2)] }); assert.equal(c.words, '4 status reports, 4 KB, in the last minute'); assert.equal(c.real, 2); assert.match(c.all[0].title, /something changed/)
   assert.equal(contactOf({ kinds: [kind('clock', 1)] }).words, '1 status report, 1 KB, in the last minute'); assert.equal(contactOf({ kinds: [kind('changed', 0, 5)] }).words, 'No status report in the last minute'); assert.deepEqual([contactOf(null).words, contactOf(null).all], ['Nothing since the server started', []])
   assert.deepEqual(besides([{ name: 'Desk', contact: { kinds: [kind('changed', 2)] } }, { name: 'New', contact: null }]), ['Desk: 2 status reports, 2 KB, in the last minute'])
-  for (const k of CONTACTS) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 8)
+  for (const k of CONTACTS) assert.ok(contactOf({ kinds: [kind(k, 1)] }).all[0].about, k); assert.equal(CONTACTS.length, 9)
 })
 test('a report is readable, and nothing in it is left out', () => {
   const raw = JSON.stringify({ v: 1, app: 'tray 0.13.0', os: 'windows', setup: { history: 'new', tools: [{ name: 'Codex', on: true }, { name: 'Cursor', on: false }] }, tools: [{ name: 'Claude', state: 'working', word: '', model: 'Opus', source: 'VS Code', at: '2026-12-28T12:00:00Z', there: true, web: { asked: 1000, got: 0, bytes: 5000 }, ai: { asked: 0, got: 1000 }, lines: [{ text: 'shop', depth: 0, about: '1 of 2', time: '' }, { text: 'Build', depth: 1, time: '5s' }] }, { name: 'Codex', there: false }] })
@@ -269,6 +270,16 @@ test('tasks: how each stands, whose it is, and what the person can do with it', 
   const plan = (...states) => planOf({ tasks: states.map(state => ({ state })) }); assert.deepEqual(plan('done', 'taken', 'review', 'stuck', 'open', 'dropped'), { isOver: false, share: 20, words: '1 of 5 done, 1 at work, 2 need you' }); assert.deepEqual([plan('done', 'dropped').isOver, plan('dropped').share, plan('review', 'open').words], [true, 100, '0 of 2 done, 1 needs you'])
   assert.deepEqual([eventOf({ by: 'Codex', what: 'finished' }), eventOf({ by: 'You', what: 'taken back' }), eventOf({ by: 'X', what: 'new' })], ['Codex finished it', 'You took it back', 'X new'])
   for (const tool of ['plan_tasks', 'list_tasks', 'take_task', 'update_task', 'review_task']) { const l = lookupOf({ tool, ok: true, about: 'x' }); assert.ok(l.deed !== tool && l.isTold && /task board, nothing went to the internet/.test(l.where), tool) }
+})
+test('runs of a task: how each went, and who could be started', () => {
+  const run = (state, more) => runOf({ name: 'Codex', pc: 'Desk', state, stop: false, word: '', commits: 0, cost: 0, approved: '', ran: '', base: '', ended: 0, started: 0, asked: 1000, ...more }, 61_000)
+  assert.deepEqual(run('asked'), { title: 'Codex on Desk', state: 'waits for the computer to agree', look: 'soft', isLive: true, about: '1 min ago' }); assert.deepEqual([run('going').isLive, run('going', { stop: true }).isLive, run('going', { stop: true }).state], [true, false, 'is being stopped'])
+  assert.equal(run('done', { commits: 2, cost: .417, approved: 'by hand', ran: 'codex 1.2', base: 'abcdef0123', ended: 1000 }).about, '2 commits, $0.42, agreed to: by hand, codex 1.2, from abcdef01, 1 min ago'); assert.match(run('failed', { word: 'It was ended.', commits: 1 }).about, /^It was ended\., 1 commit, /)
+  assert.deepEqual(['done', 'failed', 'refused', 'stopped', 'lapsed', 'lost'].map(s => run(s).look), ['good', 'bad', 'bad', 'soft', 'bad', 'bad']); for (const s of RUNS) assert.ok(run(s).state, s)
+  const t = { id: 'x', state: 'open', isWaiting: false, project: 'Shop' }, pc = (more = {}) => ({ id: 'd', name: 'Desk', projects: ['shop'], tools: [{ id: 'codex', name: 'Codex' }], why: '', ...more })
+  assert.deepEqual(runnersOf(t, [pc()], []), { all: [{ computer: 'd', tool: 'codex', words: 'Run with Codex on Desk' }], why: '' }); assert.match(runnersOf(t, [pc({ why: 'It is busy.' })], []).why, /^Desk can not start it now\. It is busy/)
+  for (const can of [[], [pc({ projects: ['site'] })]]) assert.match(runnersOf(t, can, []).why, /Take the Emberjar task x/)
+  for (const [task, live] of [[{ ...t, state: 'done' }, []], [{ ...t, isWaiting: true }, []], [t, [{ task: 'x' }]]]) assert.deepEqual(runnersOf(task, [pc()], live), { all: [], why: '' })
 })
 test('https and messages say how they stand', () => {
   const date = () => 'May 1', v = more => ({ state: 'ready', name: 'a.duckdns.org', until: 1, error: '', ...more })

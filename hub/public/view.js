@@ -328,6 +328,7 @@ const WHY = {
   setup: ['Setting up AI tools', 'It fetched a key for one of its tools.'],
   usage: ['Token counts', 'How many tokens the AI tools used, for the costs, and the answer with today’s sum. Asked every 45 seconds.'],
   vault: ['Credentials', 'Someone looked at them there or used one. They come and go locked.'],
+  runs: ['Tasks it does for you', 'It asked which task to start, or told how one goes on.'],
 }
 export function contactOf(contact) {
   const all = (contact?.kinds ?? []).map(k => ({ ...k, title: WHY[k.kind][0], about: WHY[k.kind][1] })), routine = all.filter(k => ['changed', 'clock', 'regular'].includes(k.kind))
@@ -444,7 +445,22 @@ export function planOf(p) {
   const n = (...s) => p.tasks.filter(t => s.includes(t.state)).length, all = p.tasks.length - n('dropped'), done = n('done'), work = n('taken'), need = n('review', 'stuck')
   return { isOver: done === all, share: all ? Math.round(done / all * 100) : 100, words: [`${done} of ${all} done`, work && `${work} at work`, need && `${need} need${need === 1 ? 's' : ''} you`].filter(Boolean).join(', ') }
 }
-const HAPPENED = { planned: 'planned it', taken: 'took it', working: 'goes on', finished: 'finished it', stuck: 'is stuck', release: 'gave it back', expired: 'was not heard of for too long, and lost it', approved: 'approved it', back: 'sent it back', dropped: 'dropped it', opened: 'opened it again', 'taken back': 'took it back' }
+const RUN = { asked: 'waits for the computer to agree', going: 'at work', done: 'ended', failed: 'failed', refused: 'not allowed there', stopped: 'stopped', lapsed: 'not answered in time', lost: 'nothing is heard of it' }
+/** One run of a task: how it went, and what is known of it. `can`: it can be stopped. */
+export function runOf(r, now = Date.now()) {
+  return {
+    title: `${r.name} on ${r.pc}`, state: r.stop && r.state === 'going' ? 'is being stopped' : RUN[r.state], look: ['failed', 'refused', 'lapsed', 'lost'].includes(r.state) ? 'bad' : r.state === 'done' ? 'good' : 'soft', isLive: ['asked', 'going'].includes(r.state) && !r.stop,
+    about: [r.word, r.commits > 0 && `${r.commits} ${r.commits === 1 ? 'commit' : 'commits'}`, r.cost > 0 && `$${r.cost.toFixed(2)}`, r.approved && `agreed to: ${r.approved}`, r.ran, r.base && `from ${r.base.slice(0, 8)}`, ago(r.ended || r.started || r.asked, now)].filter(Boolean).join(', '),
+  }
+}
+/** Who could be started on a task. Where nobody can, `why` says what to do in place of that. */
+export function runnersOf(t, can, live) {
+  if (t.state !== 'open' || t.isWaiting || live.some(r => r.task === t.id)) return { all: [], why: '' }
+  const near = can.filter(c => c.projects.some(p => p.toLowerCase() === t.project.toLowerCase())), all = near.filter(c => !c.why).flatMap(c => c.tools.map(x => ({ computer: c.id, tool: x.id, words: `Run with ${x.name} on ${c.name}` })))
+  const busy = near.find(c => c.why)
+  return { all, why: all.length ? '' : busy ? `${busy.name} can not start it now. ${busy.why}` : `No computer starts tools for this project. Say it to one yourself, in the project: “Take the Emberjar task ${t.id}.”` }
+}
+const HAPPENED = { run: 'asked for a run', refused: 'did not allow it', planned: 'planned it', taken: 'took it', working: 'goes on', finished: 'finished it', stuck: 'is stuck', release: 'gave it back', expired: 'was not heard of for too long, and lost it', approved: 'approved it', back: 'sent it back', dropped: 'dropped it', opened: 'opened it again', 'taken back': 'took it back' }
 export const eventOf = e => `${e.by} ${HAPPENED[e.what] ?? e.what}`
 
 // --- the day's timeline ---

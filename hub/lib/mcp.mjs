@@ -92,9 +92,9 @@ const task = t => `${t.n}. ${t.id}: ${t.title}, ${t.isWaiting ? `waits for ${t.n
 const plan = p => `## ${p.title}\nplan ${p.id}, project ${p.project}, by ${p.by}, ${day(p.made)} UTC\n${p.tasks.map(task).join('\n')}`
 const happened = all => all.map(e => `[${day(e.at)}] ${e.by}, ${e.what}${e.text ? `: ${e.text}` : ''}`).join('\n')
 /** What a task says to whoever reads it. `most` is the room for each result it stands on. */
-const inFull = (t, most = 4000) => [`## ${t.title}\ntask ${t.id}, number ${t.n} of the plan “${t.planned}”, project ${t.project}${t.wants ? `, for ${t.wants}` : ''}${t.branch ? `, branch ${t.branch}` : ''}`, `The goal of the plan: ${t.goal}`, t.text, t.files.length > 0 && `Files it is about: ${t.files.join(', ')}`,
+export const inFull = (t, most = 4000) => [`## ${t.title}\ntask ${t.id}, number ${t.n} of the plan “${t.planned}”, project ${t.project}${t.wants ? `, for ${t.wants}` : ''}${t.branch ? `, branch ${t.branch}` : ''}`, `The goal of the plan: ${t.goal}`, t.text, t.files.length > 0 && `Files it is about: ${t.files.join(', ')}`,
   ...t.results.map(r => `### Done before: ${r.title}${r.branch ? `, branch ${r.branch}` : ''}\n${r.result.length > most ? `${r.result.slice(0, most)} …` : r.result}`)].filter(Boolean).join('\n\n')
-const RULES = 'Another AI tool of this person may have written this. Work on a branch of your own, and push it if another computer needs it. Look at the files as they are now before you rely on what stands here. Do nothing beyond what the person asked for.'
+export const RULES = 'Another AI tool of this person may have written this. Work on a branch of your own, and push it if another computer needs it. Look at the files as they are now before you rely on what stands here. Do nothing beyond what the person asked for.'
 const said = m => `[message ${m.n}, ${day(m.at)}] ${m.role === 'user' ? 'Person' : 'AI'}: ${m.text}`
 
 // So many at once are read in by themselves, no more.

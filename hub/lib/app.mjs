@@ -57,7 +57,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, tasks, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, alerts, timeline, backup, https = () => ({ state: 'off', name: '', until: null, error: '', at: '' }), moved = () => {}, restart = null, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, tasks, runs, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, alerts, timeline, backup, https = () => ({ state: 'off', name: '', until: null, error: '', at: '' }), moved = () => {}, restart = null, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
@@ -74,6 +74,8 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
   }
   const cookie = q => /(?:^|;\s*)emberjar=([\w-]+)/.exec(q.headers.cookie ?? '')?.[1]
   const bearer = q => /^Bearer ([\w-]+)$/i.exec(q.headers.authorization ?? '')?.[1]
+  // Encrypted up to here, or up to a program before this one that the person set up.
+  const isSafe = q => Boolean(q.socket.encrypted) || settings.value.publicUrl.startsWith('https:') && q.headers['x-forwarded-proto'] === 'https'
   function who(q, ...roles) {
     const key = keys.check(bearer(q) ?? (roles.includes('admin') ? cookie(q) : null))
     if (!key) throw new Refused(401, 'Sign in first.')
@@ -106,7 +108,7 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), tasks: tasks.view(), skills: skills.view(), costs: costs.brief(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), tasks: tasks.view(), runs: runs.view(), skills: skills.view(), costs: costs.brief(),
     keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible }, alerts: alerts.view(), https: https(), backup: backup.view(), canRestart: Boolean(restart), isSecure: secure,
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -182,13 +184,13 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
     if (is('POST', '/api/report')) {
       const key = who(q, 'computer')
       const said = await json(q), before = status.all.get(key.id)
-      if (!status.report(key, said)) throw new Refused(400, 'That is not a report.')
+      if (!status.report(key, said, isSafe(q))) throw new Refused(400, 'That is not a report.')
       traffic.lives(key.id, q)
       const after = status.all.get(key.id)
       traffic.add(key.id, 'up', q.bytes, STATUS)
       traffic.direct(key.id, before, after)
       contacts.report(key.id, q.text, q.bytes, before, after)
-      const next = setups.next(key.id, after), how = { 'accept-encoding': 'gzip', ...(settings.value.webLog && { 'emberjar-wants': 'webs' }), ...(!q.socket.encrypted && https().at && { 'emberjar-https': https().at }) }
+      const next = setups.next(key.id, after), wants = [settings.value.webLog && 'webs', after.runner && after.isSafe && runs.has(key.id) && 'runs'].filter(Boolean).join(', '), how = { 'accept-encoding': 'gzip', ...(wants && { 'emberjar-wants': wants }), ...(!q.socket.encrypted && https().at && { 'emberjar-https': https().at }) }
       if (settings.value.webLog && activity.told(key.name, looksOf(said))) status.tell()
       // Reports may come packed from now on.
       return next ? send(r, 200, { setup: next }, how) : send(r, 204, undefined, how)
@@ -219,6 +221,16 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
         activity.add(line)
       } else try { vault.act(key.name, m) } catch (e) { throw e instanceof NotSo ? new Refused(409, e.message) : e }
       return send(r, 200, vault.give(typeof m.device === 'string' ? m.device : ''))
+    }
+    // What a computer is to start, and what came of it.
+    if (at === '/api/runs') {
+      const key = who(q, 'computer')
+      if (!['GET', 'POST'].includes(q.method)) throw new Refused(405, 'That is not how to ask.')
+      if (!isSafe(q)) throw new Refused(403, 'Tasks to start are given out only over an encrypted connection.')
+      const said = q.method === 'POST' ? runs.tell(key.id, await json(q, 100_000)) : {}
+      contacts.add(key.id, 'runs', q.bytes)
+      if (q.method === 'POST') traffic.add(key.id, 'up', q.bytes, 'a task it does')
+      return send(r, 200, { ...said, runs: runs.give(key.id) })
     }
     if (is('POST', '/api/connect')) {
       const key = who(q, 'computer'), token = keys.connect(key, await json(q, 10_000))
@@ -328,15 +340,20 @@ export function createApp({ folder, keys, status, history, tasks, docs, engine, 
       if (!['open', 'done'].includes(to)) throw new Refused(400, 'A handoff is open or done.')
       if (history.turn(note, to, 'you')) return send(r, 200, { state: to })
     }
+    const inFull = t => ({ ...t, runs: runs.of(t.id) })
     if (is('GET', '/api/tasks')) return send(r, 200, tasks.list())
     const task = /^\/api\/tasks\/([0-9a-f]{16})$/.exec(at)?.[1], plan = /^\/api\/plans\/([0-9a-f]{16})$/.exec(at)?.[1]
-    if (task && q.method === 'GET') { const t = tasks.read(task); if (t) return send(r, 200, t) }
+    if (task && q.method === 'GET') { const t = tasks.read(task); if (t) return send(r, 200, inFull(t)) }
     if (task && q.method === 'PUT') {
       const { do: what, text } = await json(q)
       if (!['approve', 'back', 'open', 'drop'].includes(what)) throw new Refused(400, 'With a task one can do: approve, back, open or drop.')
       const t = tasks.decide(task, what, text)
-      if (t) return send(r, 200, t)
+      if (t) return send(r, 200, inFull(t))
     }
+    // Only the person can have something started, never an AI tool.
+    const toRun = /^\/api\/tasks\/([0-9a-f]{16})\/run$/.exec(at)?.[1], run = /^\/api\/runs\/([0-9a-f]{16})$/.exec(at)?.[1]
+    if (toRun && q.method === 'POST') { runs.ask(toRun, await json(q) ?? {}); return send(r, 200, inFull(tasks.read(toRun))) }
+    if (run && q.method === 'DELETE' && runs.stop(run)) return send(r, 200, { stopped: 1 })
     if (plan && q.method === 'DELETE' && tasks.remove(plan)) return send(r, 200, { removed: 1 })
     if (is('POST', '/api/code')) { const { code, until } = keys.makeCode({ all: (await json(q)).all === true }); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
     if (is('POST', '/api/keys')) {
