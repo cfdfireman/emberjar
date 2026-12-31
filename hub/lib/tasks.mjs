@@ -145,11 +145,13 @@ export class Tasks {
   }
   /** The program that does it is still at work, as its computer says. `claim` is the hash that is kept. */
   seen(id, claim) { const t = this.q.task.get(id); if (t?.state === 'taken' && t.claim === claim) this.extend(t) }
+  /** Where the work on a task that is taken goes. */
+  on(id, branch) { const t = this.q.task.get(id); this.q.heard.run(t.heard, t.until, branch, id) }
   /** The program has ended, and its tool said nothing of how the task stands. Work goes to review, also where none was asked for, as nobody vouches for it. */
   settle(who, id, claim, { isWork, text: words, branch }) {
     const t = this.q.task.get(id), said = text(words)
     if (!t?.claim || t.claim !== claim) return
-    this.all(() => { this.turn(t, isWork ? 'review' : 'stuck', { branch: t.branch || branch, ...(isWork && { result: said }) }); this.say(id, who.name, isWork ? 'finished' : 'stuck', said) })
+    this.all(() => { this.turn(t, isWork ? 'review' : 'stuck', { branch, ...(isWork && { result: said }) }); this.say(id, who.name, isWork ? 'finished' : 'stuck', said) })
   }
 
   /** The tasks somebody could begin now, in the order of their plans. */

@@ -458,7 +458,7 @@ export function runnersOf(t, can, live) {
   if (t.state !== 'open' || t.isWaiting || live.some(r => r.task === t.id)) return { all: [], why: '' }
   const near = can.filter(c => c.projects.some(p => p.toLowerCase() === t.project.toLowerCase())), all = near.filter(c => !c.why).flatMap(c => c.tools.map(x => ({ computer: c.id, tool: x.id, words: `Run with ${x.name} on ${c.name}` })))
   const busy = near.find(c => c.why)
-  return { all, why: all.length ? '' : busy ? `${busy.name} can not start it now. ${busy.why}` : `No computer starts tools for this project. Say it to one yourself, in the project: “Take the Emberjar task ${t.id}.”` }
+  return { all, why: all.length ? '' : busy ? `${busy.name} can not start it now. ${busy.why}` : `No computer starts tools for this project (How to: Tasks). Say it to one yourself, in the project: “Take the Emberjar task ${t.id}.”` }
 }
 const HAPPENED = { run: 'asked for a run', refused: 'did not allow it', planned: 'planned it', taken: 'took it', working: 'goes on', finished: 'finished it', stuck: 'is stuck', release: 'gave it back', expired: 'was not heard of for too long, and lost it', approved: 'approved it', back: 'sent it back', dropped: 'dropped it', opened: 'opened it again', 'taken back': 'took it back' }
 export const eventOf = e => `${e.by} ${HAPPENED[e.what] ?? e.what}`

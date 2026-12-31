@@ -50,6 +50,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>Sends what is said with the AI tools here, where the person switched that on.</summary>
     public History? History { get; init; }
     public UsageSender? Costs { get; init; }
+    /// <summary>Starts AI tools on tasks, where the person allowed that here.</summary>
+    public Worker? Worker { get; init; }
 
     /// <summary>How it stands, for the settings.</summary>
     public string Word { get; private set; } = "";
@@ -67,7 +69,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>The hubs on this computer's own network.</summary>
     public Task<string[]> Find(CancellationToken stop) => _finder.All(stop);
 
-    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask, Costs?.Run(stop) ?? Task.CompletedTask);
+    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask, Costs?.Run(stop) ?? Task.CompletedTask, Worker?.Run(stop) ?? Task.CompletedTask);
 
     async Task Beats(CancellationToken stop)
     {
@@ -86,9 +88,10 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var state = Setup?.State(now);
         if (now - _measuredAt >= Beat) (_load, _measuredAt) = (_machine.Look(), now);
         var webs = _wantsWebs ? cards.SelectMany(c => c.Lookups.Select(l => (c.Name, l))).ToList() : null;
-        var body = Body(cards, app, state, load: _load, webs: webs);
+        var runner = Worker?.Offer();
+        var body = Body(cards, app, state, load: _load, webs: webs, runner: runner);
         // A clock that only runs on is no news.
-        var news = Body(cards, app, state, !_isApt, webs: webs);
+        var news = Body(cards, app, state, !_isApt, webs: webs, runner: runner);
         var isNew = news != _sent;
         if (!isNew && now - _sentAt < Beat) return false;
         try
@@ -100,8 +103,9 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (answer.IsSuccessStatusCode)
             {
                 var isApt = answer.Headers.TryGetValues("Accept-Encoding", out var forms) && forms.Any(f => f.Contains("gzip"));
-                if (isApt && !_isApt) news = Body(cards, app, state, false, webs: webs);
+                if (isApt && !_isApt) news = Body(cards, app, state, false, webs: webs, runner: runner);
                 _wantsWebs = answer.Headers.TryGetValues("Emberjar-Wants", out var wants) && wants.Any(w => w.Contains("webs"));
+                if (wants is not null && wants.Any(w => w.Contains("runs"))) Worker?.Wake();
                 (_isApt, _sent, _sentAt, _pause, _inVain, Word) = (isApt || _isApt, news, now, First, 0, Good);
                 Reports.Add(new(now, size, isNew, body));
                 Setup?.Keep(now);
@@ -195,12 +199,13 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     public Reports Reports { get; } = new();
 
     /// <summary>The report. Without times it tells whether there is something new.</summary>
-    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null, bool hasTimes = true, Load? load = null, IEnumerable<(string By, Lookup Is)>? webs = null) => JsonSerializer.Serialize(new
+    public static string Body(IReadOnlyList<Card> cards, string app, object? setup = null, bool hasTimes = true, Load? load = null, IEnumerable<(string By, Lookup Is)>? webs = null, object? runner = null) => JsonSerializer.Serialize(new
     {
         v = 1,
         app,
         os = OperatingSystem.IsWindows() ? "windows" : "linux",
         setup,
+        runner,
         pc = load is null ? null : new { cpu = load.Cpu, used = load.Used, memory = load.Memory, filled = load.Filled, disk = load.Disk },
         webs = webs?.Select(w => new { id = w.Is.Id, at = w.Is.At.ToUnixTimeMilliseconds(), by = w.By, what = w.Is.What, to = w.Is.Where, why = w.Is.Why }),
         tools = cards.Select(c => new
@@ -260,6 +265,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar hub.";
             (settings.HubUrl, settings.HubToken, settings.HubPlain) = (url, token, "");
+            // Another hub was allowed to start tools here, not this one.
+            settings.Runs = false;
             return null;
         }
         catch (JsonException) { return "That is not an Emberjar hub."; }

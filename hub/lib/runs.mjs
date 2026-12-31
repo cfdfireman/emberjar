@@ -3,10 +3,11 @@
 // comes no command, no flag and no path, and nothing here can switch it on.
 import { randomBytes } from 'node:crypto'
 import { body, line, mask } from './history.mjs'
-import { inFull, RULES } from './mcp.mjs'
+import { inFull } from './mcp.mjs'
 import { hash } from './tasks.mjs'
 
 const MINUTE = 60_000
+const ALONE = 'Another AI tool of this person may have written this. Look at the files as they are now before you rely on what stands here. Do nothing beyond what is asked for here.'
 /** `asked` waits for the computer, `going` is at work. All others are over. */
 export const RUNS = ['asked', 'going', 'done', 'failed', 'refused', 'stopped', 'lapsed', 'lost']
 /** A request that nobody answered must not start something hours later. And how long a run may be silent before it counts as lost. */
@@ -81,13 +82,15 @@ export class Runs {
       return t ? [{ ...about, project: t.project, title: t.title, text: this.words(t), stop: false }] : []
     })
   }
-  words(t) { return `${inFull(t)}\n\n${RULES}\nYou work alone, and nobody can answer a question. If you can not go on, or something is not allowed, call the Emberjar tool update_task with stuck and say why. Commit your work. When you are done, call it with finished. The id of the task is ${t.id}.` }
+  words(t) { return `${inFull(t)}\n\n${ALONE}\nYou are in a copy of the project already, on the branch ${branchOf(t.id)}. Stay in this folder. What you leave in it is committed for you when you end, so do not commit or push yourself. You work alone, and nobody can answer a question. If you can not go on, or something is not allowed, call the Emberjar tool update_task with stuck and say why. When you are done, call it with finished. The id of the task is ${t.id}.` }
   /** Whether the computer has something to ask for. Told along with each report. */
   has(computer) { return this.q.mine.all(computer).length > 0 }
 
-  /** A word from the computer about one of its runs: `take`, `refuse`, `say` or `end`. */
+  /** A word from the computer about one of its runs: `take`, `refuse`, `say` or `end`. Or `over`: which of these tasks need no copy any more. */
   tell(computer, m) {
     this.look()
+    // Of which tasks the copies can go. One that is not there any more needs none either.
+    if (m?.do === 'over') return { over: (Array.isArray(m.tasks) ? m.tasks : []).slice(0, 200).filter(id => typeof id === 'string' && ['done', 'dropped', undefined].includes(this.tasks.q.task.get(id)?.state)) }
     const run = this.q.run.get(String(m?.run ?? ''))
     if (!run || run.computer !== computer) throw new Error('There is no such run on this computer.')
     const isNew = ['take', 'refuse'].includes(m.do)
@@ -101,6 +104,7 @@ export class Runs {
     let got
     try { if (!key) throw new Error('The tool is not connected with Emberjar any more.'); got = this.tasks.take(key, { id: run.task }) } catch (e) { this.over(run, 'failed', e.message); this.changed(); throw e }
     this.q.start.run(this.now(), this.now(), this.tasks.q.task.get(run.task).claim, line(mask(approved), 200), line(mask(ran), 200), run.id)
+    this.tasks.on(run.task, branchOf(run.task))
     this.changed()
     return { claim: got.claim, text: `${this.words(got)} The claim code is ${got.claim}.` }
   }

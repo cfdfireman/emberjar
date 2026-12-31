@@ -453,7 +453,7 @@ const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`p
     h('div', { className: 'pick' }, v.isOver && h('button', { id: `p-${p.id}`, tip: TIPS.foldPlan, ariaExpanded: String(isOpen), onclick: () => { const k = `plan ${p.id}`; if (!opened.delete(k)) opened.add(k); draw(true) } }, isOpen ? 'Hide its tasks' : 'Show its tasks'),
       h('button', { id: `x-${p.id}`, className: 'quiet', tip: TIPS.dropPlan, onclick: act(async () => { if (!confirm(`Delete the plan “${p.title}” with all its tasks? This can’t be undone.`)) return; await ask('DELETE', `/api/plans/${p.id}`); local.board = null; toast('Deleted'); draw(true) }) }, 'Delete the plan'))) }
 const tasks = () => { boarded(); const all = local.board?.plans
-  return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself.')),
+  return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.')),
     all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned. Tell an AI tool: “Plan this in Emberjar as tasks.” Then tell the same or another one, in the same project: “Take the next Emberjar task.”')),
     ...(all ?? []).toSorted((a, b) => planOf(a).isOver - planOf(b).isOver).map(planCard)] }
 

@@ -6,7 +6,7 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
 - **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search, whichever tool a conversation was held with.
 - **hands work over** from one AI tool to the next, on any computer: what is done, what is left, what did not work.
-- **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result.
+- **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result. A computer can also start Claude Code or Codex on a task when you press **Run**, if you allowed that there: see [Starting tools on tasks](#starting-tools-on-tasks).
 - **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
 - **tells what it costs**, by day, project, tool and computer.
 - **reaches you on your phone** when a tool waits for you, is done or stuck, a planned task needs you, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
@@ -163,6 +163,16 @@ credentials. That is also why they can't be typed on its page. The recovery code
 Windows. The server gives out what these open only to who has shown to know them, and allows 5 wrong tries in 10 minutes.
 
 A command you allow has the credential, and harmful software under your own name on the PC is not kept out. Use tokens you can replace.
+
+## Starting tools on tasks
+
+Off until you switch it on at the computer itself, and only with **https**. Then **Run** on the Tasks page has Claude Code or Codex do a task there.
+
+- **The computer decides.** Which projects, which tools and how many at once is set in the tray app's settings, or with `emberjar-node runs on <folder> <claude|codex>`. The hub sends the text of the task, never a command, an option or a path.
+- **You are asked each time** by the tray app, with all that the tool will be told. `emberjar-node` has no window, so naming the folder and the tool there is your yes in advance.
+- **It works in a copy**, a git worktree on the branch `emberjar/<task id>`. Your own folder is not touched, and nothing is merged. What you have not committed is not in it.
+- **The tools keep their own checks.** Claude Code may edit files in its copy, and what else would need a yes is denied. Codex runs in its sandbox, without the network. The copy is no wall by itself, though: the tool runs as you, and reads what you can read.
+- **Stop** ends the tool and all that it started. So does switching it off, or closing the program.
 
 ## What leaves a computer
 

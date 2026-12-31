@@ -72,6 +72,13 @@ test('of a run only its own computer can tell, and only what fits', t => {
   // The hub starts anew: all is still there, and the page notices.
   const { stamp } = w.runs.view(); w.at += MIN; w.start(); assert.notEqual(w.runs.view().stamp, stamp); assert.equal(w.runs.give('desk')[0].state, 'going'); w.tell(run, 'end', { exit: 0, commits: 1 }); assert.equal(w.task(a).state, 'review')
 })
+test('the copy of a task can go once it is done, dropped or not there any more', t => {
+  const w = world(t), p = w.plan([one('a'), one('b'), one('c'), one('d')]), over = tasks => w.runs.tell('desk', { do: 'over', tasks }).over; assert.deepEqual(over([p.a, p.b, p.c, p.d]), []); const { run, claim } = w.begin(p.a); assert.deepEqual(over([p.a]), [])
+  w.tasks.update(CODEX, { id: p.a, claim, state: 'finished', text: 'Done' }); w.tell(run, 'end', { exit: 0 }); w.tasks.decide(p.b, 'drop'); assert.deepEqual(over([p.a, p.b, p.c, 'f'.repeat(16), 5, null]), [p.a, p.b, 'f'.repeat(16)]); for (const x of [undefined, 'x', {}]) assert.deepEqual(over(x), [])
+})
+test('the task names the branch of the run from the start, and the tool is told not to commit', t => {
+  const w = world(t), { a } = w.plan([one('a')]), { text } = w.begin(a); assert.equal(w.task(a).branch, branchOf(a)); assert.match(text, new RegExp(`on the branch ${branchOf(a)}\\. Stay in this folder`)); assert.match(text, /do not commit or push yourself/); assert.doesNotMatch(text, /Work on a branch of your own/)
+})
 test('what a computer says of itself is cut to what is known', () => {
   const of = runner => clean({ v: 1, tools: [], runner }).runner
   assert.deepEqual(of({ on: true, tools: ['codex', 'codex', 5, ' '], projects: ['shop', 'a\u0000b'], most: 99, command: 'rm' }), { tools: ['codex'], projects: ['shop', 'ab'], most: 4 }); assert.deepEqual(of({ on: true }), { tools: [], projects: [], most: 1 }); for (const r of [undefined, null, 'x', {}, { on: 1 }, { on: false, tools: ['codex'] }]) assert.equal(of(r), null)
