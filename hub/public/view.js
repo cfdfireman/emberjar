@@ -170,18 +170,6 @@ export function snippet(tool, url, key) {
   }
 }
 
-/** The three things the Connect page sets up, side by side. */
-export const PARTS = {
-  heads: ['Add a computer', 'Connect an AI tool', 'Docs without asking'],
-  rows: [
-    ['What it does', 'Shows on the Live page what the AI tools on that computer are doing', 'Lets an AI tool search your docs and earlier conversations, whichever tool they were held with, add missing docs and ask what your other tools are doing', 'Sends docs and earlier conversations that fit along with your prompt, before the AI tool starts'],
-    ['Use it to', 'See which tool is working, which is done and which waits for you', 'Get answers from current docs instead of the AI’s memory', 'Get docs even when the AI would not think of looking'],
-    ['When it acts', 'All the time, in the background', 'When the AI decides to look something up, or when you ask it to. Look in Emberjar first makes that likely', 'When your prompt names a library that your project uses or that is on this hub, or shares telling words with an earlier conversation'],
-    ['Works with', 'Claude, Codex, Gemini CLI, Copilot, Cursor, OpenCode, Cline, Roo, Kilo Code, Hermes, Ollama, LM Studio and Jan', 'All of those but Ollama’s own app, and most others that know MCP: Antigravity, Claude Desktop, Android Studio, JetBrains, Zed, Goose, LM Studio and more', 'Claude Code, Codex and Gemini CLI'],
-    ['Set it up', 'Once on each computer, with one line', 'With the button above, or by hand for each AI tool', 'With the button above. With the tray app it is on by itself'],
-    ['Needs', 'Nothing else', 'Nothing else', 'The computer added first'],
-  ],
-}
 /** The programs that tell this hub about a computer: what each is, and when to choose it. */
 export const WAYS = {
   tray: { name: 'Windows, tray app', where: 'PowerShell', what: 'Live Status Tray, an app by the clock. It shows the status on that computer too, with notifications if you like, and sends it here.', when: 'you sit at this computer. It is the best choice for most Windows computers.' },
@@ -189,19 +177,23 @@ export const WAYS = {
   linux: { name: 'Linux', where: 'a terminal', what: 'The same background program, as a service of your user. There is no tray app for Linux.', when: 'the AI tools run on Linux.' },
 }
 /** What the page can set up on a computer: its AI tools, which of them are ticked, and what the button says; or why it can't. */
-export function setupOf(c, skipped = new Set()) {
-  const no = why => ({ why, items: [], others: [], button: '' })
+export function setupOf(c) {
+  const no = why => ({ why, tools: [], switches: [], others: [], isAll: false })
   if (!c.online) return no('Offline. It can be set up once it is on again.')
   if (!c.setup) return no('Its program is older than this hub. It updates by itself within a few hours.')
   if (!c.setup.may) return no('Its own settings do not let this page set it up.')
-  const items = [...c.setup.tools, ...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs, isSwitch: true }]), ...(typeof c.setup.first === 'boolean' ? [{ id: 'first', name: 'Look in Emberjar first', on: c.setup.first, isSwitch: true }] : [])].map(t => ({ ...t, isTicked: !skipped.has(t.id) }))
+  const { tools } = c.setup, switches = [...(c.setup.docs === null ? [] : [{ id: 'docs', name: 'Docs without asking', on: c.setup.docs }]), ...(typeof c.setup.first === 'boolean' ? [{ id: 'first', name: 'Look in Emberjar first', on: c.setup.first }] : [])]
   const others = (c.setup.others ?? []).filter(o => OTHERS[o]).map(o => OTHERS[o])
-  if (items.every(t => t.isSwitch && !t.on) && c.setup.tools.length === 0) return { ...no(others.length ? 'No AI tool was found there that can be connected from here.' : 'No AI tool was found there.'), others }
-  const ticked = items.filter(t => t.isTicked)
-  return { why: '', items, others, isAll: items.every(t => t.on), button: c.isAsked ? 'Setting up…' : ticked.length === items.length ? 'Connect everything' : `Connect ${ticked.length} of ${items.length}` }
+  if (tools.length === 0 && !switches.some(t => t.on)) return { ...no(others.length ? 'No AI tool was found there that can be connected from here.' : 'No AI tool was found there.'), others }
+  return { why: '', tools, switches, others, isAll: tools.every(t => t.on) }
 }
-/** What to ask for, from what is ticked. */
-export const wantedOf = (items, off = false) => ({ tools: items.filter(t => t.isTicked && !t.isSwitch).map(t => t.id), docs: items.some(t => t.isTicked && t.id === 'docs'), off, ...(items.some(t => t.isTicked && t.id === 'first') && { first: !off }) })
+/** What to ask a computer for, so that one tool or one switch there is on or off. */
+export const switchOf = (id, on) => id === 'first' ? { tools: [], first: on } : id === 'docs' ? { tools: [], docs: true, off: !on } : { tools: [id], off: !on }
+/** The same for all of them at once. The switches go on only with the first tools: later, one that is off was switched off by the person. */
+export function allOf({ tools, switches }, on) {
+  const isWith = id => switches.some(t => t.id === id) && (!on || !tools.some(t => t.on))
+  return { tools: tools.map(t => t.id), docs: isWith('docs'), off: !on, ...(isWith('first') && { first: on }) }
+}
 
 /** How a computer's conversations go to the history: what it can be set to, and what it is now, or why it can't be. */
 export const KEEPS = { off: 'Off', new: 'From now on', all: 'Earlier ones too' }

@@ -113,7 +113,7 @@ test('every tooltip that is asked for is there, and none is left over', () => {
 })
 test('what happens when the address changes is told the same way everywhere', () => {
   const told = JSON.stringify(tasks.find(i => i.id === 'address').more), hub = read('node/providers/Hub.cs')
-  assert.match(hub, /Setup\?\.Follow\(from, to\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/); assert.match(read('hub/public/app.js'), /set it right in the AI tools they connected/)
+  assert.match(hub, /Setup\?\.Follow\(from, to\)/); assert.match(told, /set it right in the AI tools they connected/); assert.match(told, /by hand can’t follow/);
 })
 test('what is told of the vault is so', () => {
   const vault = read('hub/lib/vault.mjs'), told = JSON.stringify(tasks.filter(i => i.id.startsWith('vault')))
@@ -122,6 +122,11 @@ test('what is told of the vault is so', () => {
   if (existsSync(join(at, 'src/Vault.cs'))) { const s = ['src/Vault.cs', 'src/AskWindow.cs', 'src/Runner.cs', 'cli/emberjar.cs'].map(f => readFileSync(join(at, f), 'utf8')).join(''); for (const part of ['ShortestMaster = 16', 'FromMinutes(5)', 'Refused = 125', 'args[0] == "list"', '"--why"']) assert.ok(s.includes(part), part) }
 })
 test('a task is found by words from anywhere in it', () => {
-  assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['meaning', 'costs', 'local', 'local-tools'])
+  assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['which', 'meaning', 'costs', 'local', 'local-tools'])
   assert.ok(findTasks(HOWTO, 'PRIVATE repositories').flatMap(g => g.items).some(i => i.id === 'private-repo')); assert.deepEqual(findTasks(HOWTO, 'no-such-word'), [])
+})
+test('a box to copy from has a style of its own, so that its button stays inside', () => {
+  const app = read('hub/public/app.js'), css = read('hub/public/style.css')
+  const own = /const copied = .*?className: 'stack (\w+)'/.exec(app)[1]; assert.match(css, new RegExp(`\\.${own} \\.soft\\{`))
+  assert.doesNotMatch(css, new RegExp(`\\.${own}\\{[^}]*display:flex`))
 })

@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, PARTS, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, setupOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -59,7 +59,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', seek: '', doing: 'all', isWhole: false, projects: null, unfolded: new Set(), all: true, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -84,7 +84,7 @@ async function copy(words) {
   catch { const t = h('textarea', { value: words }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove() }
   toast('Copied')
 }
-const copied = (words, where) => h('div', { className: 'stack line' }, where && h('p', { className: 'soft' }, where), h('pre', {}, words), h('div', {}, h('button', { onclick: () => copy(words), tip: TIPS.copy }, 'Copy')))
+const copied = (words, where) => h('div', { className: 'stack snip' }, where && h('p', { className: 'soft' }, where), h('pre', {}, words), h('div', {}, h('button', { onclick: () => copy(words), tip: TIPS.copy }, 'Copy')))
 /** The top of a page: what it is, and the way to its steps. */
 const top = (words, id) => h('div', { className: 'row' }, h('h1', { className: 'grow' }, words), h('a', { href: `#howto/${id}`, tip: TIPS.help }, 'How to'))
 const field = (label, id, { tip, ...props }) => h('div', { className: 'field', tip }, h('label', { htmlFor: id }, label), h('input', { id, ...props }))
@@ -246,7 +246,7 @@ const SHOWN = {
   costs: () => { const c = state.costs; return c.week === 0 && c.local === 0 ? card('Costs', '', none('No tokens were counted in the last 7 days.')) : card('Costs', 'at API prices', h('div', { className: 'row sums' }, h('div', { tip: TIPS.costToday }, h('strong', {}, money(c.today)), h('span', { className: 'soft' }, 'today')), h('div', { tip: TIPS.costWeek }, h('strong', {}, money(c.week)), h('span', { className: 'soft' }, 'in 7 days'))), state.settings.spendDay > 0 && h('p', { className: c.today >= state.settings.spendDay ? 'bad' : 'soft', tip: TIPS.spendDay }, c.today >= state.settings.spendDay ? `Over your limit of ${money(state.settings.spendDay)} a day.` : `Your limit is ${money(state.settings.spendDay)} a day.`), c.local > 0 && none(`${short(c.local)} tokens free on your own computers today.`), h('a', { href: '#costs', tip: TIPS.costs }, 'By project, tool and model')) },
   limits: () => card('Usage limits', '', limitsOf(state.computers).map(t => h('div', { className: 'tool' }, h('div', { className: 'row' }, h('h3', {}, t.name), h('span', { className: 'soft' }, t.computer)), t.all.map(l => h('div', { className: 'limit', tip: TIPS.limit }, h('span', {}, l.name), h('strong', {}, `${l.used} %`), share(l.used), h('span', { className: 'soft' }, l.note))))), limitsOf(state.computers).length === 0 && none('No tool tells its limits right now. Codex does by itself, Claude with the Live Status plugin.')),
   docs: () => { const busy = state.docs.filter(d => d.state !== 'ready'), rest = state.docs.filter(d => d.state === 'ready').sort((x, y) => y.last - x.last); return card('Docs library', `${state.docs.length} in it`, list([...busy, ...rest].slice(0, 6).map(d => entry(`${d.library}${d.version ? ` ${d.version}` : ''}`, d.state === 'reading' ? 'Being read...' : d.state === 'waiting' ? 'Waits for its turn' : d.state === 'failed' ? d.error : `Read ${ago(d.last)}`)), 'Nothing here yet.'), h('a', { href: '#docs', tip: TIPS.docs }, 'All docs')) },
-  history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under History.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
+  history: () => { newest(); const { talks, said: n } = state.history; return card('Conversation history', talks ? `${talks} with ${n} messages` : '', list((local.talks?.all ?? []).slice(0, 5).map(t => h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.openTalk, onclick: e => { location.hash = 'history'; openTalk(t.id)(e) } }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)))), 'Nothing here yet. It is switched on for each computer under Connect.'), h('a', { href: '#history', tip: TIPS.history }, 'All conversations')) },
 }
 /** Behind the figures at the top: what this server is, and its memory. */
 const aboutServer = () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
@@ -408,9 +408,9 @@ const oneTalk = t => [h('div', { className: 'row' }, h('button', { tip: TIPS.bac
   t.before > 0 && h('div', {}, h('button', { tip: TIPS.earlier, onclick: openTalk(t.id) }, 'From the beginning')), h('div', { className: 'talk' }, t.messages.map(words)),
   t.next !== null && h('div', {}, h('button', { tip: TIPS.later, onclick: act(async () => { const more = await ask('GET', `/api/history/${t.id}?from=${t.next}`); local.talk = { ...t, messages: [...t.messages, ...more.messages], next: more.next }; draw(true) }) }, 'Show more'))]
 const oneOf = t => h('li', {}, h('button', { className: 'grow open', tip: TIPS.openTalk, onclick: openTalk(t.id) }, h('strong', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)), h('button', { className: 'quiet', tip: TIPS.forget, ariaLabel: `Delete ${t.title}`, onclick: forget(t) }, 'Delete'))
+const isSureOf = (c, to) => to === 'off' || confirm(`${to === 'all' ? `Send all conversations with the AI tools on ${c.name} to this hub, also earlier ones?` : `Send what is said with the AI tools on ${c.name} from now on to this hub?`} That is what you and the AI write to each other, not commands, their results or files. What looks like a password or key is taken out first, but not every one can be recognized. Every AI tool connected here can then search it.`)
 const setKeep = c => act(async e => { const to = e.target.value, now = c.setup.history
-  const isSure = to === 'off' || confirm(to === 'all' ? `Send all conversations with the AI tools on ${c.name} to this hub, also earlier ones? Every AI tool connected here can then search them.` : `Send what is said with the AI tools on ${c.name} from now on to this hub? Every AI tool connected here can then search it.`)
-  if (!isSure) { e.target.value = now; return }
+  if (!isSureOf(c, to)) { e.target.value = now; return }
   e.target.blur(); await ask('POST', '/api/setup', { id: c.id, tools: [], history: to }); toast(`Asked ${c.name}. This takes a few seconds.`) })
 const history = () => {
   if (local.talk) return oneTalk(local.talk)
@@ -422,11 +422,8 @@ const history = () => {
   had && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Found for ${had.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.past = null; draw(true) } }, 'Clear')), had.all.length === 0 && h('p', {}, 'Nothing was found. Try fewer or other words.'),
     had.all.map(t => h('article', { className: 'hit' }, h('div', {}, h('h3', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)), t.passages.map(words), h('div', {}, h('button', { tip: TIPS.openHere, onclick: openTalk(t.id, t.passages[0].n) }, 'Open here'))))),
   h('div', { className: 'cols' },
-    h('div', { className: 'stack wide' }, handoffs(), h('section', { className: 'stack' }, h('h2', {}, 'Newest'), talks === 0 ? h('p', { className: 'soft' }, 'Nothing here yet. Switch it on for a computer beside this. Notes your AI tools leave for each other come here too.') : h('ul', { className: 'list' }, (local.talks?.all ?? []).map(oneOf)), talks > 50 && h('p', { className: 'soft' }, 'These are the last 50. Search for the others.'))),
-    h('div', { className: 'stack wide' }, h('section', { className: 'stack' }, h('h2', {}, 'Which computers send theirs'), h('p', { className: 'soft' }, 'Off until you switch it on. Sent is what you and the AI write to each other, not commands, their results, files or thinking. What looks like a password or key is taken out first, but not every one can be recognized.'),
-      state.computers.length === 0 && h('p', {}, 'No computer is here yet. ', h('a', { href: '#connect', tip: TIPS.connect }, 'Add one')),
-      h('ul', { className: 'list' }, state.computers.map(c => { const k = keepOf(c); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, k.why || (c.isAsked ? 'Being switched...' : k.now === 'off' ? 'Sends nothing' : 'Sends its conversations'))),
-        !k.why && h('select', { tip: TIPS.keep, ariaLabel: `Conversations on ${c.name}`, disabled: c.isAsked, onchange: setKeep(c) }, k.ways.map(w => h('option', { value: w, selected: w === k.now }, KEEPS[w])))) }))),
+    h('div', { className: 'stack wide' }, handoffs(), h('section', { className: 'stack' }, h('h2', {}, 'Newest'), talks === 0 ? h('p', { className: 'soft' }, 'Nothing here yet. Switch it on for a computer under Connect. Notes your AI tools leave for each other come here too.') : h('ul', { className: 'list' }, (local.talks?.all ?? []).map(oneOf)), talks > 50 && h('p', { className: 'soft' }, 'These are the last 50. Search for the others.'))),
+    h('div', { className: 'stack wide' }, h('section', { className: 'stack' }, h('h2', {}, 'Which computers send theirs'), h('p', { className: 'soft' }, state.computers.filter(c => ['new', 'all'].includes(c.setup?.history)).map(c => c.name).join(', ') || 'None yet. It is off until you switch it on.'), h('div', {}, h('a', { href: '#connect', tip: TIPS.connect }, 'Switch it on or off under Connect'))),
     h('section', { className: 'stack' }, h('h2', {}, 'How long it stays'), h('div', { className: 'field', tip: TIPS.historyDays }, h('label', { htmlFor: 'days' }, 'Keep it'), h('select', { id: 'days', onchange: act(async e => { const n = +e.target.value; if (n > 0 && !confirm(`Delete all that is older than ${n} days, now and from now on? This can’t be undone.`)) { e.target.value = state.settings.historyDays; return } e.target.blur(); state = await ask('PUT', '/api/settings', { historyDays: n }); toast('Saved'); draw(true) }) }, daysOf(state.settings.historyDays).map(([n, w]) => h('option', { value: n, selected: n === state.settings.historyDays }, w)))),
       h('p', { className: 'soft' }, `${talks} conversation${talks === 1 ? '' : 's'} with ${count} message${count === 1 ? '' : 's'}, ${amount(bytes)}. Whoever has a key for AI tools can search them.`),
       computers.length > 0 && h('div', { className: 'pick' }, computers.map(c => h('button', { className: 'quiet', tip: TIPS.forgetPc, onclick: act(async () => { if (confirm(`Delete all ${c.talks} conversations from ${c.name}? This can’t be undone.`)) { await ask('DELETE', `/api/history?computer=${encodeURIComponent(c.name)}`); local.past = null; toast('Deleted') } }) }, `Delete those from ${c.name}`)),
@@ -614,64 +611,50 @@ const vault = () => {
 const TRAY = 'https://github.com/cfdfireman/Claude-Live-Status/tree/main/tray'
 const b = text => h('strong', {}, text)
 const steps = (...all) => h('ol', { className: 'steps' }, all.map(s => h('li', {}, s)))
-const which = () => h('section', { className: 'stack' }, h('h2', {}, 'Which of these do I need?'),
-  h('p', {}, 'This page sets up three things. Each has a job of its own, and they work best together.'),
-  h('table', { className: 'parts' }, h('thead', {}, h('tr', {}, h('td', {}), PARTS.heads.map(t => h('th', { scope: 'col' }, t)))),
-    h('tbody', {}, PARTS.rows.map(([name, ...cells]) => h('tr', {}, h('th', { scope: 'row' }, name), cells.map((c, n) => h('td', {}, h('span', { className: 'of' }, PARTS.heads[n]), c)))))),
-  h('ul', { className: 'plain' },
-    h('li', {}, b('You only want to see what your AI tools are doing: '), 'add the computer.'),
-    h('li', {}, b('You only want better answers: '), 'connect the AI tool.'),
-    h('li', {}, b('You use Claude Code, Codex or Gemini CLI: '), 'set up all three. Docs come along with the prompt, and the AI can search for more.'),
-    h('li', {}, b('You use Cursor, Copilot or another tool: '), 'set up the first two.')))
 /** What was found on a computer but has to be connected there. */
-const byHand = others => others.length > 0 && h('div', { className: 'stack' }, h('p', { className: 'soft' }, 'Also found there, to be connected by hand:'), h('ul', { className: 'plain' }, others.map(o => h('li', {}, b(o.name), o.why ? `: ${o.why}` : [' ', h('button', { className: 'quiet', tip: TIPS.handSteps, onclick: () => { local.tool = o.tool; draw(true); $('#tool').scrollIntoView({ block: 'center' }); $('#tool').focus() } }, 'Show the steps')]))))
-const oneTouch = () => h('section', { className: 'stack' }, h('h2', {}, 'Set up everything'),
-  h('p', {}, 'One press connects every AI tool on a computer with this hub: the program there finds them and gives each its own key. All else in their settings stays, and a copy of each file is kept.'),
-  state.computers.length === 0 ? h('p', {}, b('No computer is here yet. '), 'Add one below. The line there does all of this in one go.')
-    : h('ul', { className: 'list setups' }, state.computers.map(c => { const skipped = local.skipped[c.id] ??= new Set(), v = setupOf(c, skipped)
-      const press = off => act(async () => { await ask('POST', '/api/setup', { id: c.id, ...wantedOf(v.items, off) }) })
-      return h('li', {}, h('div', { className: 'stack' }, h('h3', {}, c.name), v.why ? [h('p', { className: 'soft' }, v.why), byHand(v.others)] : [
-        h('div', { className: 'ticks' }, v.items.map(t => h('label', { className: 'check', tip: t.id === 'docs' ? TIPS.noAsking : t.id === 'first' ? TIPS.first : TIPS.tick }, h('input', { type: 'checkbox', checked: t.isTicked, onchange: () => { if (!skipped.delete(t.id)) skipped.add(t.id); draw(true) } }), h('span', {}, t.name, h('span', { className: t.on ? 'soft on' : 'soft' }, t.isSwitch ? t.on ? ' on' : ' off' : t.on ? ' connected' : ' not connected'))))),
-        c.setup.done.some(d => !d.ok) && h('ul', { className: 'plain' }, c.setup.done.filter(d => !d.ok).map(d => h('li', {}, b(`${d.name}: `), d.word))),
-        c.setup.done.length > 0 && c.setup.done.every(d => d.ok) && h('p', { className: 'soft' }, 'Done. Start a new chat in these tools. In Codex, type /hooks once to allow docs without asking.'),
-        h('div', { className: 'pick' }, h('button', { tip: TIPS.setUp, className: v.isAll ? '' : 'main', disabled: c.isAsked || !v.items.some(t => t.isTicked), onclick: press(false) }, v.button),
-          v.items.some(t => t.on && t.isTicked) && h('button', { className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: e => confirm(`Take this hub out of the ticked tools on ${c.name}?`) && press(true)(e) }, 'Disconnect')), byHand(v.others)])) })),
-  h('p', { className: 'soft' }, '“Look in Emberjar first” adds a few marked lines to each connected tool’s own instructions: search the conversation history and the docs here before anything else. An AI still decides itself what it does. This does not send your conversations. That is switched on for each computer under ', h('a', { href: '#history', tip: TIPS.history }, 'History'), '.'))
+const byHand = others => others.length > 0 && h('div', { className: 'stack' }, h('p', { className: 'soft' }, 'Also found there, to be connected by hand:'), h('ul', { className: 'plain' }, others.map(o => h('li', {}, b(o.name), o.why ? `: ${o.why}` : [' ', h('button', { className: 'quiet', tip: TIPS.handSteps, onclick: () => { local.tool = o.tool; opened.add('by-hand'); draw(true); $('#tool').scrollIntoView({ block: 'center' }); $('#tool').focus() } }, 'Show the steps')]))))
+const asked = c => toast(`Asked ${c.name}. This takes a few seconds.`)
+/** A tick stands for what is so on that computer. To change it, the program there is asked, and tells how it went. */
+const setThere = (c, t, isTool) => act(async e => { const on = e.target.checked; if (!on && isTool && !confirm(`Take this hub out of ${t.name} on ${c.name}?`)) { e.target.checked = true; return } await ask('POST', '/api/setup', { id: c.id, ...switchOf(t.id, on) }); asked(c) })
+const flips = (c, all, isTool) => h('div', { className: 'ticks' }, all.map(t => h('label', { className: 'check', tip: isTool ? TIPS.tick : t.id === 'docs' ? TIPS.noAsking : TIPS.first }, h('input', { type: 'checkbox', id: `t-${c.id}-${t.id}`, checked: t.on, disabled: c.isAsked, onchange: setThere(c, t, isTool) }), h('span', {}, t.name))))
+/** Everything about one computer: its AI tools, what they get from here, and whether what is said there is kept. */
+function machine(c) {
+  const v = setupOf(c), k = keepOf(c), done = (c.setup?.done ?? []).filter(d => d.name !== 'Conversation history'), press = on => act(async () => { if (!on && !confirm(`Take this hub out of all AI tools on ${c.name}?`)) return; await ask('POST', '/api/setup', { id: c.id, ...allOf(v, on) }); asked(c) })
+  return h('section', { className: 'pc machine', id: `m-${c.id}` }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? `on, ${c.app}` : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline')),
+    v.why && h('p', { className: 'soft' }, v.why),
+    v.tools.length > 0 && h('div', {}, h('h3', {}, 'AI tools connected here'), flips(c, v.tools, true)), byHand(v.others),
+    v.switches.length > 0 && h('div', {}, h('h3', {}, 'What they do by themselves'), flips(c, v.switches, false)),
+    !k.why && h('div', { className: 'row' }, h('label', { className: 'grow', htmlFor: `k-${c.id}` }, 'Keep conversations'), h('select', { id: `k-${c.id}`, tip: TIPS.keep, disabled: c.isAsked, onchange: setKeep(c) }, k.ways.map(w => h('option', { value: w, selected: w === k.now }, KEEPS[w])))),
+    k.why && !v.why && h('p', { className: 'soft' }, `Conversations can’t be switched yet. ${k.why}`),
+    done.some(d => !d.ok) && h('ul', { className: 'plain' }, done.filter(d => !d.ok).map(d => h('li', { className: 'bad' }, b(`${d.name}: `), d.word))),
+    c.isAsked ? h('p', { className: 'soft', role: 'status' }, 'Being switched…') : done.length > 0 && done.every(d => d.ok) && h('p', { className: 'soft' }, 'Done. Start a new chat in these tools. In Codex, type /hooks once to allow docs without asking.'),
+    h('div', { className: 'pick' }, !v.why && v.tools.length > 0 && (v.isAll ? h('span', { className: 'grow soft' }, '✓ Everything there is connected') : h('button', { id: `all-${c.id}`, className: 'main', tip: TIPS.setUp, disabled: c.isAsked, onclick: press(true) }, 'Connect everything')),
+      v.tools.some(t => t.on) && h('button', { id: `none-${c.id}`, className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: press(false) }, 'Disconnect all'),
+      h('button', { id: `gone-${c.id}`, className: 'quiet', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove')))
+}
 const addComputer = () => { const way = WAYS[local.way]; return h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'),
-  h('p', {}, 'Puts a small program on that computer. It reads what the AI tools there are doing and tells this hub, so that you see it on the Live page. A computer needs only one of these programs:'),
+  h('p', {}, 'Puts a small program on that computer. It shows on the Live page what the AI tools there are doing, and connects them with this hub. Choose one:'),
   h('div', { className: 'pick' }, Object.entries(WAYS).map(([k, w]) => h('button', { tip: w.what, ariaPressed: String(local.way === k), onclick: () => { local.way = k; draw(true) } }, w.name))),
-  h('p', {}, b('What it is: '), way.what), h('p', {}, b('Choose it when '), way.when),
+  h('p', {}, way.what, ' ', b('Choose it when '), way.when),
   h('label', { className: 'check', tip: TIPS.all }, h('input', { type: 'checkbox', checked: local.all, onchange: () => { local.all = !local.all; local.code = null; draw(true) } }), h('span', {}, 'Also connect every AI tool found there, and switch on docs without asking')),
   steps('Press the button below. The line it makes is for one computer.', `On that computer, open ${way.where}, paste the line and press Enter.`, 'After a few seconds the computer shows on the Live page.'),
   local.code && local.code.until > Date.now() ? [copied(local.code.lines[local.way]), h('p', { className: 'soft' }, `Works once, for ${until(local.code.until)}. In the tray app's settings you can type the address ${local.code.at} and the code ${local.code.code} instead.`)] : null,
-  h('div', {}, h('button', { tip: TIPS.makeLine, className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', { all: local.all }); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line')),
-  state.computers.length > 0 && h('ul', { className: 'list' }, state.computers.map(c => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, c.name), h('span', { className: 'soft' }, c.online ? 'Connected' : 'Offline')), h('button', { className: 'quiet', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove'))))) }
+  h('div', {}, h('button', { tip: TIPS.makeLine, className: local.code ? '' : 'main', onclick: act(async () => { local.code = await ask('POST', '/api/code', { all: local.all }); draw(true) }) }, local.code ? 'Make a new line' : 'Make the install line'))) }
 // Models on one's own computer have little room: they are offered the tools used most.
 const LOCALS = ['lmstudio', 'jan', 'anythingllm', 'openwebui', 'openai']
-const connectTool = () => { const tool = TOOLS[local.tool]; return h('section', { className: 'stack' }, h('h2', {}, 'Connect an AI tool'),
-  h('p', {}, 'Gives an AI tool the address of this hub and a key, by MCP, the common way to give AI tools more abilities. It can then search your docs and the conversation history, have missing docs added and ask what your other tools are doing. It then works in all your projects on that computer. “Set up everything” does this for you; here you do it by hand, for one tool, or where this hub’s program does not run.'),
+const connectTool = () => { const tool = TOOLS[local.tool]; return h('section', { className: 'stack' },
+  h('p', {}, 'For a tool that can’t be ticked above, or a computer without this hub’s program. It gives the tool this hub’s address and a key, for all your projects on that computer.'),
   h('label', { className: 'field', tip: TIPS.whichTool }, h('span', {}, 'AI tool'), h('select', { id: 'tool', onchange: e => { local.tool = e.target.value; draw(true) } }, Object.entries(TOOLS).map(([k, t]) => h('option', { value: k, selected: local.tool === k }, t.name)))),
   h('p', { className: 'soft' }, reach(local.tool)),
   steps('Press “Make a key”. The text below then holds it.', `Copy the text. ${tool.about}`, `Start a new chat in ${local.tool === 'other' ? 'the tool' : tool.name} and ask: “Search the docs for how React handles form actions.” The search then shows on the Activity page.`),
   local.key ? h('p', { className: 'soft' }, 'The key shows only now. Copy it before you leave this page.') : h('div', {}, h('button', { className: 'main', tip: TIPS.makeKey, onclick: act(async () => { local.key = await ask('POST', '/api/keys', { role: 'tools', name: LOCALS.includes(local.tool) ? TOOLS[local.tool].name : 'AI tools', few: LOCALS.includes(local.tool) }); draw(true) }) }, 'Make a key')),
   copied(snippet(local.tool, `${local.key?.at ?? location.origin}/mcp`, local.key?.token ?? 'YOUR-KEY')),
   h('p', { className: 'soft' }, 'To take a key back, remove it under Settings.')) }
-const withoutAsking = () => h('section', { className: 'stack' }, h('h2', {}, 'Docs without asking'),
-  h('p', {}, 'A connected AI tool decides for itself when to search, and sometimes it doesn’t. With this on, the computer asks this hub each time you send a prompt. If the prompt names a library, the passages that fit go along with it. Where the computer sends its conversations here, up to two passages of earlier ones that fit go along too, from all your tools. If your project uses one that is not here yet, its docs are read in for later prompts.'),
-  h('p', {}, b('The easy way: '), 'tick “Docs without asking” under “Set up everything”.'),
-  h('p', {}, b('With the tray app: '), 'nothing to do. From version 0.9.0 on it switches this on once it is connected. “Look up docs for each prompt” in its settings switches it off.'),
-  h('p', {}, b('Windows, no tray: '), 'run this in PowerShell on that computer.'), copied('& "$env:LOCALAPPDATA\\Programs\\EmberjarNode\\emberjar-node.exe" docs on | Out-Host'),
-  h('p', {}, b('Linux: '), 'run this in a terminal on that computer.'), copied('~/.local/bin/emberjar-node docs on'),
-  h('p', { className: 'soft' }, 'The same line with “off” ends it. In Codex, type /hooks once to allow it.'),
-  h('p', {}, b('Your privacy: '), 'while it is on, every prompt in those three tools is sent to this hub for the search. It is neither kept nor logged. If you set up search by meaning, the start of the prompt also goes to the embedding server you chose.'))
-const aboutTray = () => h('section', { className: 'stack' }, h('h2', {}, 'More about the tray app'),
-  h('p', {}, 'Live Status Tray shows by the clock, or on a small floating island, which of your AI tools is at work, which one needs you and which is done. It also works without this hub. Connected, it does two more jobs: it shows that computer on the Live page, and it switches on docs without asking.'),
-  h('ul', { className: 'plain' },
-    h('li', {}, b('Installed already: '), 'open Settings from its icon, press “Find it on my network” and type the pairing code. You get the code when you press “Make the install line” above.'),
-    h('li', {}, b('Instead of “Windows, no tray”: '), 'run the tray app’s line on that computer. It takes the place of the background program.'),
-    h('li', {}, b('If this hub’s address changes: '), 'the tray app and the background program find it again by themselves, on the same network, and set it right in the AI tools they connected. Tools connected by hand can’t follow, so a fixed address is still better.')),
-  h('p', {}, h('a', { href: TRAY, target: '_blank', rel: 'noreferrer', tip: TIPS.trayLink }, 'All it can do')))
-const connect = () => [top('Connect computers and AI tools', 'one-touch'), oneTouch(), which(), h('div', { className: 'cols' }, addComputer(), connectTool(), withoutAsking(), aboutTray())]
+const connect = () => { const add = addComputer(), isNew = state.computers.length === 0
+  return [h('div', { className: 'stack' }, top('Connect', 'which'), isNew && h('p', {}, 'Begin with a computer. The line below also connects every AI tool on it.')),
+    isNew ? add : h('div', { className: 'cols' }, state.computers.map(machine)), h('div', { className: isNew ? 'stack' : 'cols' }, !isNew && add,
+    h('section', { className: 'stack' }, h('div', { className: 'pick' }, foldIn('by-hand', 'by-hand', 'Connect one AI tool by hand', TIPS.byHand)), opened.has('by-hand') && connectTool())),
+    h('p', { className: 'soft' }, 'More about it: ', h('a', { href: '#howto/which', tip: TIPS.help }, 'which part does what'), ', ', h('a', { href: '#howto/no-asking', tip: TIPS.help }, 'docs without asking'), ', ', h('a', { href: '#howto/tray-install', tip: TIPS.help }, 'the tray app'), '.')] }
 
 // --- activity ---
 /** All that is kept, once somebody asked for it, with what came since. */

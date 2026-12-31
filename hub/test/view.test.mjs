@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, setupOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -110,29 +110,31 @@ test('a line with round corners, and beside it one equally far away everywhere',
   assert.equal(route([[0, 40], [50, 40], [50, 0]], 4), 'M0 44L36 44A18 18 0 0 0 54 26L54 0'); assert.equal(route([[0, 40], [50, 40], [50, 0]], -4), 'M0 36L36 36A10 10 0 0 0 46 26L46 0')
 })
 test('the Connect page says for each part and each tool what it is for', () => {
-  assert.ok(PARTS.rows.every(r => r.length === PARTS.heads.length + 1 && r.every(c => c.length > 3)))
   assert.deepEqual(Object.keys(WAYS), ['tray', 'node', 'linux'])
   assert.ok(Object.values(WAYS).every(w => w.name && w.where && w.what.endsWith('.') && w.when.endsWith('.')))
   // Docs with each prompt: only where a tool lets a program add something to one.
   assert.deepEqual(Object.keys(TOOLS).filter(t => reach(t).startsWith('Docs without asking works')), ['claude', 'codex', 'gemini'])
   assert.deepEqual(Object.keys(TOOLS).filter(t => !reach(t).includes('Live page')), ['claude', 'codex', 'gemini', 'copilot', 'cursor', 'opencode', 'cline', 'roo', 'kilo', 'hermes'])
-  const last = PARTS.rows.find(r => r[0] === 'Works with')
-  assert.equal(last[3], 'Claude Code, Codex and Gemini CLI'); assert.match(last[2], /most others that know MCP: Antigravity.+Android Studio/)
 })
 
 test('one-touch setup: what the page offers for a computer, and why it can not', () => {
   const setup = { may: true, docs: false, did: '', done: [], tools: [{ id: 'claude', name: 'Claude Code', on: true }, { id: 'codex', name: 'Codex', on: false }] }, c = { online: true, isAsked: false, setup }
-  for (const [no, why] of [[{ ...c, online: false }, /Offline/], [{ ...c, setup: null }, /older/], [{ ...c, setup: { ...setup, may: false } }, /settings/], [{ ...c, setup: { ...setup, docs: null, tools: [] } }, /No AI tool/]]) { assert.match(setupOf(no).why, why); assert.equal(setupOf(no).items.length, 0) }
-  const all = setupOf(c); assert.equal(all.button, 'Connect everything'); assert.equal(all.isAll, false)
-  assert.deepEqual(wantedOf(all.items), { tools: ['claude', 'codex'], docs: true, off: false })
-  const some = setupOf(c, new Set(['claude', 'docs'])); assert.equal(some.button, 'Connect 1 of 3'); assert.deepEqual(wantedOf(some.items, true), { tools: ['codex'], docs: false, off: true })
-  assert.equal(setupOf({ ...c, isAsked: true }).button, 'Setting up…')
-  // Looking here first is a switch of its own, and what has to be done by hand is named.
-  const n = { ...c, setup: { ...setup, first: true, others: ['android-studio', 'chatgpt', 'unknown'] } }, v = setupOf(n); assert.deepEqual(v.items.at(-1), { id: 'first', name: 'Look in Emberjar first', on: true, isSwitch: true, isTicked: true })
-  assert.deepEqual(wantedOf(v.items), { tools: ['claude', 'codex'], docs: true, off: false, first: true }); const only = setupOf(n, new Set(['claude', 'codex', 'docs'])); assert.deepEqual(wantedOf(only.items, true), { tools: [], docs: false, off: true, first: false })
+  for (const [no, why] of [[{ ...c, online: false }, /Offline/], [{ ...c, setup: null }, /older/], [{ ...c, setup: { ...setup, may: false } }, /settings/], [{ ...c, setup: { ...setup, docs: null, tools: [] } }, /No AI tool/]]) { assert.match(setupOf(no).why, why); assert.equal(setupOf(no).tools.length + setupOf(no).switches.length, 0) }
+  const all = setupOf(c); assert.equal(all.isAll, false); assert.deepEqual(all.tools.map(t => t.on), [true, false]); assert.deepEqual(all.switches.map(t => [t.id, t.on]), [['docs', false]])
+  // One tick asks for just that, and leaves the rest as it is.
+  assert.deepEqual(switchOf('codex', true), { tools: ['codex'], off: false }); assert.deepEqual(switchOf('codex', false), { tools: ['codex'], off: true })
+  assert.deepEqual(switchOf('docs', true), { tools: [], docs: true, off: false }); assert.deepEqual(switchOf('docs', false), { tools: [], docs: true, off: true })
+  assert.deepEqual(switchOf('first', true), { tools: [], first: true }); assert.deepEqual(switchOf('first', false), { tools: [], first: false })
+  // All at once: what the person switched off stays off, unless nothing is connected yet.
+  assert.deepEqual(allOf(all, true), { tools: ['claude', 'codex'], docs: false, off: false })
+  const n = { ...c, setup: { ...setup, first: true, others: ['android-studio', 'chatgpt', 'unknown'] } }, v = setupOf(n); assert.deepEqual(v.switches.at(-1), { id: 'first', name: 'Look in Emberjar first', on: true })
+  assert.deepEqual(allOf(v, false), { tools: ['claude', 'codex'], docs: true, off: true, first: false })
+  const fresh = setupOf({ ...n, setup: { ...n.setup, first: false, tools: setup.tools.map(t => ({ ...t, on: false })) } }); assert.deepEqual(allOf(fresh, true), { tools: ['claude', 'codex'], docs: true, off: false, first: true })
+  // What has to be done by hand is named.
   assert.deepEqual(v.others.map(o => [o.name, !!TOOLS[o.tool], !!o.why]), [['Android Studio', true, false], ['ChatGPT desktop app', false, true]]); for (const o of Object.values(OTHERS)) assert.ok(TOOLS[o.tool] ? !o.why : o.why, o.name)
   const bare = setupOf({ ...n, setup: { ...n.setup, tools: [], docs: false, first: false } }); assert.match(bare.why, /can be connected from here/); assert.equal(bare.others.length, 2)
-  assert.equal(setupOf({ ...c, setup: { ...setup, docs: null, tools: [setup.tools[0]] } }).isAll, true)
+  // Connected is about the tools. A switch that is off does not ask for anything.
+  assert.equal(setupOf({ ...c, setup: { ...setup, tools: [setup.tools[0]] } }).isAll, true)
 })
 
 const pcs = [{ id: 'a'.repeat(12), name: 'Desk' }, { id: 'b'.repeat(12), name: 'Laptop' }], A = `pc:${pcs[0].id}`, B = `pc:${pcs[1].id}`
