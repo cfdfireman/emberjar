@@ -4,7 +4,7 @@ import { DEFAULTS, settingsFrom } from '../lib/app.mjs'
 import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, planOf, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -259,6 +259,16 @@ test('the timeline: only hours that have something, sessions at the same time be
   assert.equal(stretchWords(put(9, 10.5), clock), '9 to 10.5, 1 h 30 min: working. Cart, shop'); assert.equal(stretchWords(put(9, 9.1, 'stuck', 'shop', 'shop'), clock), '9 to 9.1, 6 min: stuck or stopped. shop'); assert.equal(stretchWords(put(9, 10, 'waiting', '', ''), clock), '9 to 10, 1 h: waiting for you')
   assert.deepEqual([0, 29_000, 59 * 60_000, 3 * H].map(workedFor), ['under 1 min', 'under 1 min', '59 min', '3 h'])
   const r = dayRange('2026-06-01'); assert.deepEqual([r.from, r.to], [from, new Date(2026, 5, 2).getTime()])
+})
+test('tasks: how each stands, whose it is, and what the person can do with it', () => {
+  const need = (n, state) => ({ n, state }), task = (state, more) => ({ state, by: '', wants: '', branch: '', tries: 0, needs: [], isWaiting: false, isAhead: false, at: 1000, ...more }), of = (state, more) => taskOf(task(state, more), 61_000)
+  assert.deepEqual(of('open'), { state: 'free', look: 'soft', about: '1 min ago', warning: '', can: ['drop'] }); assert.equal(of('open', { isWaiting: true, needs: [need(1, 'done'), need(2, 'open')] }).state, 'waits for 2'); assert.equal(of('open', { isWaiting: true, needs: [need(1, 'open'), need(2, 'open'), need(3, 'open')] }).state, 'waits for 1, 2 and 3')
+  const t = of('taken', { by: 'Desk: Codex', wants: 'Codex', branch: 'cart', tries: 1, isAhead: true, needs: [need(1, 'open')] }); assert.deepEqual([t.look, t.about, t.warning, t.can], ['', 'taken by Desk: Codex, for Codex, branch cart, its claim ran out once, 1 min ago', 'Goes on, although 1 is not done any more', ['open', 'drop']])
+  assert.match(of('done', { isAhead: true, needs: [need(1, 'open'), need(2, 'open')] }).warning, /1 and 2 are not/); assert.match(of('stuck', { by: 'A', tries: 3 }).about, /^last with A, its claim ran out 3 times/); assert.equal(of('open', { by: 'A' }).about, '1 min ago', 'whoever gave it back has it no more')
+  assert.deepEqual(['review', 'done', 'stuck', 'dropped'].map(s => [of(s).look, of(s).can.join()]), [['noted', 'approve,back,drop'], ['good', 'open'], ['noted', 'open,drop'], ['soft', 'open']])
+  const plan = (...states) => planOf({ tasks: states.map(state => ({ state })) }); assert.deepEqual(plan('done', 'taken', 'review', 'stuck', 'open', 'dropped'), { isOver: false, share: 20, words: '1 of 5 done, 1 at work, 2 need you' }); assert.deepEqual([plan('done', 'dropped').isOver, plan('dropped').share, plan('review', 'open').words], [true, 100, '0 of 2 done, 1 needs you'])
+  assert.deepEqual([eventOf({ by: 'Codex', what: 'finished' }), eventOf({ by: 'You', what: 'taken back' }), eventOf({ by: 'X', what: 'new' })], ['Codex finished it', 'You took it back', 'X new'])
+  for (const tool of ['plan_tasks', 'list_tasks', 'take_task', 'update_task', 'review_task']) { const l = lookupOf({ tool, ok: true, about: 'x' }); assert.ok(l.deed !== tool && l.isTold && /task board, nothing went to the internet/.test(l.where), tool) }
 })
 test('https and messages say how they stand', () => {
   const date = () => 'May 1', v = more => ({ state: 'ready', name: 'a.duckdns.org', until: 1, error: '', ...more })

@@ -45,3 +45,13 @@ test('the report of a computer extends the claim of its tool, and clearing the h
   await ask('POST', '/api/report', report(), { token: desk.token }); assert.ok(until() > before && until() <= Date.now() + CLAIM)
   await call(claude, 'save_note', { title: 'a', text: 'b' }); await ask('DELETE', '/api/history'); assert.equal(history.view().talks, 0); history.trim(); assert.match(await call(claude, 'update_task', { id: a, claim, state: 'finished', text: 'Done' }), /The task is done/)
 })
+test('the person sees the plans, decides on tasks and deletes a plan, and nobody else can', async t => {
+  const { ask, call, plan, claude, codex, desk } = await board(t), state = async () => (await ask('GET', '/api/state')).json.tasks, put = (id, what, text) => ask('PUT', `/api/tasks/${id}`, { do: what, text }), stamp = (await state()).stamp
+  const p = await plan([one('a', { review: true }), one('b', { after: ['a'] })]), now = await state(); assert.deepEqual([now.plans, now.open], [1, 2]); assert.notEqual(now.stamp, stamp)
+  const claim = codeIn(await call(codex, 'take_task', { id: p.a })); await call(codex, 'update_task', { id: p.a, claim, state: 'finished', text: 'Done' })
+  const list = await ask('GET', '/api/tasks'), full = await ask('GET', `/api/tasks/${p.a}`); assert.deepEqual(list.json[0].tasks.map(x => [x.id, x.state]), [[p.a, 'review'], [p.b, 'open']]); assert.deepEqual([full.json.text, full.json.result, full.json.events.length], ['How to do a', 'Done', 3]); for (const r of [list, full]) assert.ok(!r.text.includes('"claim"') && !r.text.includes('"key"'))
+  assert.equal((await put(p.a, 'back')).status, 400); assert.equal((await put(p.a, 'back', 'No test')).json.state, 'open'); assert.equal((await put(p.b, 'drop')).json.state, 'dropped'); assert.equal((await put(p.b, 'approve')).status, 400); assert.equal((await put(p.b, 'odd')).status, 400); assert.equal((await put('f'.repeat(16), 'drop')).status, 404); assert.equal((await ask('GET', `/api/tasks/${'f'.repeat(16)}`)).status, 404)
+  for (const token of [desk.token, codex]) for (const [m, at] of [['GET', '/api/tasks'], ['GET', `/api/tasks/${p.a}`], ['PUT', `/api/tasks/${p.a}`], ['DELETE', `/api/plans/${p.plan}`]]) assert.equal((await ask(m, at, m === 'PUT' ? { do: 'drop' } : undefined, { token })).status, 403, at)
+  assert.equal((await ask('GET', '/api/tasks', undefined, { token: null })).status, 401); assert.equal((await call(desk.token, 'list_tasks', {}).catch(() => 'refused')), 'refused', 'nor by MCP')
+  assert.equal((await ask('DELETE', `/api/plans/${p.plan}`)).json.removed, 1); assert.equal((await ask('DELETE', `/api/plans/${p.plan}`)).status, 404); assert.equal((await state()).plans, 0); assert.match(await call(claude, 'list_tasks', {}), /no tasks/)
+})

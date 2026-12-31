@@ -96,3 +96,4 @@ svg.flow{width:100%;max-width:640px;margin:auto;height:auto;display:block;overfl
 .spans b{position:absolute;top:calc(var(--lane)*16px + 4px);height:14px;border-radius:4px;background:var(--did);box-shadow:0 0 0 1px var(--band)}.spans b.waiting{background:repeating-linear-gradient(135deg,var(--did) 0 4px,color-mix(in srgb,var(--did) 60%,var(--band)) 4px 7px)}.spans b:hover{filter:brightness(1.15)}
 .small .spans{height:calc(var(--lanes)*10px + 6px)}.small .spans b{height:8px;top:calc(var(--lane)*10px + 4px)}
 @media(forced-colors:active){.spans b,.day .key span::before{forced-color-adjust:none}}
+.job{flex:1 0 100%;padding:4px 0 10px 14px}.worded{white-space:pre-wrap;overflow-wrap:anywhere}

@@ -75,7 +75,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const certificate = new Certificate({ folder: data, settings: () => settings.value, fetch: f, log, changed: () => { server.renew(); status.tell() }, ...acme })
   const https = () => { const v = certificate.view(), port = server.address()?.port; return { ...v, at: !secure && v.state === 'ready' && port ? `https://${v.name}:${port}` : '' } }
   const alerts = new Alerts({ settings: () => ({ ...settings.value, publicUrl: settings.value.publicUrl || https().at }), fetch: f, log, costs, path: join(data, 'alerts.json') })
-  const app = createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system: new System({ folder: data }), patience, alerts, timeline, backup, https, moved: () => certificate.look(address()).then(() => status.tell()), restart: home ? leave : null })
+  const app = createApp({ folder, keys, status, history, tasks, docs, engine, mcp, programs, update, settings, version, secure, log, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system: new System({ folder: data }), patience, alerts, timeline, backup, https, moved: () => certificate.look(address()).then(() => status.tell()), restart: home ? leave : null })
   const server = createFront(app, { secure: () => given ?? certificate.get(), onlySecure: () => secure || settings.value.onlyHttps, name: () => secure ? '' : certificate.view().name })
   const clocks = []
   let deaf = () => {}, still = () => {}

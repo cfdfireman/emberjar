@@ -57,7 +57,7 @@ export function settingsFrom(before, given) {
   return next
 }
 
-export function createApp({ folder, keys, status, history, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, alerts, timeline, backup, https = () => ({ state: 'off', name: '', until: null, error: '', at: '' }), moved = () => {}, restart = null, patience = 60_000 }) {
+export function createApp({ folder, keys, status, history, tasks, docs, engine, mcp, programs, update, settings, version, secure = false, log = () => {}, traffic, activity, contacts, memory, vault, skills, costs, prices, chat, system, alerts, timeline, backup, https = () => ({ state: 'off', name: '', until: null, error: '', at: '' }), moved = () => {}, restart = null, patience = 60_000 }) {
   const shots = join(folder, 'public', 'shots')
   const files = new Map(Object.entries(PAGE).map(([at, name]) => [at, { type: TYPES[name.split('.').at(-1)], body: readFileSync(join(folder, 'public', name)) }]))
   for (const name of listFiles(shots)) if (name.endsWith('.webp')) files.set(`/shots/${name}`, { type: TYPES.webp, body: readFileSync(join(shots, name)), keep: 'max-age=86400' })
@@ -106,7 +106,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), skills: skills.view(), costs: costs.brief(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), tasks: tasks.view(), skills: skills.view(), costs: costs.brief(),
     keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible }, alerts: alerts.view(), https: https(), backup: backup.view(), canRestart: Boolean(restart), isSecure: secure,
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -327,6 +327,16 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       if (!['open', 'done'].includes(to)) throw new Refused(400, 'A handoff is open or done.')
       if (history.turn(note, to, 'you')) return send(r, 200, { state: to })
     }
+    if (is('GET', '/api/tasks')) return send(r, 200, tasks.list())
+    const task = /^\/api\/tasks\/([0-9a-f]{16})$/.exec(at)?.[1], plan = /^\/api\/plans\/([0-9a-f]{16})$/.exec(at)?.[1]
+    if (task && q.method === 'GET') { const t = tasks.read(task); if (t) return send(r, 200, t) }
+    if (task && q.method === 'PUT') {
+      const { do: what, text } = await json(q)
+      if (!['approve', 'back', 'open', 'drop'].includes(what)) throw new Refused(400, 'With a task one can do: approve, back, open or drop.')
+      const t = tasks.decide(task, what, text)
+      if (t) return send(r, 200, t)
+    }
+    if (plan && q.method === 'DELETE' && tasks.remove(plan)) return send(r, 200, { removed: 1 })
     if (is('POST', '/api/code')) { const { code, until } = keys.makeCode({ all: (await json(q)).all === true }); return send(r, 200, { code, until, at: addressOf(q), lines: lines(addressOf(q), code) }) }
     if (is('POST', '/api/keys')) {
       const { role, name, few } = await json(q)
@@ -438,7 +448,7 @@ export function createApp({ folder, keys, status, history, docs, engine, mcp, pr
       const now = JSON.stringify(state())
       if (now !== before) { before = now; quiet = 0; r.write(`data: ${now}\n\n`) } else if (++quiet > 10) { quiet = 0; r.write(': still here\n\n') }
     }
-    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell), vault.listen(tell), costs.listen(tell)], clock = setInterval(tell, 2000)
+    const deaf = [status.listen(tell), traffic.listen(tell), history.listen(tell), tasks.listen(tell), vault.listen(tell), costs.listen(tell)], clock = setInterval(tell, 2000)
     r.on('close', () => { for (const d of deaf) d(); clearInterval(clock) })
     tell()
   }
