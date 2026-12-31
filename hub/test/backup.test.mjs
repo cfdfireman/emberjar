@@ -334,7 +334,7 @@ test('all that a running hub keeps is either in a backup or left out on purpose'
   const out = ['codes', 'programs', 'index', 'docs', 'files'], b = new Backup({ data: h.data, version: h.version }), inside = names(gunzipSync(await made(b)))
   const missing = readdirSync(h.data).filter(n => !out.includes(n) && !n.startsWith('.') && !/-(journal|wal|shm)$/.test(n) && !inside.some(i => i === n || i.startsWith(n + '/')))
   assert.deepEqual(missing, [], 'something new lies in the data folder: say in lib/backup.mjs whether it belongs in a backup')
-  assert.ok(inside.includes('history.db') && inside.includes('usage.db') && inside.includes('settings.json'))
+  assert.ok(inside.includes('tasks.db') && inside.includes('history.db') && inside.includes('usage.db') && inside.includes('settings.json'))
   assert.equal(belongs('https-cert.json'), true)
 })
 test('one that nobody said yes to is forgotten at the next start, so that an update restores nothing', () => {

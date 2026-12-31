@@ -328,6 +328,7 @@ const WHY = {
   setup: ['Setting up AI tools', 'It fetched a key for one of its tools.'],
   usage: ['Token counts', 'How many tokens the AI tools used, for the costs, and the answer with today’s sum. Asked every 45 seconds.'],
   vault: ['Credentials', 'Someone looked at them there or used one. They come and go locked.'],
+  runs: ['Tasks it does for you', 'It asked which task to start, or told how one goes on.'],
 }
 export function contactOf(contact) {
   const all = (contact?.kinds ?? []).map(k => ({ ...k, title: WHY[k.kind][0], about: WHY[k.kind][1] })), routine = all.filter(k => ['changed', 'clock', 'regular'].includes(k.kind))
@@ -369,8 +370,8 @@ export const lasted = (from, now = Date.now()) => { const min = Math.floor((now 
 export const WEB = 'straight to the internet'
 export const KINDS = { all: 'All', tools: 'By an AI tool', prompts: 'For a prompt', vault: 'Credentials', web: 'Straight to the internet' }
 const GIVEN = { once: 'Used a credential: you allowed it once', hour: 'Used a credential: you allowed it for an hour', again: 'Used a credential again within the hour you allowed', no: 'Asked for a credential: you said no', late: 'Asked for a credential: nobody answered', refused: 'Asked for a credential: refused by its rules' }
-const DEEDS = { leave_handoff: 'Left work for another AI tool', list_handoffs: 'Asked which work waits', take_handoff: 'Took over work', find_skill: 'Looked for a skill', read_skill: 'Read a skill', list_credentials: 'Asked which credentials there are', search_docs: 'Searched the docs', read_page: 'Read a docs page', add_docs: 'Added docs', fetch_page: 'Fetched a web page', search_history: 'Searched earlier conversations', read_conversation: 'Read an earlier conversation', save_note: 'Left a note', list_docs: 'Asked which docs are here', agent_status: 'Asked what the AI tools are doing', 'automatic lookup': 'Looked up a prompt by itself', [WEB]: 'Looked up on the internet' }
-const REASONS = { leave_handoff: 'So that another tool can go on with it', list_handoffs: 'To see what there is to go on with', take_handoff: 'To go on with it, or because it is finished', find_skill: 'To find out how such work is done well', read_skill: 'To work by it', list_credentials: 'To see what it may use, by name', read_page: 'To read a page it had found in full', add_docs: 'So that the docs are here from now on', list_docs: 'To see what can be searched', agent_status: 'To see what goes on elsewhere', read_conversation: 'To read more of a conversation it had found', save_note: 'So that your other AI tools find it', 'automatic lookup': 'So that fitting docs and conversations go along with the prompt' }
+const DEEDS = { leave_handoff: 'Left work for another AI tool', list_handoffs: 'Asked which work waits', take_handoff: 'Took over work', find_skill: 'Looked for a skill', read_skill: 'Read a skill', list_credentials: 'Asked which credentials there are', search_docs: 'Searched the docs', read_page: 'Read a docs page', add_docs: 'Added docs', fetch_page: 'Fetched a web page', search_history: 'Searched earlier conversations', read_conversation: 'Read an earlier conversation', save_note: 'Left a note', plan_tasks: 'Planned work as tasks', list_tasks: 'Asked how the tasks stand', take_task: 'Took a task', update_task: 'Told how a task goes on', review_task: 'Reviewed a task', list_docs: 'Asked which docs are here', agent_status: 'Asked what the AI tools are doing', 'automatic lookup': 'Looked up a prompt by itself', [WEB]: 'Looked up on the internet' }
+const REASONS = { leave_handoff: 'So that another tool can go on with it', list_handoffs: 'To see what there is to go on with', take_handoff: 'To go on with it, or because it is finished', find_skill: 'To find out how such work is done well', read_skill: 'To work by it', list_credentials: 'To see what it may use, by name', read_page: 'To read a page it had found in full', add_docs: 'So that the docs are here from now on', list_docs: 'To see what can be searched', agent_status: 'To see what goes on elsewhere', read_conversation: 'To read more of a conversation it had found', save_note: 'So that your other AI tools find it', plan_tasks: 'So that several AI tools can share the work', list_tasks: 'To see what there is to do', take_task: 'So that no other tool does the same', update_task: 'So that you and the other tools know how it stands', review_task: 'Because the task was to be approved first', 'automatic lookup': 'So that fitting docs and conversations go along with the prompt' }
 /** A lookup in words: what was done and for what, where it went, and why. */
 export function lookupOf(l) {
   if (l.tool === 'credential') return { deed: GIVEN[l.how] ?? 'Asked for a credential', what: l.about, where: `${l.to}, ${l.ok ? 'used on that computer. The AI tool did not get to see it' : 'not used'}`, why: l.why || 'The AI tool gave no reason', isTold: Boolean(l.why), found: '' }
@@ -380,6 +381,7 @@ export function lookupOf(l) {
     : l.to ? `Emberjar did not have it and gets it from ${l.to}`
     : l.tool === 'list_credentials' ? 'Emberjar’s vault, names only'
     : /_skill$/.test(l.tool) ? `Emberjar’s skills${library}, nothing went to the internet`
+    : /_tasks?$/.test(l.tool) ? 'Emberjar’s task board, nothing went to the internet'
     : l.tool === 'agent_status' ? 'Emberjar’s live status, nothing went to the internet'
     : past ? 'Emberjar’s conversation history, nothing went to the internet' : `Emberjar’s own library${library}, nothing went to the internet`
   return { deed: DEEDS[l.tool] ?? l.tool, what: l.about, where: l.ok ? where : `${where}. It failed`, why: l.why || REASONS[l.tool] || 'The AI tool gave no reason', isTold: Boolean(l.why || REASONS[l.tool]),
@@ -425,6 +427,41 @@ export function skillGroups(all, show = 'all') {
 /** Text with its blocks of code apart, also while the last one is still being written. */
 export const blocks = text => text.split(/^```/m).map((part, i) => i % 2 ? { code: part.replace(/^[^\n]*\n?/, '').replace(/\n$/, '') } : { text: part.trim() }).filter(b => b.code !== undefined || b.text)
 export const STATES = { open: 'waits', taken: 'taken', done: 'finished', replaced: 'replaced' }
+
+// --- tasks ---
+const TASK = { open: 'free', taken: 'at work', review: 'waits for your approval', done: 'done', stuck: 'stuck, needs you', dropped: 'dropped' }, CAN = { open: ['drop'], taken: ['open', 'drop'], review: ['approve', 'back', 'drop'], done: ['open'], stuck: ['open', 'drop'], dropped: ['open'] }
+/** A task in a line: how it stands, whose it is and what it waits for, and what the person can do with it. */
+export function taskOf(t, now = Date.now()) {
+  const lacks = t.needs.filter(n => n.state !== 'done').map(n => n.n), numbers = lacks.length > 1 ? `${lacks.slice(0, -1).join(', ')} and ${lacks.at(-1)}` : String(lacks[0] ?? ''), has = ['taken', 'review', 'done', 'stuck'].includes(t.state) && t.by
+  return {
+    state: t.isWaiting ? `waits for ${numbers}` : TASK[t.state], look: ['review', 'stuck'].includes(t.state) ? 'noted' : t.state === 'done' ? 'good' : t.state === 'taken' ? '' : 'soft',
+    about: [has && `${t.state === 'taken' ? 'taken by' : 'last with'} ${t.by}`, t.wants && `for ${t.wants}`, t.branch && `branch ${t.branch}`, t.tries > 0 && `its claim ran out ${t.tries === 1 ? 'once' : `${t.tries} times`}`, ago(t.at, now)].filter(Boolean).join(', '),
+    // It was begun when all was done, and something of that was opened again.
+    warning: t.isAhead ? `Goes on, although ${numbers} ${lacks.length > 1 ? 'are' : 'is'} not done any more` : '', can: CAN[t.state],
+  }
+}
+/** How far a plan is. What was dropped does not count. */
+export function planOf(p) {
+  const n = (...s) => p.tasks.filter(t => s.includes(t.state)).length, all = p.tasks.length - n('dropped'), done = n('done'), work = n('taken'), need = n('review', 'stuck')
+  return { isOver: done === all, share: all ? Math.round(done / all * 100) : 100, words: [`${done} of ${all} done`, work && `${work} at work`, need && `${need} need${need === 1 ? 's' : ''} you`].filter(Boolean).join(', ') }
+}
+const RUN = { asked: 'waits for the computer to agree', going: 'at work', done: 'ended', failed: 'failed', refused: 'not allowed there', stopped: 'stopped', lapsed: 'not answered in time', lost: 'nothing is heard of it' }
+/** One run of a task: how it went, and what is known of it. `can`: it can be stopped. */
+export function runOf(r, now = Date.now()) {
+  return {
+    title: `${r.name} on ${r.pc}`, state: r.stop && r.state === 'going' ? 'is being stopped' : RUN[r.state], look: ['failed', 'refused', 'lapsed', 'lost'].includes(r.state) ? 'bad' : r.state === 'done' ? 'good' : 'soft', isLive: ['asked', 'going'].includes(r.state) && !r.stop,
+    about: [r.word, r.commits > 0 && `${r.commits} ${r.commits === 1 ? 'commit' : 'commits'}`, r.cost > 0 && `$${r.cost.toFixed(2)}`, r.approved && `agreed to: ${r.approved}`, r.ran, r.base && `from ${r.base.slice(0, 8)}`, ago(r.ended || r.started || r.asked, now)].filter(Boolean).join(', '),
+  }
+}
+/** Who could be started on a task. Where nobody can, `why` says what to do in place of that. */
+export function runnersOf(t, can, live) {
+  if (t.state !== 'open' || t.isWaiting || live.some(r => r.task === t.id)) return { all: [], why: '' }
+  const near = can.filter(c => c.projects.some(p => p.toLowerCase() === t.project.toLowerCase())), all = near.filter(c => !c.why).flatMap(c => c.tools.map(x => ({ computer: c.id, tool: x.id, words: `Run with ${x.name} on ${c.name}` })))
+  const busy = near.find(c => c.why)
+  return { all, why: all.length ? '' : busy ? `${busy.name} can not start it now. ${busy.why}` : `No computer starts tools for this project (How to: Tasks). Say it to one yourself, in the project: “Take the Emberjar task ${t.id}.”` }
+}
+const HAPPENED = { run: 'asked for a run', refused: 'did not allow it', planned: 'planned it', taken: 'took it', working: 'goes on', finished: 'finished it', stuck: 'is stuck', release: 'gave it back', expired: 'was not heard of for too long, and lost it', approved: 'approved it', back: 'sent it back', dropped: 'dropped it', opened: 'opened it again', 'taken back': 'took it back' }
+export const eventOf = e => `${e.by} ${HAPPENED[e.what] ?? e.what}`
 
 // --- the day's timeline ---
 export const DID = { working: 'Working', waiting: 'Waiting for you', stuck: 'Stuck or stopped' }

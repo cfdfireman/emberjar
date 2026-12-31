@@ -6,8 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 /** What an AI tool leaves on purpose: a note, a decision, a fact, or work for another to go on with. */
 export const KINDS = ['note', 'decision', 'fact', 'handoff']
 const DAY = 86_400_000, LONGEST = 20_000, TOOL = /^[a-z-]{1,30}$/
-const line = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, most) : ''
-const body = v => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '') : ''
+export const line = (v, most) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, most) : ''
+export const body = v => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '') : ''
 
 // The same list as in History.cs, where it is used before anything leaves a computer. What stands in the first group stays.
 export const SECRETS = [

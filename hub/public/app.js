@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, presetsBy, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, languagesBy, lasted, leftOf, limitsOf, loadOf, logOf, lookupOf, memoryOf, money, moved, PARTS, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -58,7 +58,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, lang: '', projects: null, unfolded: new Set(), find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, lang: '', projects: null, unfolded: new Set(), find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -416,6 +416,47 @@ const handoffs = () => { handed(); const all = local.notes?.all ?? [], open = al
     list(open.map(noteRow), 'No work waits.'),
     rest.length > 0 && h('ul', { className: 'list tight' }, rest.slice(0, isOpen ? 100 : 4).map(noteRow)), rest.length > 4 && h('div', {}, h('button', { id: 'more-notes', className: 'quiet', tip: TIPS.moreNotes, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete('notes')) opened.add('notes'); draw(true) } }, isOpen ? 'Show less' : `Show all ${Math.min(100, rest.length)}`))) }
 
+// --- tasks ---
+/** The plans, asked for anew when something has happened, and with them the task that is open. */
+function boarded() {
+  const stamp = `${state.tasks.stamp} ${state.runs.stamp}`
+  if (local.board?.stamp === stamp) return
+  local.board = { stamp, plans: local.board?.plans ?? null }
+  Promise.all([ask('GET', '/api/tasks'), local.job && ask('GET', `/api/tasks/${local.job.id}`).catch(() => null)]).then(([plans, job]) => { local.board.plans = plans; if (local.job && local.job.id === job?.id) local.job = job; if (page === 'tasks') { before = ''; draw() } }, () => { local.board = null })
+}
+const DO = { approve: ['Approve', 'approveTask', 'main'], back: ['Send back', 'backTask'], open: ['Open again', 'openTask'], drop: ['Drop', 'dropTask', 'quiet'] }
+const decide = (t, what) => act(async () => {
+  const text = $('#why')?.value.trim() ?? ''
+  if (what === 'back' && !text) { $('#why')?.focus(); throw new Error('Say what is missing or wrong first.') }
+  if (what === 'open' && t.state === 'taken' && !confirm(`Take “${t.title}” away from ${t.by}? What it still reports is refused then.`) || what === 'drop' && !confirm(`Drop “${t.title}”? Tasks that wait for it are then stuck until you decide on them.`)) return
+  local.job = await ask('PUT', `/api/tasks/${t.id}`, { do: what, text }); draw(true) })
+const runRow = r => { const v = runOf(r); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, v.title), h('span', { className: 'soft' }, v.about), r.tail && h('details', {}, h('summary', { tip: TIPS.runTail }, 'The last it wrote'), h('pre', {}, r.tail))), h('span', { className: v.look }, v.state),
+  v.isLive && h('button', { id: `stop-${r.id}`, tip: TIPS.stopRun, onclick: act(async () => { if (!confirm(`Stop ${v.title}? What it did so far stays on its branch.`)) return; await ask('DELETE', `/api/runs/${r.id}`); local.job = await ask('GET', `/api/tasks/${r.task}`); draw(true) }) }, 'Stop')) }
+const runsOf = t => { const v = runnersOf(t, state.runs.can, state.runs.live)
+  return [t.runs.length > 0 && [h('strong', {}, 'Runs'), h('ul', { className: 'list tight' }, t.runs.map(runRow))], v.why && h('p', { className: 'soft' }, v.why),
+    v.all.length > 0 && h('div', { className: 'pick' }, v.all.map(c => h('button', { id: `run-${c.computer}-${c.tool}`, tip: TIPS.runTask, onclick: act(async () => { local.job = await ask('POST', `/api/tasks/${t.id}/run`, { computer: c.computer, tool: c.tool }); toast('Asked. The computer has to agree first'); draw(true) }) }, c.words)))] }
+const jobOf = t => h('div', { className: 'job stack' },
+  h('div', { className: 'said' }, h('span', { className: 'soft' }, 'What to do'), h('p', {}, t.text)),
+  t.files.length > 0 && h('p', { className: 'soft' }, `Files: ${t.files.join(', ')}`),
+  t.needs.length > 0 && h('p', { className: 'soft' }, `Stands on: ${t.needs.map(n => `${n.n}. ${n.title}`).join('; ')}`),
+  t.result && h('div', { className: 'said user' }, h('span', { className: 'soft' }, `What ${t.by} says it did`), h('p', {}, t.result)),
+  h('ul', { className: 'list tight' }, t.events.toReversed().slice(0, 30).map(e => h('li', {}, h('div', { className: 'grow' }, h('span', { className: 'soft' }, `${eventOf(e)}, ${ago(e.at)}`), e.text && e.text !== t.result && h('span', { className: 'worded' }, e.text))))),
+  runsOf(t),
+  t.state === 'review' && h('div', { className: 'field', tip: TIPS.whyTask }, h('label', { htmlFor: 'why' }, 'Your word on it'), h('textarea', { id: 'why', rows: 3 })),
+  h('div', { className: 'pick' }, taskOf(t).can.map(k => { const [words, tip, look] = DO[k]; return h('button', { id: `${k}-${t.id}`, className: look, tip: TIPS[tip], onclick: decide(t, k) }, k === 'open' && t.state === 'taken' ? 'Take back' : words) })))
+const taskRow = t => { const v = taskOf(t), isOpen = local.job?.id === t.id
+  return h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.readTask, ariaExpanded: String(isOpen), onclick: act(async () => { local.job = isOpen ? null : await ask('GET', `/api/tasks/${t.id}`); draw(true) }) }, h('strong', {}, `${t.n}. ${t.title}`), h('span', { className: 'soft' }, v.about), v.warning && h('span', { className: 'noted' }, v.warning)),
+    h('span', { className: v.look }, v.state), isOpen && jobOf(local.job)) }
+const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`plan ${p.id}`)
+  return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, p.title), h('span', { className: 'soft' }, v.words)), h('div', { className: 'meter' }, h('i', { style: { width: `${v.share}%` } })),
+    h('p', { className: 'soft' }, `${p.project}, planned by ${p.by}, ${ago(p.made)}`), isOpen && [h('p', { className: 'worded' }, p.goal), h('ul', { className: 'list' }, p.tasks.map(taskRow))],
+    h('div', { className: 'pick' }, v.isOver && h('button', { id: `p-${p.id}`, tip: TIPS.foldPlan, ariaExpanded: String(isOpen), onclick: () => { const k = `plan ${p.id}`; if (!opened.delete(k)) opened.add(k); draw(true) } }, isOpen ? 'Hide its tasks' : 'Show its tasks'),
+      h('button', { id: `x-${p.id}`, className: 'quiet', tip: TIPS.dropPlan, onclick: act(async () => { if (!confirm(`Delete the plan “${p.title}” with all its tasks? This can’t be undone.`)) return; await ask('DELETE', `/api/plans/${p.id}`); local.board = null; toast('Deleted'); draw(true) }) }, 'Delete the plan'))) }
+const tasks = () => { boarded(); const all = local.board?.plans
+  return [h('div', { className: 'stack' }, top('Tasks', 'tasks'), h('p', { className: 'soft' }, 'One AI tool splits a job into tasks, and others take them, on any computer. Each task goes to one session only. You start the tools yourself, or press Run where a computer allows it.')),
+    all?.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Nothing is planned. Tell an AI tool: “Plan this in Emberjar as tasks.” Then tell the same or another one, in the same project: “Take the next Emberjar task.”')),
+    ...(all ?? []).toSorted((a, b) => planOf(a).isOver - planOf(b).isOver).map(planCard)] }
+
 // --- costs ---
 const RANGES = [[7, '7 days'], [30, '30 days'], [90, '90 days']]
 function counted() {
@@ -650,7 +691,7 @@ const save = values => act(async () => { state = await ask('PUT', '/api/settings
 const check = (label, id, on) => h('label', { className: 'check', tip: TIPS[id] }, h('input', { type: 'checkbox', id, checked: on }), label)
 const how = w => h('p', { className: w.look }, w.text)
 const typed = id => $('#' + id).value.trim() ? { [id]: $('#' + id).value.trim() } : {}
-const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below' }
+const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit below', tasks: 'A task is stuck or waits for review' }
 function phone(c, secret) {
   const amountOf = id => Number($('#' + id).value) || 0
   return h('form', { className: 'stack', onsubmit: save(() => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: amountOf('alertAfter'), spendDay: amountOf('spendDay'), spendProject: amountOf('spendProject') })) },
@@ -739,7 +780,7 @@ const about = () => [h('div', { className: 'stack' }, h('h1', {}, 'About Emberja
     h('section', { className: 'stack' }, h('h2', {}, 'Links'), h('ul', { className: 'plain' }, ABOUT.links.map(([words, link]) => h('li', {}, rich(`[${words}](${link})`)))), h('p', { className: 'soft' }, 'Free and open source, under the MIT licence.')))]
 
 // --- all of it ---
-const PAGES = { live, docs, history, ask: asking, skills, costs, vault, connect, activity, settings, howto, about }
+const PAGES = { live, docs, history, tasks, ask: asking, skills, costs, vault, connect, activity, settings, howto, about }
 const pageOf = hash => { const at = hash.slice(1).split('/')[0]; return Object.hasOwn(PAGES, at) ? at : 'live' }
 let drawn = '', isPressed = false
 // A button that is being pressed must not be replaced under the finger.
@@ -781,7 +822,7 @@ async function open() {
 }
 for (const a of document.querySelectorAll('nav a')) told(a, TIPS[a.hash.slice(1)])
 told($('.name'), TIPS.home); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
-addEventListener('hashchange', () => { if (state) { const isSame = pageOf(location.hash) === page; if (!isSame) { local.key = null; local.talk = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary')) $('#main').focus({ preventScroll: true }) } })
+addEventListener('hashchange', () => { if (state) { const isSame = pageOf(location.hash) === page; if (!isSame) { local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary')) $('#main').focus({ preventScroll: true }) } })
 $('#login').addEventListener('submit', async e => {
   e.preventDefault()
   const word = $('#login .word')

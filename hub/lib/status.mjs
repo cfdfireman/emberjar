@@ -17,12 +17,16 @@ const setup = s => s && typeof s === 'object' ? {
   done: (Array.isArray(s.done) ? s.done : []).slice(0, 60).map(d => ({ name: text(d?.name, 60), ok: d?.ok === true, word: text(d?.word, 300) })),
 } : null
 
+/** Whether the program there starts AI tools for the person, and what it was allowed to on that computer. Nothing here can change it. */
+const names = (v, most, size) => [...new Set((Array.isArray(v) ? v : []).slice(0, most).map(n => text(n, size).trim()).filter(Boolean))]
+const runner = r => r && typeof r === 'object' && r.on === true ? { tools: names(r.tools, 10, 30), projects: names(r.projects, 100, 100), most: Math.min(4, count(r.most) || 1) } : null
+
 /** Takes only what is known, each cut to a sane size: a computer's key must not be a way to fill the hub or the page. */
 export function clean(body) {
   if (body?.v !== 1 || !Array.isArray(body.tools)) return null
   let room = 3000
   return {
-    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows', setup: setup(body.setup), pc: machine(body.pc),
+    app: text(body.app, 40), os: body.os === 'linux' ? 'linux' : 'windows', setup: setup(body.setup), pc: machine(body.pc), runner: runner(body.runner),
     tools: body.tools.slice(0, 30).map(t => ({
       id: text(t?.id, 30), name: text(t?.name, 60), state: state(t?.state), word: text(t?.word, 120), model: text(t?.model, 80), source: text(t?.source, 80),
       at: Number.isNaN(Date.parse(t?.at)) ? null : new Date(t.at).toISOString(), there: t?.there === true,
@@ -45,10 +49,11 @@ export const looksOf = body => (Array.isArray(body?.webs) ? body.webs : []).slic
 
 export class Status {
   constructor(now = Date.now) { this.now = now; this.all = new Map(); this.listeners = new Set() }
-  report(key, body) {
+  /** `isSafe`: it came encrypted. */
+  report(key, body, isSafe = false) {
     const report = clean(body)
     if (!report) return false
-    this.all.set(key.id, { id: key.id, name: key.name, ...report, seen: this.now() })
+    this.all.set(key.id, { id: key.id, name: key.name, ...report, isSafe, seen: this.now() })
     this.tell()
     return true
   }

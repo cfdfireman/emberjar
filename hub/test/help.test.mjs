@@ -7,6 +7,7 @@ import { command } from '../lib/commands.mjs'
 import { FILES, sourceOf } from '../lib/docs.mjs'
 import { TOOLS as CALLS } from '../lib/mcp.mjs'
 import { GONE } from '../lib/status.mjs'
+import { CLAIM, KEPT, LONGEST, TRIES } from '../lib/tasks.mjs'
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from '../public/help.js'
 
 const root = join(import.meta.dirname, '../..'), read = f => readFileSync(join(root, f), 'utf8')
@@ -32,7 +33,7 @@ test('every label of the tray app stands in it', t => {
 })
 test('every way within the page leads somewhere', () => {
   const ids = tasks.map(i => i.id); assert.equal(new Set(ids).size, ids.length)
-  const known = new Set([...['live', 'docs', 'history', 'ask', 'skills', 'costs', 'vault', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
+  const known = new Set([...['live', 'docs', 'history', 'tasks', 'ask', 'skills', 'costs', 'vault', 'connect', 'activity', 'settings', 'howto', 'about'].map(p => '#' + p), ...ids.map(i => `#howto/${i}`)])
   const used = [...all.filter(p => p.link?.startsWith('#')).map(p => p.link), ...ABOUT.parts.map(p => `#howto/${p.how}`), ...ABOUT.parts.filter(p => p.page[0] === '#').map(p => p.page), ...[...page.matchAll(/top\(.+?, '([a-z-]+)'\)/g)].map(m => `#howto/${m[1]}`)]
   assert.deepEqual(used.filter(l => !known.has(l)), []); assert.ok(used.length > 40)
   for (const g of HOWTO) assert.ok(!ids.includes(slug(g.title)), g.title)
@@ -71,6 +72,9 @@ test('what is told of messages, backups, the timeline and https is so', () => {
   assert.match(read('hub/lib/timeline.mjs'), /KEPT = 60 \* DAY/); assert.match(told('day'), /last 60 days/); assert.match(read('hub/lib/backup.mjs'), /before-restore-/); assert.match(told('backup'), /before-restore-/)
   assert.match(read('hub/lib/cert.mjs'), /Zone Read and DNS Write/); assert.match(told('https') + TIPS.httpsToken, /Zone Read and DNS Write.+Zone Read and DNS Write/)
 })
+test('what is told of tasks is so', () => {
+  const told = JSON.stringify(tasks.find(i => i.id === 'tasks')); assert.deepEqual([CLAIM, LONGEST, TRIES, KEPT].map(n => n / 3_600_000), [1, 4, 3 / 3_600_000, 90 * 24]); assert.match(told, /for an hour after its last word, and for up to 4 hours.+The third time.+90 days/)
+})
 test('the functions for AI tools are told, all of them', () => assert.deepEqual(ABOUT.tools.rows.map(r => r[0]).sort(), CALLS.map(t => t.name).sort()))
 test('every picture is there, light and dark, in the size that is told', () => {
   for (const p of ABOUT.parts) for (const name of p.isTray ? [p.shot] : [p.shot, `${p.shot}-dark`]) {
@@ -81,7 +85,7 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual(direct.filter(k => !TIPS[k]), [])
-  const byName = ['live', 'docs', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  const byName = ['live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })

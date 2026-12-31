@@ -67,14 +67,42 @@ public static class Node
                 save();
                 say(settings.Costs ? "Tokens are counted for the hub. The program that runs here takes this up within seconds." : "Tokens are not counted any more. What was sent stays on the hub.");
                 return 0;
+            // Whether AI tools may be started here on tasks of the hub. Nobody is asked each time, so the projects and the tools are named here.
+            case ["runs", "off"]:
+                settings.Runs = false;
+                save();
+                say("No AI tool is started on tasks here any more. The program that runs here takes this up within seconds, and ends those at work.");
+                return 0;
+            case ["runs", "on", var folder, .. { Length: > 0 } named]:
+                if (settings.HubToken == "") { say("Pair this computer with your hub first."); return 3; }
+                if (!settings.HubUrl.StartsWith("https://")) { say("This needs an encrypted connection. Set up https on your hub first, under Settings."); return 3; }
+                folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+                if (named.FirstOrDefault(n => Agent.All.All(a => a.Id != n)) is { } odd) { say($"{odd} can't be started on tasks. These can: {string.Join(", ", Agent.All.Select(a => a.Id))}"); return 1; }
+                if (named.Select(n => Agent.All.First(a => a.Id == n)).FirstOrDefault(a => a.Where() is null) is { } missing) { say($"{missing.Name} was not found on this computer."); return 1; }
+                if (!settings.RunFolders.Contains(folder))
+                {
+                    if (await Worker.CanAdd(settings.RunFolders, folder).ConfigureAwait(false) is { } wrong) { say(wrong); return 1; }
+                    settings.RunFolders = [.. settings.RunFolders, folder];
+                }
+                (settings.Runs, settings.RunTools) = (true, [.. settings.RunTools.Union(named)]);
+                save();
+                say($"Your hub's page may now start {string.Join(" and ", settings.RunTools)} on tasks here, without asking at this computer, in copies of: {string.Join(", ", settings.RunFolders)}. To end this: emberjar-node runs off");
+                return 0;
+            case ["runs", "forget", var gone]:
+                gone = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gone));
+                if (!settings.RunFolders.Contains(gone)) { say("That project is not one of those that tasks are done in."); return 1; }
+                settings.RunFolders = [.. settings.RunFolders.Where(f => f != gone)];
+                save();
+                say("Tasks are no longer done in that project.");
+                return 0;
             case [] or [Updater.Argument]:
                 if (settings.HubToken == "") { say("This computer is not paired yet. On the hub's page choose Add a computer, and run the line it shows."); return 3; }
                 Hub? hub = null;
-                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Costs = Settings.IsOwn ? new(settings, new(Talks.Places.Default(), Ollama.Here.Has, () => settings.OffTools), () => hub!.IsConnected, via) : null, Setup = Settings.IsOwn ? Here() : null };
+                hub = new Hub(settings, Name, via) { History = Settings.IsOwn ? new(settings, () => Talks.All(Talks.Places.Default(), settings.OffTools), History.DefaultKept, () => hub!.IsConnected, via) : null, Costs = Settings.IsOwn ? new(settings, new(Talks.Places.Default(), Ollama.Here.Has, () => settings.OffTools), () => hub!.IsConnected, via) : null, Worker = Settings.IsOwn ? new(settings, Worker.DefaultRoot(), null, via) : null, Setup = Settings.IsOwn ? Here() : null };
                 await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | costs on | costs off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | costs on | costs off | runs on <folder> <claude|codex> | runs forget <folder> | runs off | --pair <address> <code> | --version]");
                 return 2;
         }
 
@@ -93,10 +121,12 @@ public static class Node
         catch (OperationCanceledException) { }
     }
 
-    /// <summary>Takes over whether conversations are sent. A file that belongs to another pairing, or could not be read, tells nothing.</summary>
+    /// <summary>Takes over whether conversations are sent, and what may be started here. A file that belongs to another pairing, or could not be read, tells nothing.</summary>
     public static void Heed(Settings settings, Settings told)
     {
-        if (told.HubToken == "" || told.HubToken != settings.HubToken || (told.History, told.HistoryFrom, told.First, told.Costs) == (settings.History, settings.HistoryFrom, settings.First, settings.Costs)) return;
+        if (told.HubToken == "" || told.HubToken != settings.HubToken) return;
+        (settings.Runs, settings.RunFolders, settings.RunTools, settings.RunMost) = (told.Runs, told.RunFolders, told.RunTools, told.RunMost);
+        if ((told.History, told.HistoryFrom, told.First, told.Costs) == (settings.History, settings.HistoryFrom, settings.First, settings.Costs)) return;
         (settings.First, settings.Advised, settings.Costs) = (told.First, told.Advised, told.Costs);
         History.Set(settings, History.Off, default);
         History.Set(settings, History.Of(told), told.HistoryFrom ?? default);

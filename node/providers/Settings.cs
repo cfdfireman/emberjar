@@ -62,6 +62,13 @@ public sealed class Settings
     /// <summary>How many tokens the AI tools here use goes to the hub, for the costs: numbers, models and names of projects only.</summary>
     public bool Costs { get; set; } = true;
 
+    /// <summary>The hub's page may ask for AI tools to be started here on tasks. Off by itself, and only this computer can switch it on.</summary>
+    public bool Runs { get; set; }
+    /// <summary>In copies of which projects, by their folders, with which tools, and how many at once.</summary>
+    public string[] RunFolders { get; set; } = [];
+    public string[] RunTools { get; set; } = [];
+    public int RunMost { get; set => field = Math.Clamp(value, 1, 4); } = 1;
+
     public static string[] With(string[] off, string id, bool isOn) => isOn ? [.. off.Where(x => x != id)] : [.. off.Where(x => x != id), id];
 
     public static Settings Load()
@@ -78,6 +85,8 @@ public sealed class Settings
             s.OffTools ??= [];
             s.OffApps ??= [];
             s.Advised ??= [];
+            s.RunFolders ??= [];
+            s.RunTools ??= [];
             s.SkipVersion ??= "";
             s.HubUrl ??= "";
             s.HubToken ??= "";

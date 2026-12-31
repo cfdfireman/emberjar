@@ -5,13 +5,15 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const FILES = ['Advice', 'Bridge', 'Claude', 'Cline', 'Codex', 'Copilot', 'Crew', 'Cursor', 'CursorHooks', 'Demo', 'DocsHook', 'Finder', 'Flow', 'Gemini', 'Hermes', 'History', 'Host', 'Hub', 'Limits', 'Local', 'Logs', 'Lookups', 'Machine', 'Model', 'OpenCode', 'Providers', 'Settings', 'Signs', 'Talks', 'Tasks', 'Tools', 'ToolSetup', 'Updater', 'Usage', 'Watcher', 'Way']
+export const FILES = ['Advice', 'Bridge', 'Claude', 'Cline', 'Codex', 'Copilot', 'Crew', 'Cursor', 'CursorHooks', 'Demo', 'DocsHook', 'Finder', 'Flow', 'Gemini', 'Hermes', 'History', 'Host', 'Hub', 'Limits', 'Local', 'Logs', 'Lookups', 'Machine', 'Model', 'OpenCode', 'Providers', 'Settings', 'Signs', 'Talks', 'Tasks', 'Tools', 'ToolSetup', 'Updater', 'Usage', 'Watcher', 'Way', 'Worker']
 const from = process.argv[2]
 if (!from) { console.error('usage: node node/sync.mjs <folder of Claude-Live-Status>'); process.exit(2) }
 const to = fileURLToPath(new URL('providers/', import.meta.url))
 mkdirSync(to, { recursive: true })
 for (const old of readdirSync(to)) if (old.endsWith('.cs')) rmSync(join(to, old))
 for (const name of FILES) copyFileSync(join(from, 'tray/src', name + '.cs'), join(to, name + '.cs'))
+// What starts AI tools is tested here as well: these tests run on Linux too.
+copyFileSync(join(from, 'tray/tests/WorkerTests.cs'), fileURLToPath(new URL('tests/WorkerTests.cs', import.meta.url)))
 copyFileSync(join(from, 'LICENSE'), join(to, 'LICENSE'))
 const git = (...a) => execFileSync('git', ['-C', from, ...a], { encoding: 'utf8' }).trim()
 const isChanged = git('status', '--porcelain', 'tray/src') !== ''
