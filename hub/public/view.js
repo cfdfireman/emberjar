@@ -1,4 +1,4 @@
-import { languageOf } from './languages.js'
+import { hasOf, languageOf } from './languages.js'
 // What the page shows, worked out without the page, so that it can be tested.
 const URGENCY = ['none', 'quiet', 'idle', 'working', 'error', 'maybe', 'waiting']
 const rank = t => URGENCY.indexOf(t.state)
@@ -68,6 +68,27 @@ export function presetsBy(all, find) {
   const f = find.trim().toLowerCase()
   if (f) return all.filter(p => `${p.name} ${p.version}`.toLowerCase().includes(f)).slice(0, 60)
   return [...all.reduce((m, p) => m.has(p.name) ? m : m.set(p.name, p), new Map()).values()].map(p => ({ ...p, version: '' })).slice(0, 400)
+}
+/** Whether it says by itself where the docs are, so that nothing has to be looked for: a web address, a repository, or a package with its registry. */
+export const isAddress = text => /^(https?:\/\/\S|(npm|pypi|devdocs):\S)|^(github\.com\/)?[\w.-]+\/[\w.-]+$/i.test(text.trim())
+/** DevDocs has some languages too. Those are left to the language, which has more sources, unless a certain version is meant. */
+function covered(languages) {
+  const all = new Set(languages.flatMap(l => [l.name, l.library, ...l.also, ...l.sources.filter(s => s.source.startsWith('devdocs:')).map(s => s.source.slice(8))]).map(n => n.toLowerCase().split('~')[0]))
+  return p => all.has(p.name.toLowerCase()) || all.has(p.slug.split('~')[0])
+}
+/** All there is to add at one press, each name once: the languages, and what else DevDocs has. */
+export function browse(languages, presets) { const isCovered = covered(languages); return { languages, others: presetsBy(presets, '').filter(p => !isCovered(p)) } }
+/** What fits while one is typing: languages first, then DevDocs, then what else is in the library. The best fit stands first. */
+export function offers(find, { languages, presets, docs }, most = 8) {
+  const f = find.trim().toLowerCase()
+  if (!f || isAddress(f)) return []
+  const isCovered = covered(languages), slugs = new Set(docs.map(d => d.slug).filter(Boolean)), rank = (...names) => Math.min(...names.map(n => n.toLowerCase()).map(n => n === f ? 0 : n.startsWith(f) ? 1 : n.includes(f) ? 2 : 3))
+  const known = languagesBy(languages, f).map(l => { const has = hasOf(l, docs); return { kind: 'language', key: l.library, name: l.name, about: l.sources.map(s => s.title).join(', '), here: has.here, of: has.of, rank: rank(l.name, l.library, ...l.also) } })
+  // Each name once, the newest. All its versions come to who types the whole name, or a version.
+  const once = new Set(), sets = presets.filter(p => { const name = p.name.toLowerCase(), isWhole = f === name || !name.includes(f); if (!`${name} ${p.version}`.toLowerCase().includes(f) || !isWhole && (once.has(name) || isCovered(p))) return false; once.add(name); return true })
+    .map(p => ({ kind: 'devdocs', key: p.slug, name: `${p.name}${p.version && !(f !== p.name.toLowerCase() && p.name.toLowerCase().includes(f)) ? ` ${p.version}` : ''}`, about: 'from DevDocs', here: slugs.has(p.slug) ? 1 : 0, of: 1, rank: rank(p.name, `${p.name} ${p.version}`) + .5 }))
+  const rest = shelfOf(docs).filter(e => !e.isLanguage && e.name.toLowerCase().includes(f) && !e.docs.some(d => d.kind === 'devdocs')).map(e => ({ kind: 'library', key: e.id, name: `${e.name}${e.docs[0].version ? ` ${e.docs[0].version}` : ''}`, about: '', here: 1, of: 1, rank: rank(e.name) + .7 }))
+  return [...known, ...sets, ...rest].sort((a, b) => a.rank - b.rank).slice(0, most).map(({ rank: _, ...o }) => o)
 }
 /** Without the lines behind one that is closed. */
 export const visible = (lines, isOpen) => lines.filter(l => !l.in || isOpen(l.in))

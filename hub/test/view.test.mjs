@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookupOf, memoryOf, money, moved, offers, OTHERS, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -178,6 +178,17 @@ test('widgets: moved by hand, by steps, and off', () => {
   for (const id of Object.values(arrange(null, pcs)).flat()) assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: [], middle: [id], right: [], off: [] } }).live.middle, [id])
   assert.deepEqual(settingsFrom(DEFAULTS, { live: { left: ['jar'], right: [], off: [] } }).live, { left: ['jar'], right: [], off: [] }, 'from a page that was still open during the update')
   for (const bad of [null, 5, [], {}, { left: [], right: [] }, { left: [5], right: [], off: [] }, { left: ['<b>'], right: [], off: [] }, { left: Array(201).fill('jar'), right: [], off: [] }, { left: 'jar', right: [], off: [] }]) assert.throws(() => settingsFrom(DEFAULTS, { live: bad }), /no layout/, JSON.stringify(bad))
+})
+test('adding docs: what is offered while one types', () => {
+  const presets = [['Python', '3.14'], ['Python', '3.13'], ['Angular', '20'], ['Angular', '19'], ['React', '19'], ['C++', ''], ['pytest', '']].map(([name, version]) => ({ name, version, slug: `${{ 'C++': 'cpp' }[name] ?? name.toLowerCase()}${version && `~${version}`}` }))
+  const docs = [{ id: '1', library: 'react', version: '19', kind: 'devdocs', slug: 'react~19', state: 'ready' }, { id: '2', library: 'rust', version: '', kind: 'web', slug: '', state: 'ready' }, { id: '3', library: 'owner/reactor', version: '', kind: 'github', slug: '', state: 'ready' }], from = { languages: LANGUAGES, presets, docs }
+  const names = f => offers(f, from).map(o => `${o.kind} ${o.name} ${o.here}/${o.of}`)
+  const py = offers('pyth', from); assert.deepEqual([py[0].kind, py[0].key, py.filter(o => /^Python/.test(o.name)).length], ['language', 'python', 1], 'the language alone, not DevDocs’ own set of it')
+  assert.deepEqual(names('python').slice(1), ['devdocs Python 3.14 0/1', 'devdocs Python 3.13 0/1'], 'the whole name brings its versions'); assert.deepEqual(names('python 3.13'), ['devdocs Python 3.13 0/1']); assert.deepEqual(names('angul'), ['devdocs Angular 0/1']); assert.deepEqual(names('ANGULAR 19'), ['devdocs Angular 19 0/1'])
+  assert.deepEqual(names('react'), ['devdocs React 19 1/1', 'library owner/reactor 1/1']); const rust = offers('rust', from)[0]; assert.ok(rust.here === 1 && rust.of > 1); assert.equal(offers('c#', from)[0].name, 'C#'); assert.ok(offers('c', from).length === 8 && offers('c', from)[0].name === 'C', 'the best fit first')
+  for (const none of ['', '  ', 'owner/repo', 'https://example.com/docs/', 'npm:zod', 'nothingLikeThat']) assert.deepEqual(offers(none, from), [], none)
+  for (const [text, is] of [['https://a.example/x', true], ['http://a', true], ['owner/repo', true], ['github.com/owner/repo', true], ['pypi:httpx', true], ['devdocs:css', true], ['react', false], ['C#', false], ['c/c++', false], ['https://', false], ['game engine', false], ['', false]]) assert.equal(isAddress(text), is, text)
+  const all = browse(LANGUAGES, presets); assert.deepEqual([all.languages.length, all.others.map(p => p.name)], [LANGUAGES.length, ['Angular', 'React', 'pytest']], 'each name once')
 })
 test('a time that runs goes on between two reports', () => {
   assert.deepEqual([span(5), span(80), span(3700), span(-3)], ['5s', '1m 20s', '1h 1m', '0s'])

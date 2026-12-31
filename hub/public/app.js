@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, besides, blocks, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, PARTS, placeOf, planOf, presetsBy, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, besides, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookupOf, memoryOf, money, moved, offers, PARTS, placeOf, planOf, runnersOf, runOf, reach, readingOf, reportOf, route, setupOf, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, wantedOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -58,7 +58,7 @@ const h = (name, props, ...kids) => make(document.createElement(name), props, ki
 const s = (name, props, ...kids) => make(document.createElementNS(SVG, name), props, kids)
 
 let state = null, page = '', opened = new Set(), before = ''
-const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, lang: '', projects: null, unfolded: new Set(), find: '', all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
+const local = { code: null, way: 'tray', tool: 'claude', key: null, hits: null, presets: null, add: '', projects: null, unfolded: new Set(), all: true, skipped: {}, task: '', talks: null, past: null, talk: null, layout: null, isArranging: false, report: null, isRaw: false, memory: null, log: null, kind: 'all', costs: null, days: 30, skills: null, show: 'all', sought: null, skill: null, draft: null, models: null, chat: null, notes: null, board: null, job: null }
 
 let hush
 function toast(words) { const t = $('#toast'); t.textContent = words; t.className = 'on'; clearTimeout(hush); hush = setTimeout(() => { t.className = '' }, 4500) }
@@ -221,7 +221,7 @@ const card = (title, note, ...kids) => [h('div', { className: 'row' }, h('h2', {
 const list = (all, empty) => all.length ? h('ul', { className: 'list tight' }, all) : none(empty)
 const entry = (title, words, side) => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, title), h('span', { className: 'soft' }, words)), side)
 /** A small button that opens and closes something, and says which it is. */
-const foldIn = (key, id, words, tip) => h('button', { id, className: 'fold', tip, ariaExpanded: String(opened.has(key)), onclick: () => { if (!opened.delete(key)) opened.add(key); draw(true) } }, words)
+const foldIn = (key, id, words, tip) => h('button', { type: 'button', id, className: 'fold', tip, ariaExpanded: String(opened.has(key)), onclick: () => { if (!opened.delete(key)) opened.add(key); draw(true) } }, words)
 const SHOWN = {
   jar: () => jar(),
   pc: c => { const tools = shown(c), isOpen = opened.has(`contact ${c.id}`); return [h('div', { className: 'row' }, h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? c.app : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline'), foldIn(`contact ${c.id}`, `c-${c.id}`, 'What it sends', TIPS.contact)), c.online && tools.length === 0 && none('No AI tool was found on it yet.'), c.online && tools.map(t => toolOf(c, t)), isOpen && contactWith(c)] },
@@ -320,18 +320,23 @@ function live() {
 // --- docs ---
 const EVERY = [[1, 'Refresh daily'], [7, 'Refresh weekly'], [30, 'Refresh monthly'], [0, 'Never refresh']]
 const add = async (source, more = {}) => { const d = await ask('POST', '/api/docs', { source, ...more }); toast(`Reading ${d.library}`) }
-function presetList() {
-  const all = presetsBy(local.presets ?? [], local.find)
-  return h('div', { className: 'presets', id: 'presets' }, all.map(p => h('button', { type: 'button', tip: `Adds the docs of ${p.name}${p.version ? ` ${p.version}` : ''} from DevDocs`, onclick: act(() => add(`devdocs:${p.slug}`)) }, `${p.name}${p.version ? ` ${p.version}` : ''}`)), all.length === 0 && h('p', { className: 'soft' }, 'None by that name.'))
+const isIn = o => o.here === o.of
+/** One thing to add at a press. What is here already says so. */
+const offer = (o, id, tip, onclick) => h('button', { type: 'button', id, className: isIn(o) ? 'has' : '', disabled: isIn(o), tip, onclick }, `${isIn(o) ? '✓ ' : ''}${o.name}`, o.here > 0 && !isIn(o) && h('span', { className: 'soft' }, ` ${o.here} of ${o.of}`))
+const addLanguage = o => act(async () => { const { added } = await ask('POST', '/api/languages', { names: [o.key] }); toast(`${o.name}: ${added} source${added === 1 ? '' : 's'} to read`) })
+const addSet = o => act(() => add(`devdocs:${o.key}`))
+/** What fits the words typed so far. It comes from this server alone: nothing typed goes out before a button is pressed. */
+function offerList() {
+  const all = offers(local.add, { languages: LANGUAGES, presets: local.presets ?? [], docs: state.docs })
+  return h('ul', { className: 'list tight offered', id: 'offers' }, all.map(o => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, o.name), h('span', { className: 'soft' }, o.kind === 'library' ? 'In the library' : `${isIn(o) ? 'In the library: ' : ''}${o.about}${o.here && !isIn(o) ? `, ${o.here} of ${o.of} here` : ''}`)),
+    !isIn(o) && h('button', { type: 'button', id: `o-${o.kind}-${o.key}`, tip: TIPS.offer, ariaLabel: `Add ${o.name}`, onclick: o.kind === 'language' ? addLanguage(o) : addSet(o) }, 'Add'))))
 }
-/** Each language is a button that adds all its sources; one that has them says so. */
-function languageList() {
-  const some = languagesBy(LANGUAGES, local.lang)
-  return h('div', { className: 'presets tall', id: 'languages' }, some.length === 0 && h('p', { className: 'soft' }, 'None by that name. Try it on GitHub below.'), [...new Set(some.map(l => l.group))].map(g => [h('h3', {}, g), some.filter(l => l.group === g).map(l => {
-    const has = hasOf(l, state.docs), what = l.sources.map(s => s.title).join(', ')
-    return h('button', { type: 'button', id: `l-${l.library}`, className: has.here === has.of ? 'has' : '', disabled: has.here === has.of, tip: `${has.here === has.of ? 'In the library' : 'Adds'}: ${what}`, onclick: act(async () => { const { added } = await ask('POST', '/api/languages', { names: [l.library] }); toast(`${l.name}: ${added} source${added === 1 ? '' : 's'} to read`) }) },
-      `${has.here === has.of ? '✓ ' : ''}${l.name}`, has.here > 0 && has.here < has.of && h('span', { className: 'soft' }, ` ${has.here} of ${has.of}`))
-  })]))
+const addWords = () => isAddress(local.add) ? 'Read this address' : 'Add'
+/** Everything there is at one press, each name once. */
+function browseList() {
+  const { languages, others } = browse(LANGUAGES, local.presets ?? []), slugs = new Set(state.docs.map(d => d.slug))
+  return h('div', { className: 'presets tall', id: 'presets' }, [...new Set(languages.map(l => l.group))].map(g => [h('h3', {}, g), languages.filter(l => l.group === g).map(l => { const o = { ...hasOf(l, state.docs), key: l.library, name: l.name }; return offer(o, `l-${l.library}`, `${isIn(o) ? 'In the library' : 'Adds'}: ${l.sources.map(s => s.title).join(', ')}`, addLanguage(o)) })]),
+    others.length > 0 && h('h3', {}, 'Libraries and tools, from DevDocs'), others.map(p => { const o = { name: p.name, key: p.slug, here: slugs.has(p.slug) ? 1 : 0, of: 1 }; return offer(o, `p-${p.slug}`, isIn(o) ? 'In the library' : `Adds the docs of ${p.name} from DevDocs`, addSet(o)) }))
 }
 const missingSources = () => LANGUAGES.reduce((n, l) => { const has = hasOf(l, state.docs); return n + has.of - has.here }, 0)
 const docRow = (d, title) => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, title ?? `${d.library}${d.version ? ` ${d.version}` : ''}`),
@@ -349,7 +354,7 @@ function shelfRow(e) {
 }
 function projectList() {
   const p = local.projects
-  return h('ul', { className: 'list', id: 'projects', ariaLive: 'polite' }, p?.all.length === 0 && h('li', {}, h('p', { className: 'soft' }, `GitHub has nothing for ${p.q}.`)), p?.all.map(r => { const isHere = state.docs.some(d => d.library === r.repo.toLowerCase()); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noreferrer', tip: 'Opens the project on GitHub' }, r.repo)), h('span', { className: 'soft' }, `${short(r.stars)} stars${r.changed ? `, changed ${ago(r.changed)}` : ''}${r.isOld ? ', no longer kept up' : ''}`), h('span', {}, r.about)),
+  return h('ul', { className: 'list tight', id: 'projects', ariaLive: 'polite' }, p?.all.length === 0 && h('li', {}, h('p', { className: 'soft' }, `GitHub has nothing for ${p.q}.`)), p?.all.map(r => { const isHere = state.docs.some(d => d.library === r.repo.toLowerCase()); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noreferrer', tip: 'Opens the project on GitHub' }, r.repo)), h('span', { className: 'soft' }, `${short(r.stars)} stars${r.changed ? `, changed ${ago(r.changed)}` : ''}${r.isOld ? ', no longer kept up' : ''}`), h('span', {}, r.about)),
     h('button', { tip: TIPS.addProject, disabled: isHere, onclick: act(() => add(r.repo)) }, isHere ? 'Added' : 'Add')) }))
 }
 const docs = () => [
@@ -366,15 +371,17 @@ const docs = () => [
       readingOf(state.docs) && h('p', { className: 'soft', role: 'status' }, `${readingOf(state.docs)}. ${state.isFull ? 'Less than 1 GB is free on the disk, so nothing new is begun.' : 'You can leave this page meanwhile.'}`),
       h('ul', { className: 'list' }, shelfOf(state.docs).map(shelfRow))),
     h('section', { className: 'stack' }, h('h2', {}, 'Add docs'),
-      h('form', { className: 'stack', onsubmit: act(async e => { await add($('#source').value.trim(), { version: $('#version').value.trim() }); e.target.reset() }) },
-        field('Name or address', 'source', { tip: TIPS.source, required: true, placeholder: 'react, owner/repo, npm:zod, pypi:httpx, https://...' }), field('Version, if you need a certain one', 'version', { tip: TIPS.version, placeholder: 'Newest' }), h('div', {}, h('button', { className: 'main', tip: TIPS.add }, 'Add'))),
-      h('div', { className: 'field', tip: TIPS.file }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) })),
-      h('h2', {}, 'Languages'), h('p', { className: 'soft' }, 'Press one to add its reference, guides and a short overview. A search for the language then covers them all.'),
-      h('div', { className: 'field', tip: TIPS.lang }, h('label', { htmlFor: 'lang' }, 'Find a language'), h('input', { id: 'lang', type: 'search', placeholder: 'C#, Rust, WebGPU...', value: local.lang, oninput: e => { local.lang = e.target.value; $('#languages').replaceWith(languageList()) } })), languageList(),
-      missingSources() > 0 && h('div', {}, h('button', { id: 'all-languages', tip: TIPS.allLanguages, onclick: act(async () => { const n = missingSources(); if (!confirm(`Add ${n} sources of ${LANGUAGES.length} languages? Reading them all takes hours and several GB on the server’s disk. It goes on in the background.`)) return; const { added } = await ask('POST', '/api/languages', {}); toast(`${added} sources wait to be read`) }) }, `Add every language (${missingSources()} sources)`)),
-      h('h2', {}, 'Ready-made'),
-      h('form', { className: 'stack', onsubmit: act(async () => { const q = $('#project').value.trim(); if (!q) return; local.projects = { q, all: await ask('GET', `/api/github?q=${encodeURIComponent(q)}`) }; $('#projects').replaceWith(projectList()) }) }, h('div', { className: 'field', tip: TIPS.project }, h('label', { htmlFor: 'project' }, 'From GitHub: a project’s docs and code'), h('div', { className: 'row' }, h('input', { id: 'project', className: 'grow', type: 'search', placeholder: 'bun, game engine, pdf library...' }), h('button', { tip: TIPS.findProject }, 'Search GitHub')))), projectList(),
-      h('div', { className: 'field', tip: TIPS.preset }, h('label', { htmlFor: 'find' }, 'From DevDocs: libraries and tools'), h('input', { id: 'find', type: 'search', placeholder: 'Python, Docker, CSS...', value: local.find, oninput: e => { local.find = e.target.value; $('#presets').replaceWith(presetList()) } })), presetList()))]
+      h('form', { className: 'stack', onsubmit: act(async () => { await add($('#source').value.trim(), { version: $('#version')?.value.trim() ?? '' }); local.add = ''; local.projects = null; draw(true) }) },
+        field('Name or address', 'source', { tip: TIPS.source, required: true, value: local.add, autocomplete: 'off', placeholder: 'C#, react, owner/repo, npm:zod, https://...', oninput: e => { local.add = e.target.value; local.projects = null; $('#offers').replaceWith(offerList()); $('#projects').replaceWith(projectList()); $('#add').textContent = addWords() } }), offerList(),
+        h('div', { className: 'row' }, h('button', { id: 'add', className: 'main', tip: TIPS.add }, addWords()),
+          h('button', { type: 'button', id: 'find-project', tip: TIPS.findProject, onclick: act(async () => { const q = $('#source').value.trim(); if (!q) return $('#source').focus(); local.projects = { q, all: await ask('GET', `/api/github?q=${encodeURIComponent(q)}`) }; $('#projects').replaceWith(projectList()) }) }, 'Search GitHub'),
+          foldIn('add-more', 'add-more', 'Version or file', TIPS.addMore)),
+        opened.has('add-more') && [field('Version, if you need a certain one', 'version', { tip: TIPS.version, placeholder: 'Newest' }),
+          h('div', { className: 'field', tip: TIPS.file }, h('label', { htmlFor: 'file' }, 'Or a file: ZIP of a folder, PDF, Office, EPUB, Markdown'), h('input', { id: 'file', type: 'file', onchange: act(async e => { const f = e.target.files[0]; if (!f) return; toast(`Uploading ${f.name}`); const { source } = await ask('POST', `/api/upload?name=${encodeURIComponent(f.name)}`, f); await add(source, { every: 0 }); e.target.value = '' }) }))],
+        projectList()),
+      h('div', {}, foldIn('browse', 'browse', 'Browse all', TIPS.browse)),
+      opened.has('browse') && [browseList(),
+        missingSources() > 0 && h('div', {}, h('button', { id: 'all-languages', tip: TIPS.allLanguages, onclick: act(async () => { const n = missingSources(); if (!confirm(`Add ${n} sources of ${LANGUAGES.length} languages? Reading them all takes hours and several GB on the server’s disk. It goes on in the background.`)) return; const { added } = await ask('POST', '/api/languages', {}); toast(`${added} sources wait to be read`) }) }, `Add every language (${missingSources()} sources)`))]))]
 
 // --- history ---
 const from = t => `${t.name}${t.project ? `, ${t.project}` : ''}, on ${t.computer}`
@@ -849,7 +856,7 @@ function draw(isAsked = false) {
   if (had && !isOther && focusId && $('#' + CSS.escape(focusId))) $('#' + CSS.escape(focusId)).focus({ preventScroll: true })
   else if (had && !isOther) [...main.querySelectorAll('button')].find(b => b.textContent === focus)?.focus({ preventScroll: true })
   keepTip()
-  if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; $('#presets')?.replaceWith(presetList()) }, () => {}) }
+  if (isOther) { scrollTo(0, 0); if (at === 'howto') goal(); if (at === 'docs' && !local.presets) ask('GET', '/api/presets').then(p => { local.presets = p; if (page === 'docs') { $('#presets')?.replaceWith(browseList()); $('#offers')?.replaceWith(offerList()) } }, () => {}) }
 }
 let events = null
 function signIn() { events?.close(); events = null; state = null; $('#hub').hidden = true; $('#login').hidden = false; $('#key').focus() }
