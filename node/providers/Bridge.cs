@@ -45,14 +45,16 @@ public static class Bridge
                 {
                     using var said = JsonDocument.Parse(part);
                     if (said.RootElement.Get("result")?.Text("protocolVersion") is { Length: > 0 } v) version = v;
-                    // One line, whatever the hub's form was.
-                    await Say(JsonSerializer.Serialize(said.RootElement)).ConfigureAwait(false);
+                    // One line, whatever the hub's form was, and otherwise as it came: within a text a line's end is always written as \n.
+                    await Say(part.Replace('\r', ' ').Replace('\n', ' ').Trim()).ConfigureAwait(false);
                     id = null;
                 }
                 if (id is not null) await Fail("The Emberjar server gave no answer.").ConfigureAwait(false);
             }
             catch (JsonException) { await Fail("The Emberjar server answered in an unknown form.").ConfigureAwait(false); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { await Fail(e is HttpRequestException { StatusCode: { } s } ? (int)s is 401 or 403 ? "The Emberjar server does not take this key. Connect this tool again." : $"The Emberjar server answered with an error ({(int)s})." : "The Emberjar server can't be reached.").ConfigureAwait(false); }
+            // Whatever else goes wrong here: who asked waits for an answer, and would wait for half an hour.
+            catch (Exception) { await Fail("The Emberjar bridge could not pass the answer on.").ConfigureAwait(false); }
 
             // Something that waits for no answer gets none.
             Task Fail(string why) => id is null ? Task.CompletedTask : Say($"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":-32000,\"message\":{JsonSerializer.Serialize(why)}}}}}");

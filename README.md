@@ -142,6 +142,9 @@ The programs on your computers add up the tokens in the logs of Claude Code, Cod
 them with the makers' API prices, which the LiteLLM project keeps and the server fetches once a day. On a subscription this is not your bill. Copilot, Cursor, Cline, Roo Code, Jan and Ollama's own app
 write no tokens down, so they are missing.
 
+The Costs page explains what the numbers are, shows how the sum of the dearest model comes about, and says what they are good for. **Count tokens and costs on this server** at its end
+switches all of it off: nothing is taken or counted any more, and no limit is watched.
+
 ## Your own models
 
 Under **Settings, Models**, name the address of Ollama, LM Studio or another server that speaks the OpenAI way, in your own network only. Then:

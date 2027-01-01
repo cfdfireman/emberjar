@@ -390,7 +390,8 @@ public sealed class UsageSender(Settings settings, Usage usage, Func<bool> isCon
                     Spent = new(Of(e, "today"), Of(e, "week"), e.Count("tokens"), e.Count("local"));
                     continue;
                 }
-                // A hub from before 0.2.0 does not know it.
+                // A hub from before 0.2.0 does not know it, and a newer one can have it switched off: then there is no sum to show.
+                if ((int)answer.StatusCode is 404 or 403) Spent = null;
                 _notBefore = now + TimeSpan.FromMinutes((int)answer.StatusCode is 404 or 403 ? 30 : 2);
             }
             catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !stop.IsCancellationRequested) { }
