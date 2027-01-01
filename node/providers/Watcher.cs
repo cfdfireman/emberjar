@@ -58,6 +58,8 @@ public sealed class Watcher(IReadOnlyList<Provider> providers, Settings settings
     IReadOnlyList<Told> Left(string tool, IReadOnlyList<Told> sessions)
     {
         List<Told> left = [];
+        // Sessions long gone are not kept in mind for ever.
+        if (_seen.Count > 2000) foreach (var (key, was) in _seen) if (DateTimeOffset.UtcNow - was.Item1 > TimeSpan.FromDays(3)) { _seen.TryRemove(key, out _); _away.TryRemove(key, out _); }
         foreach (var t in sessions)
         {
             var key = Cards.KeyOf(tool, t);

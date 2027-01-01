@@ -178,6 +178,12 @@ static class WorkerTests
             using var d = new Desk("hang"); d.Set.RunMost = 2; var (a, b) = (d.Board.Ask('a'), d.Board.Ask('b')); d.Pids(a); d.Pids(b); Same(2, d.Worker.Going); Same(false, d.Tree(a) == d.Tree(b)); Same(false, File.Exists(Path.Combine(d.Shop, "pids.txt")));
             var c = d.Board.Ask('c'); d.Until(() => d.Board.Why(c) != "", "a no"); Has("busy with as many", d.Board.Why(c)); a.Stop = b.Stop = true; d.End(a); d.End(b); Same(("1", "1"), (Desk.In(d.Shop, "rev-list", "--count", $"main..emberjar/{a.Task}"), Desk.In(d.Shop, "rev-list", "--count", $"main..emberjar/{b.Task}")));
         });
+        test("tools on tasks: two offered at the same moment with room for one, and git looks for hooks where none can be", () =>
+        {
+            using var d = new Desk("hang"); d.Set.RunMost = 1; Same(false, d.Worker.IsBusy); var (a, b) = (d.Board.Ask('a'), d.Board.Ask('b')); bool No(Board.Row r) => d.Board.Why(r).Contains("busy with as many");
+            d.Until(() => No(a) || No(b), "a no"); Same(false, No(a) && No(b)); d.Until(() => d.Worker.Going == 1, "one at work"); Same(true, d.Worker.IsBusy); var one = No(a) ? b : a; d.Pids(one); one.Stop = true; d.End(one); d.Until(() => !d.Worker.IsBusy, "rest");
+            if (OperatingSystem.IsWindows()) try { Directory.CreateDirectory(Git.NoHooks); throw new Exception("there can be one"); } catch (IOException) { }
+        });
         test("tools on tasks: what a tool changes in git's own files does nothing", () =>
         {
             using var d = new Desk("evil"); var row = d.Board.Ask('a'); var end = d.End(row); Same("x", d.Shown(row, "evil.txt")); Same("1", Num(end, "commits")); Same(0, Directory.GetFiles(d.At, "evil-ran", SearchOption.AllDirectories).Length); Same("main", Desk.In(d.Shop, "branch", "--show-current"));

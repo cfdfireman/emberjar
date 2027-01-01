@@ -120,13 +120,14 @@ public sealed class HermesSource(IReadOnlyList<string> homes)
         var hasLog = log.Exists && log.Length > 0 && File.Exists(path + "-shm");
         var mark = $"{db.Length} {db.LastWriteTimeUtc.Ticks} {(log.Exists ? $"{log.Length} {log.LastWriteTimeUtc.Ticks}" : "")} {hasLog}";
         // While Hermes holds the log open, Windows may not tell that it changed: then it is asked by the clock.
-        if (_known.TryGetValue(path, out var known) && (hasLog ? now - known.At < Pause && known.Mark != "" : known.Mark == mark)) return known;
+        if (_known.TryGetValue(path, out var known) && (hasLog ? (now - known.At).Duration() < Pause && known.Mark != "" : known.Mark == mark)) return known;
         try
         {
             var uri = UriOf(path, hasLog);
             var columns = Sqlite.First(uri, Columns)?[0].Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
             var told = columns.Length == 0 ? null : ToldIn(Sqlite.First(uri, QuestionOf(columns)), columns.Contains("turn_started_at"), source);
-            return _known[path] = (mark, told, false, now);
+            // Of each profile it is the newest one only.
+            return _known[path] = (mark, told is null ? null : told with { Id = source }, false, now);
         }
         catch (Exception e) when (e is InvalidOperationException or DllNotFoundException)
         {

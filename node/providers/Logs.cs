@@ -79,8 +79,9 @@ public sealed class LogTail(string path, Func<ISessionReader> make, long whole)
     void Take(string text)
     {
         if (string.IsNullOrWhiteSpace(text) || !Reader.Wants(text)) return;
+        // One line that is not as expected must not hide the whole session.
         try { using var doc = JsonDocument.Parse(text); Reader.Add(doc.RootElement); }
-        catch (JsonException) { }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { }
     }
 }
 
@@ -96,18 +97,28 @@ public sealed class LogSet
         {
             if (!_known.TryGetValue(path, out var log)) _known[path] = log = new LogTail(path, () => make(path), whole);
             try { log.Look(); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { continue; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { continue; }
             yield return (path, log.Reader);
         }
     }
 }
 
-static class Json
+static partial class Json
 {
     public static JsonElement? Get(this JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var x) ? x : null;
     public static string Text(this JsonElement e, string name) =>
-        e.Get(name) is { ValueKind: JsonValueKind.String } x ? x.GetString()! : "";
+        e.Get(name) is { ValueKind: JsonValueKind.String } x ? x.Words() : "";
+    /// <summary>A text, also one that was cut in the middle of an emoji: half of one is no text to .NET, and would throw.</summary>
+    public static string Words(this JsonElement x)
+    {
+        try { return x.GetString()!; }
+        catch (InvalidOperationException) { }
+        using var doc = JsonDocument.Parse(Half().Replace(x.GetRawText(), m => m.Groups[1].Success ? m.Value : "\\ufffd"));
+        return doc.RootElement.GetString()!;
+    }
+    // Any other escape, or both halves together, or else one half alone.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\\[^u]|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})|\\u[dD][89a-fA-F][0-9a-fA-F]{2}")] private static partial System.Text.RegularExpressions.Regex Half();
     public static long Count(this JsonElement e, string name) => e.Get(name) is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var x) ? Math.Max(0, x) : 0;
     public static bool IsTrue(this JsonElement e, string name) => e.Get(name)?.ValueKind == JsonValueKind.True;
     public static IEnumerable<JsonElement> Items(this JsonElement e, string name) =>

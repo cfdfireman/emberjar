@@ -157,7 +157,7 @@ public sealed partial class CopilotSource(string home, IReadOnlyList<string> edi
             var app = AppOf(Path.GetDirectoryName(path)!);
             if (app == Apps.Terminal && alive.Select(Host.Of).FirstOrDefault(x => x != "") is { } host) app = host;
             yield return new(app == "" ? "Copilot" : Apps.NameOf(app), r.Model, turn, r.LastAt)
-            { App = app, Folder = r.Folder, Subs = r.Agents.Select(a => new Sub(Mark.Now, $"↳ {a}")).ToList() };
+            { Id = Files.NameOf(Path.GetDirectoryName(path)!), App = app, Folder = r.Folder, Subs = r.Agents.Select(a => new Sub(Mark.Now, $"↳ {a}")).ToList() };
         }
     }
 
@@ -192,7 +192,7 @@ public sealed partial class CopilotSource(string home, IReadOnlyList<string> edi
             var turn = isOpen && now - saved > Saved ? Turn.Done : r.Turn;
             var steps = r.List.Steps.Select(s => (s.Mark, s.Text)).ToList();
             yield return new("VS Code chat, delayed", r.Model, turn, isOpen ? saved : r.LastAt)
-            { App = Apps.Code, Folder = FolderOf(path), Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open) };
+            { Id = Path.GetFileNameWithoutExtension(path), App = Apps.Code, Folder = FolderOf(path), Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open) };
         }
     }
 

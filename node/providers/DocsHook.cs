@@ -129,8 +129,10 @@ public static partial class DocsHook
         await to.FlushAsync().ConfigureAwait(false);
     }
 
-    static async Task<string> Ask(string prompt, string folder, string session, Settings settings, HttpMessageHandler? via)
+    internal static async Task<string> Ask(string prompt, string folder, string session, Settings settings, HttpMessageHandler? via)
     {
+        // What is said here is for the person's own server only, not for a device that has its address now.
+        if (settings.HubProves == settings.HubUrl && !await new Finder(via).IsOurs(settings.HubUrl, settings.HubToken, default).ConfigureAwait(false)) return "";
         using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) }, via is null) { Timeout = Patience, MaxResponseContentBufferSize = 100_000 };
         // What a person pastes can be long; its beginning says what it is about.
         if (prompt.Length > 8000) prompt = prompt[..8000];
@@ -252,15 +254,16 @@ public static class HookFile
 {
     public sealed record Content(JsonObject Root, JsonObject Hooks, string? Before);
 
+    /// <summary>The same name twice, at any depth, would else be noticed only once it is looked into.</summary>
+    public static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
     public static Content Read(string path)
     {
         var text = File.Exists(path) ? File.ReadAllText(path) : null;
         JsonObject root;
-        try { root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text) as JsonObject ?? throw new JsonException(); }
+        try { root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text, documentOptions: HookFile.Strict) as JsonObject ?? throw new JsonException(); }
         catch (JsonException) { throw new IOException($"{path} is not plain JSON, so nothing was changed."); }
-        try { if (root["hooks"] is null or JsonObject) return new(root, root["hooks"] as JsonObject ?? new(), text); }
-        // The same name twice in it is noticed only here.
-        catch (ArgumentException) { }
+        if (root["hooks"] is null or JsonObject) return new(root, root["hooks"] as JsonObject ?? new(), text);
         throw new IOException($"{path} has an unknown form, so nothing was changed.");
     }
 

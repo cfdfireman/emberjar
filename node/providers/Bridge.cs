@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +16,7 @@ public static class Bridge
     static readonly TimeSpan Patience = TimeSpan.FromMinutes(2), Rest = TimeSpan.FromSeconds(5);
 
     /// <summary>Runs until the tool closes its end. Elsewhere: where the hub is now, if it no longer answers at the address of the entry.</summary>
-    public static async Task Run(Stream from, Stream to, string url, string key, Func<string>? elsewhere = null, HttpMessageHandler? via = null)
+    public static async Task Run(Stream from, Stream to, string url, string key, Func<string>? elsewhere = null, HttpMessageHandler? via = null, Func<string, Task<bool>>? isOurs = null)
     {
         using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5) }, via is null) { Timeout = Patience, MaxResponseContentBufferSize = 20_000_000 };
         using var lines = new StreamReader(from, new UTF8Encoding(false));
@@ -59,8 +60,18 @@ public static class Bridge
 
         async Task<List<string>> Ask(string line)
         {
+            // Somebody else may have the server's address by now: that one gets neither the key nor the question.
+            if (isOurs is not null && !await isOurs(url).ConfigureAwait(false) && !Elsewhere()) throw new HttpRequestException();
             try { return await Post(url, line).ConfigureAwait(false); }
-            catch (HttpRequestException e) when (e.StatusCode is null && elsewhere?.Invoke() is { Length: > 0 } now && now != url) { url = now; return await Post(url, line).ConfigureAwait(false); }
+            // Not there, no answer to the knock, or only by https from now on.
+            catch (Exception e) when (e is HttpRequestException { StatusCode: null or HttpStatusCode.UpgradeRequired } or TaskCanceledException && Elsewhere()) { return await Post(url, line).ConfigureAwait(false); }
+        }
+
+        bool Elsewhere()
+        {
+            if (elsewhere?.Invoke() is not { Length: > 0 } now || now == url) return false;
+            url = now;
+            return true;
         }
 
         async Task<List<string>> Post(string at, string line)
@@ -88,5 +99,21 @@ public static class Bridge
     }
 
     /// <summary>As the tool starts it: the address and key from its entry, and the hub's present address from this app's own settings.</summary>
-    public static Task Run(Func<string, string?> env) => Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), env(Url) ?? "", env(Key) ?? "", () => Settings.Load().HubUrl is { Length: > 0 } now ? now + "/mcp" : "");
+    public static Task Run(Func<string, string?> env) => Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), env(Url) ?? "", env(Key) ?? "", () => Settings.Load().HubUrl is { Length: > 0 } now ? now + "/mcp" : "", null, Once(Settings.Load, new Finder()));
+
+    /// <summary>Whether the server is the person's own, where this computer knows it as one that can prove it. Asked now and then only.</summary>
+    public static Func<string, Task<bool>> Once(Func<Settings> load, Finder finder)
+    {
+        var (seen, at) = ("", DateTimeOffset.MinValue);
+        return async url =>
+        {
+            if (seen == url && (DateTimeOffset.UtcNow - at).Duration() < TimeSpan.FromMinutes(1)) return true;
+            var s = load();
+            // The server was moved: the address of this tool's entry is no longer the one this computer knows.
+            if (s.HubUrl == "" || s.HubProves == "" || url == s.HubUrl + "/mcp" && s.HubProves != s.HubUrl) return true;
+            if (!await finder.IsOurs(url.EndsWith("/mcp", StringComparison.Ordinal) ? url[..^4] : url, s.HubToken, default).ConfigureAwait(false)) return false;
+            (seen, at) = (url, DateTimeOffset.UtcNow);
+            return true;
+        };
+    }
 }

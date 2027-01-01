@@ -50,9 +50,23 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
     /// <summary>These did not arrive.</summary>
     public void Again(IEnumerable<UseKey> keys) => _new.UnionWith(keys);
 
+    DateTimeOffset _sweptAt;
+    /// <summary>How many answers are known, for the tests.</summary>
+    public int Known => _answers.Count;
+    // What is older than what is looked at can't come again.
+    void Sweep(DateTimeOffset now, DateTimeOffset since)
+    {
+        if ((now - _sweptAt).Duration() < TimeSpan.FromDays(1)) return;
+        _sweptAt = now;
+        var first = DayOf(since - TimeSpan.FromDays(1));
+        foreach (var (print, a) in _answers) if (string.CompareOrdinal(a.Key.Day, first) < 0) _answers.Remove(print);
+        foreach (var path in _logs.Keys.Concat(_marks.Keys).Where(p => !File.Exists(p)).ToList()) { _logs.Remove(path); _marks.Remove(path); }
+    }
+
     public void Look(DateTimeOffset now, CancellationToken stop = default)
     {
         var since = now - Back;
+        Sweep(now, since);
         IEnumerable<(string Id, Action Do)> all =
         [
             ("claude", () => Claude(since, stop)), ("codex", () => Codex(since, stop)), ("gemini", () => Gemini(since)), ("qwen", () => Qwen(since, stop)),
@@ -199,7 +213,16 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
 
     // --- files that are written anew ---
 
-    bool IsNew(string path, string mark) { if (_marks.GetValueOrDefault(path) == mark) return false; _marks[path] = mark; return true; }
+    /// <summary>Reads what has changed. Only what could be read counts as known: else the last answers in it would never be counted.</summary>
+    void IfNew(string path, string mark, Action read)
+    {
+        if (_marks.GetValueOrDefault(path) == mark) return;
+        try { read(); }
+        // It will not get better by reading it again.
+        catch (JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return; }
+        _marks[path] = mark;
+    }
 
     void Gemini(DateTimeOffset since)
     {
@@ -207,23 +230,25 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
         foreach (var p in Files.Dirs(new(Path.Combine(places.Gemini, "tmp"))))
             foreach (var f in Fresh(Files.Dirs(p).Where(d => d.Name == "chats").SelectMany(d => Files.In(d, "*.json*").Concat(Files.Dirs(d).SelectMany(x => Files.In(x, "*.json*")))), since))
             {
-                if (!IsNew(f.FullName, $"{f.Length} {f.LastWriteTimeUtc.Ticks}")) continue;
-                var text = Encoding.UTF8.GetString(Local.Read(f.FullName));
-                foreach (var line in f.Extension == ".json" ? [text] : text.Split('\n').Where(l => l.Contains("\"tokens\"")))
-                    try
-                    {
-                        using var doc = JsonDocument.Parse(line);
-                        var e = doc.RootElement;
-                        var about = e.Get("$set") ?? e;
-                        foreach (var m in about.Get("messages")?.ValueKind == JsonValueKind.Array ? about.Items("messages") : [e])
+                IfNew(f.FullName, $"{f.Length} {f.LastWriteTimeUtc.Ticks}", () =>
+                {
+                    var text = Encoding.UTF8.GetString(Local.Read(f.FullName));
+                    foreach (var line in f.Extension == ".json" ? [text] : text.Split('\n').Where(l => l.Contains("\"tokens\"")))
+                        try
                         {
-                            if (m.Get("tokens") is not { ValueKind: JsonValueKind.Object } t || Json.Later(null, m.Text("timestamp")) is not { } at || at < since) continue;
-                            var read = t.Count("cached");
-                            Count count = new(Math.Max(0, t.Count("input") - read) + t.Count("tool"), read, 0, 0, t.Count("output") + t.Count("thoughts"));
-                            Add($"{f.Name}|{m.Text("id")}", Key("gemini", f.Name, at, m.Text("model"), GeminiProject(p), count), count);
+                            using var doc = JsonDocument.Parse(line);
+                            var e = doc.RootElement;
+                            var about = e.Get("$set") ?? e;
+                            foreach (var m in about.Get("messages")?.ValueKind == JsonValueKind.Array ? about.Items("messages") : [e])
+                            {
+                                if (m.Get("tokens") is not { ValueKind: JsonValueKind.Object } t || Json.Later(null, m.Text("timestamp")) is not { } at || at < since) continue;
+                                var read = t.Count("cached");
+                                Count count = new(Math.Max(0, t.Count("input") - read) + t.Count("tool"), read, 0, 0, t.Count("output") + t.Count("thoughts"));
+                                Add($"{f.Name}|{m.Text("id")}", Key("gemini", f.Name, at, m.Text("model"), GeminiProject(p), count), count);
+                            }
                         }
-                    }
-                    catch (JsonException) { }
+                        catch (JsonException) { }
+                });
             }
     }
 
@@ -240,14 +265,16 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
         if (places.LmStudio == "") return;
         foreach (var f in Fresh(Local.Chats(places.LmStudio), since))
         {
-            if (!IsNew(f.FullName, $"{f.Length} {f.LastWriteTimeUtc.Ticks}")) continue;
-            using var doc = JsonDocument.Parse(Local.Read(f.FullName));
-            foreach (var step in doc.RootElement.Items("messages").SelectMany(m => m.Items("versions")).SelectMany(v => v.Items("steps")))
+            IfNew(f.FullName, $"{f.Length} {f.LastWriteTimeUtc.Ticks}", () =>
             {
-                if (step.Get("genInfo") is not { ValueKind: JsonValueKind.Object } made || made.Get("stats") is not { ValueKind: JsonValueKind.Object } s || Local.Began(step) is not { } at || at < since) continue;
-                Count count = new(s.Count("promptTokensCount"), 0, 0, 0, s.Count("predictedTokensCount"));
-                Add($"{f.Name}|{step.Text("stepIdentifier")}", Key("lmstudio", f.Name, at, made.Text("identifier"), "", count, here: true), count);
-            }
+                using var doc = JsonDocument.Parse(Local.Read(f.FullName));
+                foreach (var step in doc.RootElement.Items("messages").SelectMany(m => m.Items("versions")).SelectMany(v => v.Items("steps")))
+                {
+                    if (step.Get("genInfo") is not { ValueKind: JsonValueKind.Object } made || made.Get("stats") is not { ValueKind: JsonValueKind.Object } s || Local.Began(step) is not { } at || at < since) continue;
+                    Count count = new(s.Count("promptTokensCount"), 0, 0, 0, s.Count("predictedTokensCount"));
+                    Add($"{f.Name}|{step.Text("stepIdentifier")}", Key("lmstudio", f.Name, at, made.Text("identifier"), "", count, here: true), count);
+                }
+            });
         }
     }
 
@@ -261,18 +288,17 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
         return (uri, [.. Sqlite.All(uri, $"SELECT name FROM pragma_table_info('{table}')").Select(r => r[0])]);
     }
 
-    bool IsChanged(string path)
+    void IfChanged(string path, Action read)
     {
-        if (path == "") return false;
+        if (path == "") return;
         FileInfo db = new(path), log = new(path + "-wal");
-        return db.Exists && IsNew(path, $"{db.Length} {db.LastWriteTimeUtc.Ticks} {(log.Exists ? $"{log.Length} {log.LastWriteTimeUtc.Ticks}" : "")}");
+        if (db.Exists) IfNew(path, $"{db.Length} {db.LastWriteTimeUtc.Ticks} {(log.Exists ? $"{log.Length} {log.LastWriteTimeUtc.Ticks}" : "")}", read);
     }
 
     static long Num(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && x is > 0 and < 1e15 ? (long)x : 0;
 
-    void OpenCode(string path, string tool, DateTimeOffset since)
+    void OpenCode(string path, string tool, DateTimeOffset since) => IfChanged(path, () =>
     {
-        if (!IsChanged(path)) return;
         foreach (var table in new[] { "message", "session_message" })
         {
             if (Open(path, table) is not var (uri, has) || !has.Contains("data") || !has.Contains("time_created")) continue;
@@ -285,33 +311,36 @@ public sealed class Usage(Talks.Places places, Func<string, bool> isLocal, Func<
                 Add(r[0], Key(tool, r[1], DateTimeOffset.FromUnixTimeMilliseconds(Num(r[2])), model, Files.NameOf(r[10]), count, here: Local.IsHere(by)), count);
             }
         }
-    }
+    });
 
     void Hermes(DateTimeOffset since)
     {
         foreach (var path in places.Hermes.Where(Directory.Exists).SelectMany(h => Files.Dirs(new(Path.Combine(h, "profiles"))).Select(d => d.FullName).Prepend(h)).Select(d => Path.Combine(d, "state.db")))
         {
-            if (!IsChanged(path) || Open(path, "sessions") is not var (uri, has) || !new[] { "id", "started_at", "model", "input_tokens", "output_tokens" }.All(has.Contains)) continue;
-            string Of(string name) => has.Contains(name) ? $"COALESCE({name}, 0)" : "0";
-            // It keeps a sum for each session only: that stands on the day it began.
-            foreach (var r in Sqlite.All(uri, $"SELECT id, started_at, COALESCE(model, ''), {Of("input_tokens")}, {Of("cache_read_tokens")}, {Of("cache_write_tokens")}, {Of("output_tokens")}, {(has.Contains("billing_provider") ? "COALESCE(billing_provider, '')" : "''")} FROM sessions WHERE started_at >= {since.ToUnixTimeSeconds()}", 50_000))
+            IfChanged(path, () =>
             {
-                Count count = new(Num(r[3]), Num(r[4]), Num(r[5]), 0, Num(r[6]));
-                Add($"{path}|{r[0]}", new("hermes", Short(r[0]), DayOf(DateTimeOffset.FromUnixTimeSeconds(Num(r[1]))), r[2], Local.IsHere(r[7]) ? "here" : "", ""), count);
-            }
+                if (Open(path, "sessions") is not var (uri, has) || !new[] { "id", "started_at", "model", "input_tokens", "output_tokens" }.All(has.Contains)) return;
+                string Of(string name) => has.Contains(name) ? $"COALESCE({name}, 0)" : "0";
+                // It keeps a sum for each session only: that stands on the day it began.
+                foreach (var r in Sqlite.All(uri, $"SELECT id, started_at, COALESCE(model, ''), {Of("input_tokens")}, {Of("cache_read_tokens")}, {Of("cache_write_tokens")}, {Of("output_tokens")}, {(has.Contains("billing_provider") ? "COALESCE(billing_provider, '')" : "''")} FROM sessions WHERE started_at >= {since.ToUnixTimeSeconds()}", 50_000))
+                {
+                    Count count = new(Num(r[3]), Num(r[4]), Num(r[5]), 0, Num(r[6]));
+                    Add($"{path}|{r[0]}", new("hermes", Short(r[0]), DayOf(DateTimeOffset.FromUnixTimeSeconds(Num(r[1]))), r[2], Local.IsHere(r[7]) ? "here" : "", ""), count);
+                }
+            });
         }
     }
 
-    void AnythingLlm(DateTimeOffset since)
+    void AnythingLlm(DateTimeOffset since) => IfChanged(places.AnythingLlm, () =>
     {
         var path = places.AnythingLlm;
-        if (!IsChanged(path) || Open(path, "workspace_chats") is not var (uri, has) || !has.Contains("response")) return;
+        if (Open(path, "workspace_chats") is not var (uri, has) || !has.Contains("response")) return;
         foreach (var r in Sqlite.All(uri, $"SELECT c.id, {Talks.MsOf("c.createdAt")}, COALESCE(json_extract(c.response, '$.metrics.model'), ''), COALESCE(json_extract(c.response, '$.metrics.provider'), ''), COALESCE(json_extract(c.response, '$.metrics.prompt_tokens'), 0), COALESCE(json_extract(c.response, '$.metrics.completion_tokens'), 0), COALESCE(w.name, ''), c.workspaceId || '-' || COALESCE(c.thread_id, 0) FROM workspace_chats c LEFT JOIN workspaces w ON w.id = c.workspaceId WHERE json_valid(c.response) AND {Talks.MsOf("c.createdAt")} >= {since.ToUnixTimeMilliseconds()}", 100_000))
         {
             Count count = new(Num(r[4]), 0, 0, 0, Num(r[5]));
             Add(r[0], Key("anythingllm", r[7], DateTimeOffset.FromUnixTimeMilliseconds(Num(r[1])), r[2], r[6], count, here: Local.IsHere(r[3]) || r[3].Contains("anythingllm", StringComparison.OrdinalIgnoreCase)), count);
         }
-    }
+    });
 }
 
 /// <summary>What the hub makes of it: today, and the last seven days, at the makers' prices, of all computers together.</summary>
@@ -333,18 +362,14 @@ public sealed class UsageSender(Settings settings, Usage usage, Func<bool> isCon
 
     public Spent? Spent { get; private set; }
 
-    public async Task Run(CancellationToken stop)
-    {
-        try { for (; ; await Task.Delay(Every, stop).ConfigureAwait(false)) await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); }
-        catch (OperationCanceledException) { }
-    }
+    public Task Run(CancellationToken stop) => Hub.Always(() => Look(DateTimeOffset.UtcNow, stop), Every, stop);
 
     /// <summary>Returns how many counts were sent.</summary>
     public async Task<int> Look(DateTimeOffset now, CancellationToken stop)
     {
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (!settings.Costs || url == "" || token == "" || !isConnected()) { Spent = null; return 0; }
-        if (now < _notBefore) return 0;
+        if (Hub.IsEarly(now, _notBefore, TimeSpan.FromMinutes(30))) return 0;
         await Task.Run(() => usage.Look(now, stop), stop).ConfigureAwait(false);
         var all = _to == token ? usage.Take() : usage.Everything();
         if (_to != token) { usage.Take(); _to = token; }

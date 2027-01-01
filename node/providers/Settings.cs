@@ -44,7 +44,6 @@ public sealed class Settings
     public string IslandAbove { get; set => field = value is "busy" or "click" ? value : "always"; } = "always";
     /// <summary>It stays away while a game, a film or another program fills its screen.</summary>
     public bool IslandYields { get; set; } = true;
-    /// <summary>The middle of the island's upper edge.</summary>
     /// <summary>The pointer resting on it opens it.</summary>
     public bool IslandHovers { get; set; }
     /// <summary>What stands beside the step: left, spent, steps or none.</summary>
@@ -64,6 +63,8 @@ public sealed class Settings
     public string HubToken { get; set; } = "";
     /// <summary>The address without encryption the hub had before it moved this computer over to https, for the day it switches that off.</summary>
     public string HubPlain { get; set; } = "";
+    /// <summary>The address at which the hub proved that it is the one this computer was paired with. Who is there has to prove it again before anything is sent.</summary>
+    public string HubProves { get; set; } = "";
     /// <summary>Docs for each prompt: as the person chose, or null, which is on as soon as the hub has answered.</summary>
     public bool? Docs { get; set; }
     /// <summary>The connected AI tools are told to look in the hub first: as the person chose, or null, which is on as soon as the hub has answered.</summary>
@@ -90,8 +91,20 @@ public sealed class Settings
 
     public static Settings Load()
     {
-        try { return Read(File.ReadAllText(Path)); }
+        try
+        {
+            var text = File.ReadAllText(Path);
+            // One that can't be read is kept: what is saved next would else be all there is.
+            if (!IsGood(text)) File.Copy(Path, Path + ".broken", true);
+            return Read(text);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    static bool IsGood(string json)
+    {
+        try { return JsonSerializer.Deserialize<Settings>(json) is not null; }
+        catch (JsonException) { return false; }
     }
 
     public static Settings Read(string json)
@@ -109,6 +122,7 @@ public sealed class Settings
             s.HubUrl ??= "";
             s.HubToken ??= "";
             s.HubPlain ??= "";
+            s.HubProves ??= "";
             return s;
         }
         catch (JsonException) { return new(); }
@@ -120,6 +134,17 @@ public sealed class Settings
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         // The hub's new address is kept while the person may be changing something else.
-        lock (Turn) File.WriteAllText(Path, JsonSerializer.Serialize(this));
+        lock (Turn)
+        {
+            // At one stroke: never half a file, also where the PC goes off in the middle of it.
+            var next = $"{Path}.{Environment.ProcessId}.new";
+            File.WriteAllText(next, JsonSerializer.Serialize(this));
+            if (!OperatingSystem.IsWindows() && File.Exists(Path)) File.SetUnixFileMode(next, File.GetUnixFileMode(Path));
+            for (var i = 0; ; i++)
+                try { File.Move(next, Path, true); return; }
+                // Somebody reads it right now.
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 20) { Thread.Sleep(25); }
+                catch { File.Delete(next); throw; }
+        }
     }
 }

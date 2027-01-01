@@ -104,12 +104,14 @@ public sealed class OpenCodeSource(string path, string name)
 
     List<Told> Sessions(List<One> all) => all.Where(s => s.Parent == "" || all.All(p => p.Id != s.Parent)).Select(s =>
     {
-        var agents = all.Where(a => a.Parent == s.Id && a.Turn == Turn.Running).ToList();
+        var agents = all.Where(a => a.Parent == s.Id && a.Turn is Turn.Running or Turn.Asking or Turn.Unsure).ToList();
+        // What an agent asks, the person is asked.
+        var turn = s.Turn is not (Turn.Running or Turn.Unsure) ? s.Turn : agents.Any(a => a.Turn == Turn.Asking) ? Turn.Asking : agents.Any(a => a.Turn == Turn.Unsure) ? Turn.Unsure : s.Turn;
         var beneath = s.Steps.Any(x => x.Mark == Mark.Now) ? 1 : 0;
         var own = agents.SelectMany(a => StepList.Few(a.Steps, beneath + 1, [], a.Id).Prepend(new(Mark.Now, $"↳ {(a.Agent == "" ? "Agent" : StepList.Line(a.Agent))}", beneath)));
-        return new Told(name, s.Model, s.Turn, DateTimeOffset.FromUnixTimeMilliseconds((long)agents.Select(a => a.At).Append(s.At).Max()))
+        return new Told(name, s.Model, turn, DateTimeOffset.FromUnixTimeMilliseconds((long)agents.Select(a => a.At).Append(s.At).Max()))
         {
-            Subs = StepList.Few(s.Steps, 0, own).ToList(), Done = s.Steps.Count(x => x.Mark == Mark.Done), Total = s.Steps.Count, Pending = s.Steps.Count(x => x.Mark == Mark.Open), Folder = Files.NameOf(s.Folder),
+            Id = s.Id, Subs = StepList.Few(s.Steps, 0, own).ToList(), Done = s.Steps.Count(x => x.Mark == Mark.Done), Total = s.Steps.Count, Pending = s.Steps.Count(x => x.Mark == Mark.Open), Folder = Files.NameOf(s.Folder),
         };
     }).ToList();
 

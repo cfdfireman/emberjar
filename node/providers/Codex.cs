@@ -12,6 +12,8 @@ public sealed class CodexReader : ISessionReader
     readonly Dictionary<string, DateTimeOffset> _open = [];
     bool _neverAsks;
     Turn _turn = Turn.Done;
+    // An end was told, or a beginning: from then on nothing is guessed.
+    bool _isOver;
 
     public Turn Turn => _turn == Turn.Running && _asked.Count > 0 ? Turn.Asking : _turn;
     /// <summary>Codex keeps an approval it waits for to itself: a call without an answer for a while may be one.</summary>
@@ -42,6 +44,19 @@ public sealed class CodexReader : ISessionReader
     public IReadOnlyList<Limit> Limits { get; private set; } = [];
     public DateTimeOffset? LimitsAt { get; private set; }
     public string Source { get; private set; } = "Codex";
+
+    // Of a very long log only the end is read, and who it is stands in its first line.
+    public bool IsCut { get; private set; }
+    public void Cut() => IsCut = true;
+    public void Head(string path)
+    {
+        if (!IsCut || Id != "") return;
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var text = new StreamReader(file);
+        if (text.ReadLine() is not { } line) return;
+        using var doc = JsonDocument.Parse(line);
+        if (doc.RootElement is var first && first.Text("type") == "session_meta" && first.Get("payload") is { } p) { var (folder, at) = (Folder, At); Meta(p); if (folder != "") (Folder, At) = (folder, at); }
+    }
 
     public bool Wants(string line) => line.Contains("\"session_meta\"") || line.Contains("\"turn_context\"") || line.Contains("\"event_msg\"") || line.Contains("_call\"") || line.Contains("_call_output\"");
 
@@ -98,16 +113,16 @@ public sealed class CodexReader : ISessionReader
                 if (p.Get("info") is { ValueKind: JsonValueKind.Object } info && info.Get("last_token_usage") is { ValueKind: JsonValueKind.Object } last) _room = (last.Count("total_tokens"), info.Count("model_context_window"));
                 if (p.Get("rate_limits") is { } limits && LiveStatus.Limits.OfCodex(limits, at) is { Count: > 0 } known) (Limits, LimitsAt) = (known, at);
                 break;
-            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) { List.Begin(); (Began, Wrote) = (at, 0); } _rounds.Begin(); _turn = Turn.Running; break;
+            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) { List.Begin(); (Began, Wrote) = (at, 0); } _rounds.Begin(); (_turn, _isOver) = (Turn.Running, true); break;
             case "task_complete" or "turn_complete":
                 Clear();
                 var isFailed = p.Get("error") is { ValueKind: not JsonValueKind.Null };
                 if (_turn == Turn.Running && !isFailed && at is { } end) Lap.Add(Took, end - Began, Wrote, end);
-                _turn = isFailed ? Turn.Failed : Turn.Done;
+                (_turn, _isOver) = (isFailed ? Turn.Failed : Turn.Done, true);
                 break;
             // The first one of a turn; more can be sent into it.
             case "user_message" when Wrote == 0: Wrote = p.Text("message").Length; break;
-            case "turn_aborted": Clear(); _turn = Turn.Done; break;
+            case "turn_aborted": Clear(); (_turn, _isOver) = (Turn.Done, true); break;
         }
     }
 
@@ -121,6 +136,8 @@ public sealed class CodexReader : ISessionReader
         if (type == "web_search_call") Web = WebUse.Answer(WebUse.Ask(Web, at, WebUse.Search), at, 0);
         if (type.EndsWith("_call_output") || type == "message" && p.Text("role") == "user") Ai = WebUse.Ask(Ai, at, WebUse.Model);
         else if (type is "reasoning" or "function_call" or "custom_tool_call" || type == "message" && p.Text("role") == "assistant") Ai = WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0);
+        // Where its beginning was not read: it is at work, whenever it began.
+        if (IsCut && !_isOver) _turn = Turn.Running;
         if (id == "") return;
         if (type.EndsWith("_call_output")) { _asked.Remove(id); _open.Remove(id); _rounds.Answered(id); return; }
         if (type is not ("function_call" or "custom_tool_call")) return;
@@ -141,6 +158,8 @@ public sealed class CodexReader : ISessionReader
 public sealed class CodexSource(string home)
 {
     const int Most = 30, Newest = 300;
+    /// <summary>A longer log is read only at its end.</summary>
+    public long Whole { get; init; } = 32 * 1024 * 1024;
     static readonly TimeSpan Between = TimeSpan.FromSeconds(30);
     readonly LogSet _logs = new();
     List<string> _all = [];
@@ -165,11 +184,18 @@ public sealed class CodexSource(string home)
         // A listing does not tell the time of a file still held open, the file itself does.
         var newest = _all.Union(today, StringComparer.OrdinalIgnoreCase).Select(p => new FileInfo(p)).Where(f => f.Exists)
             .OrderByDescending(f => f.LastWriteTimeUtc).Take(Most).Where((f, i) => i == 0 || now - f.LastWriteTimeUtc < Cards.Unanswered).Select(f => f.FullName).ToList();
-        var read = _logs.Look(newest, _ => new CodexReader(), 32 * 1024 * 1024).Select(x => (CodexReader)x.Reader).Where(r => r.LastAt is not null).ToList();
-        var agents = read.Where(r => !r.IsMain && r.Turn == Turn.Running && now - r.LastAt < Cards.Quiet).ToList();
+        var read = _logs.Look(newest, _ => new CodexReader(), Whole).Select(x => Known(x.Path, (CodexReader)x.Reader)).Where(r => r.LastAt is not null).ToList();
+        var agents = read.Where(r => !r.IsMain && (r.Turn == Turn.Running && now - r.LastAt < Cards.Quiet || r.Turn == Turn.Asking && now - r.LastAt < Cards.Unanswered)).ToList();
         var main = read.Where(r => r.IsMain).ToList();
         var newestLimits = read.Where(r => r.Limits.Count > 0).MaxBy(r => r.LimitsAt);
         return new(true, main.Select(r => Session(r, agents, now)).ToList()) { Past = Lap.Last(main.SelectMany(r => r.Took)), Limits = newestLimits?.Limits ?? [], LimitsAt = newestLimits?.LimitsAt };
+    }
+
+    static CodexReader Known(string path, CodexReader r)
+    {
+        try { r.Head(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        return r;
     }
 
     static Told Session(CodexReader r, List<CodexReader> agents, DateTimeOffset now)
@@ -178,8 +204,12 @@ public sealed class CodexSource(string home)
         var (beneath, open) = (steps.Any(s => s.Mark == Mark.Now) ? 1 : 0, steps.Count(s => s.Mark == Mark.Open));
         var pace = r.Turn == Turn.Running ? r.List.PaceAt(now) : null;
         var own = Under(r.Id, beneath).ToList();
+        var turn = r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now);
+        // What an agent asks, the person is asked.
+        var asks = Beneath(r.Id, 0).Select(a => a.TurnAt(now)).ToList();
+        if (turn is Turn.Running or Turn.Unsure) turn = asks.Contains(Turn.Asking) ? Turn.Asking : asks.Contains(Turn.Unsure) ? Turn.Unsure : turn;
         var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
-        return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
+        return new(r.Source, r.Model, turn, last)
         {
             Seat = new(r.App, 0, r.Folder, r.App == Apps.Desktop ? Seat.CodexApp(r.Id) : "", r.App is Apps.Terminal or "" ? "codex" : ""),
             Began = r.Began, Asked = r.Wrote,
@@ -189,6 +219,7 @@ public sealed class CodexSource(string home)
             Tokens = r.Used, Web = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Web).Append(r.Web)), Ai = WebUse.Sum(agents.Where(a => a.Parent == r.Id).Select(a => a.Ai).Append(r.Ai)), Lookups = [.. agents.Where(a => a.Parent == r.Id).Append(r).SelectMany(a => a.Lookups)], Way = Way.Of(r.At), Warns = [.. r.WarnsAt(now)],
         };
 
+        IEnumerable<CodexReader> Beneath(string id, int depth) => id == "" || depth > 3 ? [] : agents.Where(a => a.Parent == id).SelectMany(a => Beneath(a.Id, depth + 1).Prepend(a));
         IEnumerable<Sub> Under(string id, int depth)
         {
             if (id == "" || depth > 3) yield break;

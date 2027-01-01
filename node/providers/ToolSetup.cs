@@ -127,8 +127,27 @@ public static partial class ToolSetup
     static string? Text(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
     static IOException Unknown(Place p, string why) => new($"{Path.GetFileName(p.Path)} {why}, so nothing was changed. Add it by hand, as your server's Connect page shows.");
 
-    /// <summary>Writes its own entry, or takes it out where there is no key.</summary>
-    public static void Set(Place p, string url, string? key)
+    // Where a tool has an address, by whichever name, and what it can have been switched off with.
+    static readonly string[] Addresses = ["url", "httpUrl", "serverUrl"], Switches = ["enabled", "active", "disabled"];
+
+    /// <summary>In an entry that is there already only the address, the key and what else belongs to them are set: what the person allowed or switched off in it stays.</summary>
+    static JsonObject Into(JsonObject had, JsonObject entry, bool isMoved)
+    {
+        foreach (var name in Addresses.Where(n => !entry.ContainsKey(n))) had.Remove(name);
+        if (!entry.ContainsKey("command")) foreach (var name in new[] { "command", "args", "env" }) had.Remove(name);
+        // Connecting it anew is a wish to have it on.
+        if (!isMoved) had.Remove("disabled");
+        foreach (var (name, value) in entry.ToList())
+        {
+            if (isMoved && Switches.Contains(name) && had.ContainsKey(name)) continue;
+            if (value is JsonObject more && had[name] is JsonObject own) foreach (var (n, v) in more.ToList()) own[n] = v?.DeepClone();
+            else had[name] = value?.DeepClone();
+        }
+        return had;
+    }
+
+    /// <summary>Writes its own entry, or takes it out where there is no key. Moved: only the address is another one, and one that was switched off stays so.</summary>
+    public static void Set(Place p, string url, string? key, bool isMoved = false)
     {
         var before = Text(p.Path);
         if (key is null && before is null) return;
@@ -144,17 +163,20 @@ public static partial class ToolSetup
                 var entry = p.Entry(url, key);
                 // The second version of OpenCode has the servers one level deeper, and connects them unless told not to.
                 if (p.In == "mcp") entry[servers.Parent == root ? "enabled" : "oauth"] = servers.Parent == root;
-                servers[Own] = entry;
+                if (servers[Own] is JsonObject had) Into(had, entry, isMoved); else servers[Own] = entry;
             }
             after = root.ToJsonString(HookFile.Nice);
         }
         else
         {
             var lines = Lines(before);
-            var (at, count, isIn) = Block(p, lines) is { } b ? (b.At, b.Lines.Length, true) : (lines.Count, 0, false);
+            var own = Block(p, lines);
+            var (at, count, isIn) = own is { } b ? (b.At, b.Lines.Length, true) : (lines.Count, 0, false);
             if (key is null && !isIn) return;
             lines.RemoveRange(at, count);
-            if (key is not null)
+            if (key is not null && InText(own) is ({ Length: > 0 } oldUrl, { Length: > 0 } oldKey))
+                lines.InsertRange(at, own!.Lines.Select(l => l.Replace(oldUrl, url).Replace(oldKey, key)).Select(l => isMoved ? l : SwitchedOff().Replace(l, "$1true")));
+            else if (key is not null)
             {
                 var entry = p.Form == Form.Toml ? Toml(url, key, isIn || lines.All(l => l.Trim() == "")) : Yaml(p, lines, url, key);
                 // In YAML it has to stand among the other servers.
@@ -171,9 +193,7 @@ public static partial class ToolSetup
     {
         try
         {
-            var root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text) as JsonObject ?? throw new JsonException();
-            // The same name twice in it is noticed only when it is looked into.
-            _ = root.Count;
+            var root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text, documentOptions: HookFile.Strict) as JsonObject ?? throw new JsonException();
             return root[p.In] is null or JsonObject ? root : throw new JsonException();
         }
         catch (Exception e) when (e is JsonException or ArgumentException) { throw Unknown(p, "has comments or an unknown form"); }
@@ -198,6 +218,7 @@ public static partial class ToolSetup
         return (Address().Match(text).Groups[1].Value, Bearer().Match(text).Groups[1].Value);
     }
 
+    [GeneratedRegex(@"^(\s*enabled\s*[:=]\s*)false\b")] private static partial Regex SwitchedOff();
     [GeneratedRegex(@"Bearer ([\w-]+)")] private static partial Regex Bearer();
     [GeneratedRegex(@"^\s*""?ur[li]""?\s*[:=]\s*[""']?([^""'\s]+)", RegexOptions.Multiline)] private static partial Regex Address();
     [GeneratedRegex(@"^\s*\[\s*mcp_servers\s*\.\s*[""']?emberjar[""']?\s*(\.[^\]]*)?\]")] private static partial Regex TomlOwn();
@@ -292,7 +313,7 @@ public static partial class ToolSetup
     public static void Follow(IReadOnlyList<Place> places, string from, string to)
     {
         foreach (var p in places)
-            try { if (Told(p) is (var url, { Length: > 0 } key) && url == from + "/mcp" && (from != to || IsAstray(p))) Set(p, to + "/mcp", key); }
+            try { if (Told(p) is (var url, { Length: > 0 } key) && url == from + "/mcp" && (from != to || IsAstray(p))) Set(p, to + "/mcp", key, isMoved: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -367,7 +388,7 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
     {
         var all = await ToolSetup.Connect(places, settings, only, isOn, via).ConfigureAwait(false);
         // Said only where something went wrong: it belongs to being connected.
-        all.AddRange(Advise().Where(d => !d.IsGood));
+        all.AddRange(Advise(isAsked: false).Where(d => !d.IsGood));
         return all;
     }
 
@@ -375,12 +396,13 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
     string[] Connected() => settings.HubUrl == "" ? [] : [.. places.Where(p => p.IsThere() && IsOn(p)).Select(p => p.Id)];
 
     /// <summary>Tells the connected tools to look in the hub first, where the person did not switch that off, and takes it out of all others.</summary>
-    public List<ToolSetup.Done> Advise()
+    public List<ToolSetup.Done> Advise(bool isAsked = true)
     {
         lock (_turn)
         {
             var ids = settings.First != false ? Connected() : [];
-            var all = Advice.Set(_advice, ids);
+            // Lines a person took out by hand stay out, unless it is asked for anew.
+            var all = Advice.Set(_advice, isAsked ? ids : [.. ids.Where(id => !settings.Advised.Contains(id) || _advice.Any(a => a.Id == id && Advice.IsOn(a)))]);
             (settings.Advised, _state) = (ids, null);
             try { settings.Save(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -404,7 +426,7 @@ public sealed class Setup(Settings settings, IReadOnlyList<ToolSetup.Place> plac
         var isFirst = settings.First is null;
         settings.First = true;
         var added = ids.Except(settings.Advised).ToList();
-        var all = Advise().Where(d => d.IsGood && added.Contains(d.Id)).ToList();
+        var all = Advise(isAsked: false).Where(d => d.IsGood && added.Contains(d.Id)).ToList();
         if (all.Count > 0) Told(all, isFirst);
     }
 

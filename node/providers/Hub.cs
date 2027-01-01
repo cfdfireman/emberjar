@@ -69,13 +69,33 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>The hubs on this computer's own network.</summary>
     public Task<string[]> Find(CancellationToken stop) => _finder.All(stop);
 
-    public Task Run(CancellationToken stop) => Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask, Costs?.Run(stop) ?? Task.CompletedTask, Worker?.Run(stop) ?? Task.CompletedTask);
-
-    async Task Beats(CancellationToken stop)
+    /// <summary>Goes on and on. A round that goes wrong in a way nobody thought of must not be the last one.</summary>
+    public static async Task Always(Func<Task> round, TimeSpan every, CancellationToken stop, Action? failed = null)
     {
-        try { for (; ; await Task.Delay(TimeSpan.FromSeconds(1), stop).ConfigureAwait(false)) { await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); } }
+        try
+        {
+            for (; ; await Task.Delay(every, stop).ConfigureAwait(false))
+                try { await round().ConfigureAwait(false); }
+                catch (Exception) when (!stop.IsCancellationRequested) { failed?.Invoke(); }
+        }
         catch (OperationCanceledException) { }
     }
+    /// <summary>Whether it is still too early. A clock that was set back would else make it wait for as long as it went back.</summary>
+    public static bool IsEarly(DateTimeOffset now, DateTimeOffset until, TimeSpan most) => now < until && until - now <= most;
+
+    public async Task Run(CancellationToken stop)
+    {
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += Moved;
+        try { await Task.WhenAll(Beats(stop), History?.Run(stop) ?? Task.CompletedTask, Costs?.Run(stop) ?? Task.CompletedTask, Worker?.Run(stop) ?? Task.CompletedTask).ConfigureAwait(false); }
+        finally { System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= Moved; }
+    }
+
+    Task Beats(CancellationToken stop) => Always(async () => { await Send(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); },
+        TimeSpan.FromSeconds(1), stop, () => Word = "Something went wrong here. It is tried again.");
+    // Whether whoever is at the address was seen to be the person's own server, and is to be asked again: at the start, after a failure and in another network.
+    bool _isSeen, _isTold;
+    int _nets, _netsSeen;
+    void Moved(object? from, EventArgs e) => Interlocked.Increment(ref _nets);
 
     /// <summary>Sends what is new. Tells whether something was sent.</summary>
     public async Task<bool> Send(DateTimeOffset now, CancellationToken stop)
@@ -83,19 +103,23 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         var (url, token) = (settings.HubUrl, settings.HubToken);
         if (url == "" || token == "") { Word = ""; _to = ""; return false; }
         // Paired anew: what went wrong with the last one does not count.
-        if (_to != url + token) (_to, _sent, _isApt, _wantsWebs, _notBefore, _pause, _inVain, _notLookedBefore, _notMovedBefore) = (url + token, "", false, false, default, First, 0, default, default);
-        if (_cards is not { } cards || now < _notBefore) return false;
+        if (_to != url + token) (_to, _sent, _isApt, _wantsWebs, _notBefore, _pause, _inVain, _notLookedBefore, _notMovedBefore, _isSeen, _isTold, _isAsked) = (url + token, "", false, false, default, First, 0, default, default, false, false, false);
+        if (_cards is not { } cards || IsEarly(now, _notBefore, Longest)) return false;
         var state = Setup?.State(now);
-        if (now - _measuredAt >= Beat) (_load, _measuredAt) = (_machine.Look(), now);
+        if ((now - _measuredAt).Duration() >= Beat) (_load, _measuredAt) = (_machine.Look(), now);
         var webs = _wantsWebs ? cards.SelectMany(c => c.Lookups.Select(l => (c.Name, l))).ToList() : null;
         var runner = Worker?.Offer();
         var body = Body(cards, app, state, load: _load, webs: webs, runner: runner);
         // A clock that only runs on is no news.
         var news = Body(cards, app, state, !_isApt, webs: webs, runner: runner);
         var isNew = news != _sent;
-        if (!isNew && now - _sentAt < Beat) return false;
+        if (!isNew && (now - _sentAt).Duration() < Beat) return false;
         try
         {
+            if (_nets != _netsSeen) (_netsSeen, _isSeen) = (_nets, false);
+            // One that could prove itself before has to do it again: somebody else may have its address by now, and would get the key.
+            if (!_isSeen && settings.HubProves == url && !await _finder.IsOurs(url, token, stop).ConfigureAwait(false)) throw new HttpRequestException();
+            _isSeen = true;
             using var ask = new HttpRequestMessage(HttpMethod.Post, url + "/api/report") { Content = _isApt ? Packed(body) : new StringContent(body, Encoding.UTF8, "application/json") };
             ask.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             var size = (await ask.Content.ReadAsByteArrayAsync(stop).ConfigureAwait(false)).Length;
@@ -115,7 +139,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
                     // The page waits for how it went.
                     if (await Setup.Do(doc.RootElement).ConfigureAwait(false)) _sent = "";
                 }
-                await Secure(answer, url, token, now, stop).ConfigureAwait(false);
+                if (!await Secure(answer, url, token, now, stop).ConfigureAwait(false)) await Learn(url, token, stop).ConfigureAwait(false);
                 return true;
             }
             if (answer.StatusCode == HttpStatusCode.UpgradeRequired && await Secure(answer, url, token, now, stop).ConfigureAwait(false)) return false;
@@ -125,16 +149,30 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         }
         catch (JsonException) { return true; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !stop.IsCancellationRequested) { _inVain++; Word = "Your server can't be reached. It is tried again."; }
+        _isSeen = false;
         _notBefore = now + _pause;
         _pause = _pause * 2 < Longest ? _pause * 2 : Longest;
-        if (_inVain >= 3 && now >= _notLookedBefore) await Follow(url, token, now, stop).ConfigureAwait(false);
+        if (_inVain >= 3 && !IsEarly(now, _notLookedBefore, LookAgain)) await Follow(url, token, now, stop).ConfigureAwait(false);
         return false;
     }
+
+    // Behind a program that passes requests on a server can't prove itself. Only from one that once could is it asked from then on.
+    async Task Learn(string url, string token, CancellationToken stop)
+    {
+        if (!_isTold) { _isTold = true; return; }
+        if (settings.HubProves == url || _isAsked || !url.StartsWith("http://")) return;
+        _isAsked = true;
+        if (!await _finder.IsOurs(url, token, stop).ConfigureAwait(false) || settings.HubUrl != url) return;
+        settings.HubProves = url;
+        try { settings.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    bool _isAsked;
 
     /// <summary>Asks the hub which way data flows. Tells whether it answered.</summary>
     public async Task<bool> Look(DateTimeOffset now, CancellationToken stop)
     {
-        if (!IsConnected || !IsWatched() || now < _notAskedBefore) return false;
+        if (!IsConnected || !IsWatched() || IsEarly(now, _notAskedBefore, Longest)) return false;
         try
         {
             using var ask = new HttpRequestMessage(HttpMethod.Get, settings.HubUrl + "/api/traffic");
@@ -162,7 +200,11 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
         // Known by https it has a name, which follows by itself. Where https was switched off, the address from before is good again.
         if (url.StartsWith("https://") && settings.HubPlain is { Length: > 0 } plain)
         {
-            if (!await _finder.IsPlain(plain, token, stop).ConfigureAwait(false) && (plain = await _finder.Again(plain, token, stop).ConfigureAwait(false)) is null or "" || !await _finder.IsPlain(plain, token, stop).ConfigureAwait(false)) return;
+            if (!await _finder.IsPlain(plain, token, stop).ConfigureAwait(false))
+            {
+                if (await _finder.Again(plain, token, stop).ConfigureAwait(false) is not { Length: > 0 } other || !await _finder.IsPlain(other, token, stop).ConfigureAwait(false)) return;
+                plain = other;
+            }
             Move(url, token, plain, "");
         }
         else if (await _finder.Again(url, token, stop).ConfigureAwait(false) is { } found && found != url) Move(url, token, found, "");
@@ -171,7 +213,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     /// <summary>From now on over https, once it is proven that the address the hub names is its own. Tells whether it moved.</summary>
     async Task<bool> Secure(HttpResponseMessage answer, string url, string token, DateTimeOffset now, CancellationToken stop)
     {
-        if (!answer.Headers.TryGetValues("Emberjar-Https", out var safe) || now < _notMovedBefore || !url.StartsWith("http://") || Address(safe.First()) is not { } at || !at.StartsWith("https://")) return false;
+        if (!answer.Headers.TryGetValues("Emberjar-Https", out var safe) || IsEarly(now, _notMovedBefore, LookAgain) || !url.StartsWith("http://") || Address(safe.First()) is not { } at || !at.StartsWith("https://")) return false;
         _notMovedBefore = now + LookAgain;
         return await _finder.IsSecure(at, token, stop).ConfigureAwait(false) && Move(url, token, at, url);
     }
@@ -180,7 +222,8 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
     bool Move(string from, string token, string to, string plain)
     {
         if (settings.HubToken != token || settings.HubUrl != from) return false;
-        (settings.HubUrl, settings.HubPlain) = (to, plain);
+        // It proved itself at the new address just now.
+        (settings.HubUrl, settings.HubPlain, settings.HubProves) = (to, plain, to.StartsWith("http://") ? to : "");
         // The AI tools here can't look for it by themselves.
         Setup?.Follow(from, to);
         try { settings.Save(); }
@@ -264,7 +307,7 @@ public sealed class Hub(Settings settings, string app, HttpMessageHandler? via =
             if (!answer.IsSuccessStatusCode) return $"Your server answered with an error ({(int)answer.StatusCode}).";
             using var doc = JsonDocument.Parse(await answer.Content.ReadAsStringAsync().ConfigureAwait(false));
             if (doc.RootElement.Text("token") is not { Length: > 0 } token) return "That is not an Emberjar server.";
-            (settings.HubUrl, settings.HubToken, settings.HubPlain) = (url, token, "");
+            (settings.HubUrl, settings.HubToken, settings.HubPlain, settings.HubProves) = (url, token, "", "");
             // Another hub was allowed to start tools here, not this one.
             settings.Runs = false;
             return null;

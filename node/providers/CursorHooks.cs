@@ -30,7 +30,7 @@ public static class CursorHooks
         var path = FileIn(home);
         var text = File.Exists(path) ? File.ReadAllText(path) : null;
         JsonObject root;
-        try { root = text is null ? new() : JsonNode.Parse(text) as JsonObject ?? throw new JsonException(); }
+        try { root = text is null ? new() : JsonNode.Parse(text, documentOptions: HookFile.Strict) as JsonObject ?? throw new JsonException(); }
         catch (JsonException) { throw new IOException($"{path} is not plain JSON, so nothing was changed."); }
         if (root["hooks"] is not (null or JsonObject)) throw new IOException($"{path} has an unknown form, so nothing was changed.");
         var hooks = root["hooks"] as JsonObject ?? new();

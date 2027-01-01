@@ -104,7 +104,7 @@ public static partial class Talks
     static void Parsed(string text, Action<JsonElement> with)
     {
         try { using var doc = JsonDocument.Parse(text); with(doc.RootElement); }
-        catch (JsonException) { }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { }
     }
 
     static IEnumerable<Talk> Claude(string home) => Files.Dirs(new(Path.Combine(home, "projects"))).SelectMany(d => Files.In(d, "*.jsonl")).Select(f => Log("claude", "Claude Code", f, Path.GetFileNameWithoutExtension(f.Name),
@@ -435,7 +435,7 @@ public static partial class Talks
     /// <summary>The text in a message, which may be one text, a part or a list of parts.</summary>
     static string Words(JsonElement? content) => content switch
     {
-        { ValueKind: JsonValueKind.String } s => s.GetString()!.Trim(),
+        { ValueKind: JsonValueKind.String } s => s.Words().Trim(),
         { ValueKind: JsonValueKind.Array } list => string.Join("\n\n", list.EnumerateArray().Select(p => Words(p)).Where(w => w != "")),
         { ValueKind: JsonValueKind.Object } p when p.Text("type") is "" or "text" or "input_text" or "output_text" && !p.IsTrue("thought") => p.Text("text").Trim(),
         _ => "",

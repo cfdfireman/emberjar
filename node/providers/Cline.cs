@@ -34,7 +34,7 @@ public sealed class ClineSource(string sessions, IReadOnlyList<(string Dir, stri
         foreach (var (dir, source) in tasks)
             foreach (var file in Files.Dirs(new(dir)).OrderByDescending(d => d.LastWriteTimeUtc).Take(Most).Select(d => new FileInfo(Path.Combine(d.FullName, "ui_messages.json"))).Where(f => f.Exists))
                 if (Kind(file) is { } kind)
-                    told.Add(new(source, "", TurnOf(kind, now - file.LastWriteTimeUtc >= Settled), file.LastWriteTimeUtc) { App = Apps.Code });
+                    told.Add(new(source, "", TurnOf(kind, now - file.LastWriteTimeUtc >= Settled), file.LastWriteTimeUtc) { Id = file.Directory!.Name, App = Apps.Code });
         return new(IsThere(), told);
     }
 
@@ -50,7 +50,7 @@ public sealed class ClineSource(string sessions, IReadOnlyList<(string Dir, stri
             if (app == "" && s.Text("source") == "cli") app = Apps.Terminal;
             var messages = new FileInfo(Path.Combine(file.DirectoryName!, Path.GetFileNameWithoutExtension(file.Name) + ".messages.json"));
             var at = messages.Exists && messages.LastWriteTimeUtc > file.LastWriteTimeUtc ? messages.LastWriteTimeUtc : file.LastWriteTimeUtc;
-            return new(app == "" ? "Cline" : Apps.NameOf(app), s.Text("model"), turn, at) { Folder = Files.NameOf(s.Text("cwd")), App = app };
+            return new(app == "" ? "Cline" : Apps.NameOf(app), s.Text("model"), turn, at) { Id = Path.GetFileNameWithoutExtension(file.Name), Folder = Files.NameOf(s.Text("cwd")), App = app };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }

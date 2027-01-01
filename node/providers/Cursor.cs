@@ -59,6 +59,7 @@ public sealed class CursorSource(string home, string? notes = null)
         using var text = new StreamReader(file, Encoding.UTF8);
         if (isTorn) text.ReadLine();
         var (turn, list) = (Turn.Done, new StepList());
+        List<(string Id, string Text, string Status)> todos = [];
         while (text.ReadLine() is { } raw)
         {
             try
@@ -73,14 +74,25 @@ public sealed class CursorSource(string home, string? notes = null)
                 {
                     if (part.Text("type") != "tool_use") continue;
                     if (part.Text("name") == "AskQuestion") turn = Turn.Asking;
-                    if (part.Text("name") == "TodoWrite" && part.Get("input") is { } input && !input.IsTrue("merge")) list.Put(input.Items("todos"), "content");
+                    if (part.Text("name") == "TodoWrite" && part.Get("input") is { } input)
+                    {
+                        // Told are all of them, or with merge only those that changed.
+                        if (!input.IsTrue("merge")) todos.Clear();
+                        foreach (var t in input.Items("todos"))
+                        {
+                            var (id, said, status) = (t.Text("id"), t.Text("content"), t.Text("status"));
+                            if (id != "" && todos.FindIndex(x => x.Id == id) is >= 0 and var at) todos[at] = (id, said == "" ? todos[at].Text : said, status == "" ? todos[at].Status : status);
+                            else if (said != "") todos.Add((id, said, status));
+                        }
+                        list.Put(JsonSerializer.SerializeToElement(todos.Select(t => new { content = t.Text, status = t.Status })).EnumerateArray(), "content");
+                    }
                 }
             }
-            catch (JsonException) { }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { }
         }
         var steps = list.Steps.Select(s => (s.Mark, s.Text)).ToList();
         return new("Cursor", "", turn, log.LastWriteTimeUtc)
-        { Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open), Folder = folder, App = Apps.Cursor };
+        { Id = Path.GetFileNameWithoutExtension(log.Name), Subs = StepList.Few(steps, 0, []).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Pending = steps.Count(s => s.Mark == Mark.Open), Folder = folder, App = Apps.Cursor };
     }
 
     // The folder's own name is cut short and cannot be read back.

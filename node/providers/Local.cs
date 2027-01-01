@@ -49,7 +49,7 @@ public sealed class Ollama(HttpMessageHandler? via = null, string? address = nul
     /// <summary>Asks in the background, now and then. What it said last can be read at any time.</summary>
     public Task Look(DateTimeOffset now)
     {
-        if (_at == "" || now < _next || !_asking.IsCompleted) return _asking;
+        if (_at == "" || Hub.IsEarly(now, _next, Often) || !_asking.IsCompleted) return _asking;
         _next = now + Often;
         return _asking = Task.Run(() => Ask(now));
     }
@@ -61,7 +61,7 @@ public sealed class Ollama(HttpMessageHandler? via = null, string? address = nul
             using (var doc = JsonDocument.Parse(await _web.GetStringAsync(_at + "/api/ps").ConfigureAwait(false)))
                 Loaded = [.. doc.RootElement.Items("models").Where(m => m.Text("name") != "").Take(20).Select(m => new LocalModel(m.Text("name"), m.Count("size"), m.Count("size_vram"), m.Count("context_length")))];
             IsUp = true;
-            if (now < _nextNames) return;
+            if (Hub.IsEarly(now, _nextNames, Seldom)) return;
             using var all = JsonDocument.Parse(await _web.GetStringAsync(_at + "/api/tags").ConfigureAwait(false));
             Names = all.RootElement.Items("models").Where(m => m.Text("remote_model") == "" && m.Text("remote_host") == "").Select(m => m.Text("name")).Where(n => n != "").ToHashSet(StringComparer.OrdinalIgnoreCase);
             _nextNames = now + Seldom;
@@ -144,19 +144,35 @@ public sealed class LmStudioSource(string home)
 /// <summary>Jan: a folder for each chat, with a line for each message.</summary>
 public sealed class JanSource(string data)
 {
+    readonly Dictionary<string, (string Mark, Told? Told)> _known = [];
     public static string DefaultData() => Path.Combine(OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Jan", "data");
 
     public Found Find(DateTimeOffset now)
     {
         List<Told> all = [];
-        foreach (var f in Local.Threads(data).OrderByDescending(f => f.LastWriteTimeUtc).Take(4))
-            try
-            {
-                using var doc = JsonDocument.Parse(File.ReadLines(f.FullName).LastOrDefault(l => l.Trim() != "") ?? "{}");
-                if (doc.RootElement.Text("role") is ("user" or "assistant") and var who) all.Add(new("Jan", "", who == "user" ? Turn.Running : Turn.Done, f.LastWriteTimeUtc) { Id = f.Directory!.Name });
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        var files = Local.Threads(data).OrderByDescending(f => f.LastWriteTimeUtc).Take(4).ToList();
+        foreach (var gone in _known.Keys.Except(files.Select(f => f.FullName)).ToList()) _known.Remove(gone);
+        foreach (var f in files)
+        {
+            var mark = $"{f.Length} {f.LastWriteTimeUtc.Ticks}";
+            if (!_known.TryGetValue(f.FullName, out var had) || had.Mark != mark)
+                try { _known[f.FullName] = had = (mark, Session(f)); }
+                // What was known stays, and it is looked at again.
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+            if (had.Told is { } told) all.Add(told);
+        }
         return new(Directory.Exists(data), all);
+    }
+
+    // Opened so that Jan can still write to it, or do away with it.
+    static Told? Session(FileInfo f)
+    {
+        using var file = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var text = new StreamReader(file);
+        var last = "{}";
+        while (text.ReadLine() is { } line) if (line.Trim() != "") last = line;
+        using var doc = JsonDocument.Parse(last);
+        return doc.RootElement.Text("role") is ("user" or "assistant") and var who ? new("Jan", "", who == "user" ? Turn.Running : Turn.Done, f.LastWriteTimeUtc) { Id = f.Directory!.Name } : null;
     }
 }
 

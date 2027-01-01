@@ -108,7 +108,7 @@ public sealed class Finder(HttpMessageHandler? via = null, Func<IPAddress, int, 
     {
         try
         {
-            using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }, via is null) { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 10_000 };
+            using var web = new HttpClient(via ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) }, via is null) { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 10_000 };
             ask.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var answer = await web.SendAsync(ask, stop).ConfigureAwait(false);
             return answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync(stop).ConfigureAwait(false) : null;

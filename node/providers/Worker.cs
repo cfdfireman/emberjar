@@ -125,11 +125,13 @@ public static class Git
 {
     public sealed record Said(int Code, string Out, string Error);
     static readonly TimeSpan Patience = TimeSpan.FromMinutes(5);
+    // A folder that can not be there: in one that merely is not, a tool could put a hook, which would then run outside of its own limits.
+    public static readonly string NoHooks = OperatingSystem.IsWindows() ? @"C:\<none>" : "/dev/null";
 
     public static async Task<Said> Ask(string folder, string[] args, string? input = null)
     {
         var how = new ProcessStartInfo("git") { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false) };
-        foreach (var a in (string[])["-c", $"core.hooksPath={Path.Combine(Path.GetTempPath(), "emberjar-no-hooks")}", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false", .. args]) how.ArgumentList.Add(a);
+        foreach (var a in (string[])["-c", $"core.hooksPath={NoHooks}", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false", .. args]) how.ArgumentList.Add(a);
         foreach (var name in how.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) how.Environment.Remove(name);
         how.Environment["GIT_TERMINAL_PROMPT"] = "0";
         try
@@ -189,6 +191,8 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
     readonly SemaphoreSlim _git = new(1);
     readonly Dictionary<string, Crowd> _going = [];
     readonly Dictionary<string, CancellationTokenSource> _asking = [];
+    // Of those the ones that have a place among as many as may go on at once.
+    readonly HashSet<string> _seated = [];
     readonly Book _book = Load(root);
     bool _isNew = true;
     volatile bool _isWoken = true;
@@ -211,11 +215,12 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
     /// <summary>The hub has something to tell.</summary>
     public void Wake() => _isWoken = true;
     public int Going { get { lock (_turn) return _going.Count; } }
+    /// <summary>A tool works on a task, or the person is asked about one.</summary>
+    public bool IsBusy => Going + Asking > 0;
 
     public async Task Run(CancellationToken stop)
     {
-        try { for (; ; await Task.Delay(1000, stop).ConfigureAwait(false)) await Look(DateTimeOffset.UtcNow, stop).ConfigureAwait(false); }
-        catch (OperationCanceledException) { }
+        try { await Hub.Always(() => Look(DateTimeOffset.UtcNow, stop), TimeSpan.FromSeconds(1), stop).ConfigureAwait(false); }
         finally { EndAll(); }
     }
     void EndAll()
@@ -233,7 +238,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         Kept[] over, going;
         lock (_turn) (over, going) = ([.. _book.Runs.Where(r => r.IsOver)], [.. _book.Runs.Where(r => !r.IsOver)]);
         var isBusy = over.Length + going.Length > 0 || Asking > 0;
-        if (now - _askedAt < Often || !_isWoken && !isBusy && now - _tidiedAt < Tidy) return;
+        if ((now - _askedAt).Duration() < Often || !_isWoken && !isBusy && (now - _tidiedAt).Duration() < Tidy) return;
         (_askedAt, _isWoken) = (now, false);
         JsonElement? all = null;
         foreach (var r in over)
@@ -289,7 +294,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException) { await Post(new { run = job.Run, @do = "refuse", why = $"It could not be started: {e.Message}" }, CancellationToken.None).ConfigureAwait(false); }
-        finally { lock (_turn) _asking.Remove(job.Run); gone.Dispose(); }
+        finally { lock (_turn) { _asking.Remove(job.Run); _seated.Remove(job.Run); } gone.Dispose(); }
     }
 
     /// <summary>Tells why it is not done, or null where it was begun.</summary>
@@ -299,7 +304,11 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         if (!IsReady) return "Starting tools for tasks is switched off on this computer.";
         if (Tools().FirstOrDefault(a => a.Id == job.Tool) is not { } agent) return "This tool may not be started on this computer, or is not installed.";
         if (settings.RunFolders.FirstOrDefault(f => Files.NameOf(f).Equals(job.Project, StringComparison.OrdinalIgnoreCase)) is not { } folder) return "This project is not allowed on this computer.";
-        lock (_turn) if (_book.Runs.Where(r => !r.IsOver).Select(r => r.Run).Union(_asking.Keys).Count() > settings.RunMost) return "This computer is busy with as many tasks as it may do at once.";
+        lock (_turn)
+        {
+            if (_book.Runs.Where(r => !r.IsOver).Select(r => r.Run).Union(_seated).Count() >= settings.RunMost) return "This computer is busy with as many tasks as it may do at once.";
+            _seated.Add(job.Run);
+        }
         if (await Git.Problem(folder).ConfigureAwait(false) is { } problem) return problem;
         var unsaved = await Git.Unsaved(folder).ConfigureAwait(false);
         var how = "allowed in advance on this computer";

@@ -7,7 +7,8 @@ namespace LiveStatus;
 /// <summary>In which program a process runs: the nearest one above it that is known.</summary>
 public static class Host
 {
-    static readonly Dictionary<int, (DateTime Started, string App)> Known = [];
+    // Several readers ask at the same time.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime Started, string App)> Known = [];
 
     public static string AppOf(string program) => program.ToLowerInvariant() switch
     {
@@ -24,7 +25,7 @@ public static class Host
     /// <summary>Empty where the process is gone or nothing above it is known.</summary>
     public static string Of(int pid)
     {
-        if (StartOf(pid) is not { } started) { Known.Remove(pid); return ""; }
+        if (StartOf(pid) is not { } started) { Known.TryRemove(pid, out _); return ""; }
         if (Known.TryGetValue(pid, out var known) && known.Started == started) return known.App;
         var all = Snapshot();
         var (app, at, time) = ("", pid, started);

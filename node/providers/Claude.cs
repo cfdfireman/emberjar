@@ -18,6 +18,8 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     Turn _turn = Turn.Done;
     // An agent may end by handing its report in with a tool, and then says nothing more.
     bool _isHandedIn, _isNamed;
+    // A command was typed. Some only do something on the spot; for others an answer follows, and that turn began here.
+    DateTimeOffset? _typed;
 
     public Turn Turn => _open.Count > 0 ? Turn.Asking : _turn;
     public string Model { get; private set; } = "";
@@ -121,6 +123,12 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     void Answered(JsonElement line, JsonElement message, DateTimeOffset? at)
     {
         if (line.IsTrue("isApiErrorMessage")) { End(Turn.Failed, at); return; }
+        if (_typed is { } typed && _turn != Turn.Running && message.Text("model") is { Length: > 0 } by && by[0] != '<')
+        {
+            (Began, AskedAt, Wrote, Doing, _isHandedIn) = (typed, typed, 0, "", false);
+            List.Begin(); _rounds.Begin();
+        }
+        _typed = null;
         if (message.Text("model") is { Length: > 0 } model && model[0] != '<') (Model, Ai) = (model, WebUse.Answer(Ai ?? WebUse.Ask(null, null, WebUse.Model), at, 0));
         if (message.Get("usage") is { } usage && message.Text("id") is { Length: > 0 } answer)
         {
@@ -184,11 +192,15 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
         }
         Over(said);
         if (said.StartsWith("[Request interrupted by user", StringComparison.Ordinal)) { End(Turn.Done, at); return true; }
-        if (Local.Any(x => said.StartsWith(x, StringComparison.Ordinal))) return false;
+        if (Local.Any(x => said.StartsWith(x, StringComparison.Ordinal)))
+        {
+            _typed = said.StartsWith("<command-", StringComparison.Ordinal) ? at : null;
+            return false;
+        }
         if (said.Length > 0)
         {
             _open.Clear();
-            _isHandedIn = false;
+            (_isHandedIn, _typed) = (false, null);
             if (isAgent && Hits.Length == 0) Hits = Trades.Count(said);
             if (_turn != Turn.Running) (Began, Wrote, Percent, PercentAt, Says) = (at, said.Length, null, null, "");
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
@@ -257,21 +269,21 @@ public sealed class ClaudeSource(string home)
         var root = new DirectoryInfo(Path.Combine(home, "projects"));
         if (!root.Exists) return new(Directory.Exists(home), []);
         var (hosts, alive, pids) = Open();
+        _wasOpen.UnionWith(alive.Keys);
         var main = new List<FileInfo>();
         // By the log of the session they belong to.
         var agents = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var project in Files.Dirs(root))
+        foreach (var project in Files.Dirs(root)) main.AddRange(Files.In(project, "*.jsonl"));
+        var newest = main.OrderByDescending(f => f.LastWriteTimeUtc).Take(Most).ToList();
+        foreach (var session in newest)
         {
-            main.AddRange(Files.In(project, "*.jsonl"));
-            foreach (var session in Files.Dirs(project))
-            {
-                var own = Files.In(new(Path.Combine(session.FullName, "subagents")), "*.jsonl")
-                    .OrderByDescending(f => f.LastWriteTimeUtc).Take(Most).OrderBy(f => f.CreationTimeUtc).ToList();
-                if (own.Count > 0) agents[session.FullName + ".jsonl"] = own;
-            }
+            // Some are deeper, in a folder of the work they belong to.
+            var own = AgentsIn(new(Path.Combine(Path.ChangeExtension(session.FullName, null), "subagents")), Deepest)
+                .OrderByDescending(f => f.LastWriteTimeUtc).Take(Most).OrderBy(f => f.CreationTimeUtc).ToList();
+            if (own.Count > 0) agents[session.FullName] = own;
         }
         // The newest always, others only while they or their agents may still be at something.
-        var paths = main.OrderByDescending(f => f.LastWriteTimeUtc).Take(Most)
+        var paths = newest
             .Where((f, i) => i == 0 || now - f.LastWriteTimeUtc < Cards.Unanswered || alive.ContainsKey(IdOf(f.FullName))
                 || agents.TryGetValue(f.FullName, out var own) && own.Any(a => now - a.LastWriteTimeUtc < Cards.Quiet)).Select(f => f.FullName).ToList();
         var isAgent = paths.SelectMany(p => agents.GetValueOrDefault(p, [])).Select(f => f.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -282,11 +294,17 @@ public sealed class ClaudeSource(string home)
             if (log.LastAt - log.Began is { } took && took > TimeSpan.Zero && StartOf(path).Type is { Length: > 0 } type) _took[path] = (type, took);
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
             .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), pids.GetValueOrDefault(IdOf(p)), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
+        foreach (var gone in _usedBy.Keys.Except(paths, StringComparer.OrdinalIgnoreCase).ToList()) _usedBy.Remove(gone);
         var (limits, limitsAt) = Limits.OfClaude(home);
         return new(true, sessions) { Past = Lap.Last(paths.Where(read.ContainsKey).SelectMany(p => read[p].Took)), Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
+    static IEnumerable<FileInfo> AgentsIn(DirectoryInfo at, int deep) => Files.In(at, "*.jsonl").Concat(deep == 0 ? [] : Files.Dirs(at).SelectMany(d => AgentsIn(d, deep - 1)));
+    // What each agent used, also of those that are no longer among the ones looked at: a sum must not fall.
+    readonly Dictionary<string, Dictionary<string, Tokens>> _usedBy = new(StringComparer.OrdinalIgnoreCase);
+    // The sessions that had a process while this app ran. Gone from it, one asks nobody any more.
+    readonly HashSet<string> _wasOpen = new(StringComparer.OrdinalIgnoreCase);
 
     Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, int pid, DateTimeOffset? since, DateTimeOffset now)
     {
@@ -365,11 +383,15 @@ public sealed class ClaudeSource(string home)
         var app = main.App != Apps.Desktop && host != "" ? host : main.App;
         // While its agents work, a session is at work, however long it has said nothing itself.
         var turn = main.Turn is Turn.Done or Turn.Failed && atWork.Count > 0 ? Turn.Running : main.Turn;
+        // The desktop app keeps the question of a chat whose process it ended.
+        if (turn == Turn.Asking && since is null && app != Apps.Desktop && _wasOpen.Contains(IdOf(id))) turn = Turn.Done;
         // A call without an answer keeps an open session from looking as if it had gone.
         var hang = since is not null ? main.HangAt(now) : null;
         if (hang is not null) turn = Turn.Unsure;
         List<Warn> warns = [.. new[] { hang, main.Loop, main.Full }.OfType<Warn>(), .. atWork.Select(a => a.Log.Loop is { } loop ? loop with { Text = $"{NameOf(a.Path)}: {loop.Text}" } : null).OfType<Warn>()];
-        var used = all.Aggregate(new Tokens(0, 0), (sum, x) => sum + x.Used);
+        var by = _usedBy.TryGetValue(id, out var had) ? had : _usedBy[id] = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in agents) by[a.Path] = a.Log.Used;
+        var used = by.Values.Aggregate(main.Used, (sum, x) => sum + x);
         var lastAt = atWork.Select(a => a.Log.LastAt).Append(main.LastAt).Max();
         return new(Apps.NameOf(app) is { Length: > 0 } where ? where : "Claude Code", main.Model, turn, lastAt)
         {

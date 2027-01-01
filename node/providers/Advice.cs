@@ -154,7 +154,7 @@ public static class Advice
         var text = Read(p.List);
         try
         {
-            root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text) as JsonObject ?? throw new JsonException();
+            root = string.IsNullOrWhiteSpace(text) ? new() : JsonNode.Parse(text, documentOptions: HookFile.Strict) as JsonObject ?? throw new JsonException();
             if (root["instructions"] is not (null or JsonArray)) throw new JsonException();
             return [.. (root["instructions"] as JsonArray ?? []).OfType<JsonValue>().Select(v => v.TryGetValue(out string? s) ? s : "")];
         }

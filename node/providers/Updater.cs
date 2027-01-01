@@ -8,7 +8,7 @@ namespace LiveStatus;
 /// Looks for a newer version among this repository's releases, fetches it and puts it in the place of this one. What is asked of
 /// GitHub names nothing but this app. Only the copy the installer made updates itself, not one somebody built.
 /// </summary>
-public sealed class Updater(string exe, Version current, Updater.Place? place = null)
+public sealed class Updater(string exe, Version current, Updater.Place? place = null, HttpMessageHandler? via = null)
 {
     public const string Argument = "--updated";
     /// <summary>Where the releases are, how their tags begin and what the file is called there.</summary>
@@ -22,6 +22,8 @@ public sealed class Updater(string exe, Version current, Updater.Place? place = 
     const long Largest = 300_000_000;
     public static readonly TimeSpan First = TimeSpan.FromSeconds(20), Every = TimeSpan.FromHours(6), Again = TimeSpan.FromMinutes(15);
     readonly SemaphoreSlim _one = new(1);
+    /// <summary>A download that brings nothing for this long has died: waited for, it would keep every later one away.</summary>
+    public TimeSpan Stall { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The version that lies ready, or none. Whether GitHub could be asked at all, and the file was right.</summary>
     public sealed record Answer(string? Next, bool IsSure);
@@ -68,7 +70,7 @@ public sealed class Updater(string exe, Version current, Updater.Place? place = 
     {
         try
         {
-            using var web = new HttpClient { Timeout = TimeSpan.FromMinutes(10), MaxResponseContentBufferSize = 5_000_000 };
+            using var web = new HttpClient(via ?? new SocketsHttpHandler(), via is null) { Timeout = TimeSpan.FromMinutes(10), MaxResponseContentBufferSize = 5_000_000 };
             web.DefaultRequestHeaders.UserAgent.ParseAdd("LiveStatusTray");
             Release? found;
             using (var list = JsonDocument.Parse(await web.GetStringAsync($"{_place.List}&at={DateTime.UtcNow.Ticks}", stop).ConfigureAwait(false))) found = Pick(list.RootElement, current, skip, _place);
@@ -79,7 +81,17 @@ public sealed class Updater(string exe, Version current, Updater.Place? place = 
                 answer.EnsureSuccessStatusCode();
                 if (answer.Content.Headers.ContentLength is null or > Largest) return new(null, false);
                 await using var file = File.Create(New(exe));
-                await answer.Content.CopyToAsync(file, stop).ConfigureAwait(false);
+                await using var from = await answer.Content.ReadAsStreamAsync(stop).ConfigureAwait(false);
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                var part = new byte[1 << 16];
+                while (true)
+                {
+                    patience.CancelAfter(Stall);
+                    var n = await from.ReadAsync(part, patience.Token).ConfigureAwait(false);
+                    if (n == 0) break;
+                    await file.WriteAsync(part.AsMemory(0, n), stop).ConfigureAwait(false);
+                    if (file.Length > Largest) return new(null, false);
+                }
             }
             if (IsRight(New(exe), found)) return new(found.Version.ToString(), true);
             File.Delete(New(exe));
@@ -100,22 +112,36 @@ public sealed class Updater(string exe, Version current, Updater.Place? place = 
 
     /// <summary>
     /// Puts the new one in the place of this one, whose file may be moved while it runs, and starts it. If it does not start, or
-    /// ends with an error at once, the old one comes back. Tells whether the new one stayed.
+    /// ends with an error at once, the old one comes back. Tells whether the new one stayed. Bad: only where it was the new one's own fault.
     /// </summary>
-    public static bool Apply(string exe, Func<string, string, bool> start)
+    public static bool Apply(string exe, Func<string, string, bool> start, Action? bad = null)
     {
+        var old = Free(exe);
         try
         {
-            File.Move(exe, Old(exe), true);
+            File.Move(exe, old, true);
             try { File.Move(New(exe), exe); }
-            catch { File.Move(Old(exe), exe); throw; }
+            catch { File.Move(old, exe); throw; }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { start(exe, ""); return false; }
         if (start(exe, Argument)) return true;
-        try { File.Move(Old(exe), exe, true); }
+        bad?.Invoke();
+        try { File.Move(old, exe, true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         start(exe, "");
         return false;
+    }
+
+    // An AI tool may still run the one before the last, as its way to the server: its file can't go yet, so this one gets another name.
+    static string Free(string exe)
+    {
+        for (var n = 0; ; n++)
+        {
+            var file = Old(exe) + (n == 0 ? "" : n);
+            try { File.Delete(file); return file; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && n < 50) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return file; }
+        }
     }
 
     public static bool Start(string exe, string argument)
@@ -131,7 +157,8 @@ public sealed class Updater(string exe, Version current, Updater.Place? place = 
     /// <summary>What an update left behind. The one before may still be ending.</summary>
     public void Tidy()
     {
-        foreach (var file in new[] { Old(exe), New(exe) })
+        var folder = new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(exe))!);
+        foreach (var file in Files.In(folder, Path.GetFileName(exe) + ".old*").Select(f => f.FullName).Append(New(exe)))
             try { File.Delete(file); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

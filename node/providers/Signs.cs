@@ -93,7 +93,8 @@ public static class Room
 
     public static Warn? Full(long used, long size)
     {
-        if (size <= 0 || used < size * Nearly) return null;
+        // One that holds clearly more than others of this name did has a larger memory, such as the one of a million tokens: how full that is nobody tells.
+        if (size <= 0 || used < size * Nearly || used > size * 1.1) return null;
         return new(Warn.Full, used >= size ? "Memory full: older parts are about to be shortened" : $"Memory {(int)(100.0 * used / size)} % full: a good time to hand over or start anew");
     }
 }

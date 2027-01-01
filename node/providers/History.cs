@@ -63,11 +63,7 @@ public sealed class History(Settings settings, Func<IEnumerable<Talk>> talks, st
         s.History = what != Off;
     }
 
-    public async Task Run(CancellationToken stop)
-    {
-        try { for (; ; await Task.Delay(Every, stop).ConfigureAwait(false)) await Look(stop).ConfigureAwait(false); }
-        catch (OperationCanceledException) { }
-    }
+    public Task Run(CancellationToken stop) => Hub.Always(() => Look(stop), Every, stop);
 
     /// <summary>Sends what is new. Returns how many messages that were.</summary>
     public async Task<int> Look(CancellationToken stop)
