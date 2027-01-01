@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, MOVED, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, liveMood, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, stackedBarsOf, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -133,8 +133,9 @@ const SIGN = { done: '✓', now: '●', open: '○', warn: '!' }
 function toolOf(pc, t) {
   const key = l => `${pc.id}${t.id}${l}`
   const lines = visible(t.lines, k => opened.has(key(k)))
+  const meta = [t.model, t.source, t.at && ago(t.at)].filter(Boolean).join(' · ')
   return h('div', { className: `tool ${t.state}` },
-    h('div', { className: 'row' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state', tip: TIPS[t.state] ?? TIPS.idle }, t.word || 'idle'), h('span', { className: 'soft', tip: 'Its model, and the program it runs in' }, [t.model, t.source].filter(Boolean).join(' · ')), t.at && h('span', { className: 'soft', tip: 'When it last did something' }, ago(t.at))),
+    h('div', { className: 'row tool-head' }, h('span', { className: 'dot' }), h('h3', {}, t.name), h('span', { className: 'state pill', tip: TIPS[t.state] ?? TIPS.idle }, t.word || 'idle'), meta && h('span', { className: 'soft meta', tip: 'Its model, the program it runs in, and when it last did something' }, meta)),
     lines.length > 0 && h('ul', { className: 'lines' }, lines.map(l => l.crew ? agentOf(l) : h('li', { className: `${l.mark} d${l.depth}` }, h('i', { ariaHidden: 'true' }, SIGN[l.mark] ?? ''),
       l.key ? h('button', { tip: TIPS.fold, ariaExpanded: String(opened.has(key(l.key))), onclick: () => { const k = key(l.key); if (!opened.delete(k)) opened.add(k); draw(true) } }, l.text) : h('span', {}, l.text, l.about && h('span', { className: 'soft' }, ` ${l.about}`)), l.time && !(l.mark === 'head' && t.lines.filter(x => x.mark === 'head').length === 1) && timer(l, pc), l.bar ? strip(l.bar) : l.share !== null && l.share !== undefined && track(l.share)))))
 }
@@ -220,7 +221,7 @@ const entry = (title, words, side) => h('li', {}, h('div', { className: 'grow' }
 const foldIn = (key, id, words, tip) => h('button', { type: 'button', id, className: 'fold', tip, ariaExpanded: String(opened.has(key)), onclick: () => { if (!opened.delete(key)) opened.add(key); draw(true) } }, words)
 const SHOWN = {
   jar: () => jar(),
-  pc: c => { const tools = shown(c), isOpen = opened.has(`contact ${c.id}`); return [h('div', { className: 'row' }, h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? c.app : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline'), foldIn(`contact ${c.id}`, `c-${c.id}`, 'What it sends', TIPS.contact)), c.online && tools.length === 0 && none('No AI tool was found on it yet.'), c.online && tools.map(t => toolOf(c, t)), isOpen && contactWith(c)] },
+  pc: c => { const tools = shown(c), isOpen = opened.has(`contact ${c.id}`); return [h('div', { className: 'row' }, h('span', { className: `online-dot${c.online ? ' on' : ''}`, ariaHidden: 'true' }), h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? c.app : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline'), foldIn(`contact ${c.id}`, `c-${c.id}`, 'What it sends', TIPS.contact)), c.online && tools.length === 0 && none('No AI tool was found on it yet.'), c.online && tools.map(t => toolOf(c, t)), isOpen && contactWith(c)] },
   flow: () => { const f = flows(state.traffic, state.computers); return card('Data on its way', f.isIdle ? 'nothing right now' : f.isRoutine ? 'only status reports' : 'moving now', flowPicture(f),
     h('div', { className: 'row key' }, h('span', { className: 'down', tip: TIPS.down }, 'To your computers'), h('span', { className: 'up', tip: TIPS.up }, 'To the internet'), h('span', { className: 'routine', tip: TIPS.routine }, 'Status reports')),
     h('div', {}, foldIn('traffic', 'traffic', 'As a list, with amounts', TIPS.lanes)),
@@ -302,9 +303,9 @@ function serverButton() {
 const isNarrow = matchMedia('(max-width:820px)')
 isNarrow.addEventListener('change', () => { if (state) draw(true) })
 function live() {
-  const at = layout(), isOne = isNarrow.matches && !local.isArranging && !isOwnOrder(state.settings.live, state.computers)
+  const at = layout(), isOne = isNarrow.matches && !local.isArranging && !isOwnOrder(state.settings.live, state.computers), mood = liveMood(state.computers)
   const all = (isOne ? [['one', inOne(at)]] : COLUMNS.map(c => [c, at[c]])).map(([c, ids]) => ({ at: c, widgets: ids.map(id => widget(id, c)).filter(Boolean) })), some = all.filter(c => local.isArranging || c.widgets.length > 0)
-  return [h('div', { className: 'top' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), h('div', { className: 'row' }, serverButton(), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
+  return [h('div', { className: 'top' }, h('div', { className: 'row head-lead' }, h('h1', {}, headline(state.computers).replace(/(\d) /g, '$1\u00a0')), mood && h('span', { className: `mood mood-${mood.kind}` }, h('span', { className: 'pulse', ariaHidden: 'true' }), mood.label)), h('div', { className: 'row head-acts' }, serverButton(), h('button', { id: 'arrange', className: local.isArranging ? 'main' : '', tip: local.isArranging ? TIPS.doneArranging : TIPS.arrange, ariaPressed: String(!!local.isArranging), onclick: () => { local.isArranging = !local.isArranging; draw(true) } }, local.isArranging ? 'Done' : 'Arrange widgets'), h('a', { href: '#howto/live', tip: TIPS.help }, 'How to'))),
     opened.has('server') && h('section', { className: 'pc server' }, aboutServer()),
     state.computers.length === 0 && h('div', { className: 'empty' }, h('p', {}, 'Add your first computer, and the AI tools on it light up here.'), h('a', { href: '#connect', tip: TIPS.connect }, 'Add a computer')),
     local.isArranging && h('section', { className: 'shelf stack' }, h('p', {}, 'Drag a widget by its name, or use its buttons or the arrow keys. It stays that way on every device that opens this page.'),
@@ -359,6 +360,11 @@ function projectList() {
   return h('ul', { className: 'list tight', id: 'projects', ariaLive: 'polite' }, p?.all.length === 0 && h('li', {}, h('p', { className: 'soft' }, `GitHub has nothing for ${p.q}.`)), p?.all.map(r => { const isHere = state.docs.some(d => d.library === r.repo.toLowerCase()); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, h('a', { href: `https://github.com/${r.repo}`, target: '_blank', rel: 'noreferrer', tip: 'Opens the project on GitHub' }, r.repo)), h('span', { className: 'soft' }, `${short(r.stars)} stars${r.changed ? `, changed ${ago(r.changed)}` : ''}${r.isOld ? ', no longer kept up' : ''}`), h('span', {}, r.about)),
     h('button', { tip: TIPS.addProject, disabled: isHere, onclick: act(() => add(r.repo)) }, isHere ? 'Added' : 'Add')) }))
 }
+/** Renders prose with highlighted search words and cleanly separated code blocks. */
+const marked = (text, q) => highlight(text, q).map(p => p.hit ? h('mark', {}, p.text) : p.text)
+const richBlocks = (text, q = '', canCopy = false) => blocks(text).map(x => x.code !== undefined
+  ? h('div', { className: 'code-wrap' }, canCopy && h('button', { type: 'button', className: 'quiet copy-code', tip: TIPS.copy, onclick: () => copy(x.code) }, 'Copy'), h('pre', {}, x.code))
+  : h('p', { className: 'hit-text' }, marked(x.text, q)))
 const docs = () => [
   h('div', { className: 'stack' }, top('Docs', 'add-docs'), h('p', { className: 'soft' }, 'What your AI tools look things up in, instead of guessing or searching the internet. You can search it too.'),
     h('form', { className: 'row', onsubmit: act(async () => { const q = $('#q').value.trim(), typed = $('#in').value.trim(), library = typed && state.docs.find(d => d.library.toLowerCase() === typed.toLowerCase())?.library; if (!q) return; if (library === undefined) throw new Error(`There is no ${typed} in the library.`); local.in = library; local.hits = { q, in: library, all: await ask('GET', `/api/search?q=${encodeURIComponent(q)}&library=${encodeURIComponent(library)}`) }; draw(true) }) },
@@ -367,7 +373,7 @@ const docs = () => [
     state.engine !== 'ready' && h('p', { className: 'soft', role: 'status' }, 'The docs engine is starting. This takes a few seconds.')),
   local.hits && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Results for ${local.hits.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.hits = null; draw(true) } }, 'Clear')),
     local.hits.all.length === 0 && h('p', {}, 'Nothing was found. Try other words.'),
-    local.hits.all.map(r => h('article', { className: 'hit' }, h('h3', {}, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page this passage is from' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/')), h('pre', {}, r.text)))),
+    local.hits.all.map(r => h('article', { className: 'hit' }, h('div', { className: 'row' }, h('span', { className: 'pill lib-pill' }, r.library), /^https?:/.test(r.url) ? h('a', { href: r.url, target: '_blank', rel: 'noreferrer', tip: 'Opens the page this passage is from' }, r.url) : h('span', { className: 'soft' }, r.url.split('/').slice(-2).join('/'))), richBlocks(r.text, local.hits.q, true)))),
   h('div', { className: 'cols' },
     h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, 'Library'), state.docs.length > 0 && h('span', { className: 'soft' }, `${shelfOf(state.docs).length} in it`)), state.docs.length === 0 && h('p', { className: 'soft' }, 'Nothing here yet. Add docs, or let an AI tool add what it needs.'),
       readingOf(state.docs) && h('p', { className: 'soft', role: 'status' }, `${readingOf(state.docs)}. ${state.isFull ? 'Less than 1 GB is free on the disk, so nothing new is begun.' : state.docs.some(d => d.state === 'reading' || d.state === 'waiting') ? 'You can leave this page meanwhile.' : ''}`),
@@ -388,7 +394,7 @@ const docs = () => [
 
 // --- history ---
 const from = t => `${t.name}${t.project ? `, ${t.project}` : ''}, on ${t.computer}`
-const words = m => h('div', { className: `said ${m.role}` }, h('span', { className: 'soft' }, `${m.role === 'user' ? 'You' : 'AI'}, ${ago(m.at)}`), h('p', {}, m.text))
+const words = (m, q = '') => h('div', { className: `said ${m.role}` }, h('span', { className: 'soft' }, `${m.role === 'user' ? 'You' : 'AI'}, ${ago(m.at)}`), richBlocks(m.text, q))
 const talksOf = () => state.history.talks - state.history.notes
 /** The newest conversations, asked for anew when some have come or gone. On Live they are never filtered. */
 function newest(only = {}) {
@@ -428,7 +434,7 @@ const history = () => {
       h('input', { id: 'hq', className: 'grow', type: 'search', value: had?.q ?? '', placeholder: 'Search conversations and notes', ariaLabel: 'Search conversations and notes', tip: TIPS.past }), h('button', { className: 'main', tip: TIPS.searchPast }, 'Search')),
     h('div', { className: 'pick narrow' }, narrow('tool', 'All AI tools', tools.map(t => [t.tool, t.tool === 'note' ? 'Notes and handoffs' : t.name]), TIPS.byTool), narrow('computer', 'All computers', computers.map(c => [c.name, c.name]), TIPS.byPc), narrow('project', 'All projects', (local.talks?.projects ?? []).map(p => [p, p]), TIPS.byProject))),
   had && h('section', { className: 'stack' }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, `Found for ${had.q}`), h('button', { className: 'quiet', tip: TIPS.clear, onclick: () => { local.past = null; $('#hq').value = ''; draw(true) } }, 'Clear')), had.all.length === 0 && h('p', {}, isNarrowed ? 'Nothing was found there. Try other words, or all tools, computers and projects.' : 'Nothing was found. Try fewer or other words.'),
-    had.all.map(t => h('article', { className: 'hit' }, h('div', {}, h('h3', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)), t.passages.map(words), h('div', {}, h('button', { tip: TIPS.openHere, onclick: openTalk(t.id, t.passages[0].n) }, 'Open here'))))),
+    had.all.map(t => h('article', { className: 'hit' }, h('div', {}, h('h3', {}, t.title), h('span', { className: 'soft' }, `${from(t)}, ${ago(t.last)}`)), t.passages.map(m => words(m, had.q)), h('div', {}, h('button', { tip: TIPS.openHere, onclick: openTalk(t.id, t.passages[0].n) }, 'Open here'))))),
   h('section', { className: 'stack' }, h('h2', {}, 'Newest'), all.length > 0 ? h('ul', { className: 'list' }, all.map(oneOf)) : h('p', { className: 'soft' }, isNarrowed ? 'No conversation fits this choice. Notes and handoffs stand under Tasks.' : 'Nothing here yet. Switch it on for a computer under Connect.'), all.length === 50 && h('p', { className: 'soft' }, 'These are the last 50. Search for the others.')),
   keepAndDelete()] }
 
@@ -480,7 +486,7 @@ const jobOf = t => h('div', { className: 'job stack' },
   h('div', { className: 'pick' }, taskOf(t).can.map(k => { const [words, tip, look] = DO[k]; return h('button', { id: `${k}-${t.id}`, className: look, tip: TIPS[tip], onclick: decide(t, k) }, k === 'open' && t.state === 'taken' ? 'Take back' : words) })))
 const taskRow = t => { const v = taskOf(t), isOpen = local.job?.id === t.id
   return h('li', {}, h('button', { id: `t-${t.id}`, className: 'grow open', tip: TIPS.readTask, ariaExpanded: String(isOpen), onclick: act(async () => { local.job = isOpen ? null : await ask('GET', `/api/tasks/${t.id}`); draw(true) }) }, h('strong', {}, `${t.n}. ${t.title}`), h('span', { className: 'soft' }, v.about), v.warning && h('span', { className: 'noted' }, v.warning)),
-    h('span', { className: v.look }, v.state), isOpen && jobOf(local.job)) }
+    h('span', { className: `pill task-${t.state} ${v.look}` }, v.state), isOpen && jobOf(local.job)) }
 const planCard = p => { const v = planOf(p), isOpen = !v.isOver || opened.has(`plan ${p.id}`)
   return h('section', { className: 'pc' }, h('div', { className: 'row' }, h('h2', {}, p.title), h('span', { className: 'soft' }, v.words)), h('div', { className: 'meter' }, h('i', { style: { width: `${v.share}%` } })),
     h('p', { className: 'soft' }, `${p.project}, planned by ${p.by}, ${ago(p.made)}`), isOpen && [h('p', { className: 'worded' }, p.goal), h('ul', { className: 'list' }, p.tasks.map(taskRow))],
@@ -501,11 +507,14 @@ function counted() {
   ask('GET', `/api/costs?days=${local.days}&day=${new Date().toLocaleDateString('sv')}`).then(view => { local.costs = { now, view }; draw(true) }, () => { local.costs = null })
 }
 function costChart(c) {
-  const b = barsOf(c.days), find = h('p', { className: 'soft', ariaHidden: 'true' }, 'Point to a day to see what it was spent on.')
+  const limit = state.settings.spendDay || 0, b = stackedBarsOf(c.days, limit), find = h('p', { className: 'soft', ariaHidden: 'true' }, 'Point to a day to see what it was spent on.')
   const over = d => () => { find.textContent = `${dayName(d.day)}: ${money(d.cost)}${dayWords(d) && `. ${dayWords(d)}`}${d.local > 0 ? `. ${short(d.local)} tokens free on your own computers` : ''}` }
-  return h('div', { className: 'chart bars' }, h('div', { className: 'axis' }, h('span', {}, money(b.top)), h('span', {}, '$0')),
+  return h('div', { className: 'chart bars' },
+    (b.tools.length > 0 || b.limitY !== null) && h('div', { className: 'row key bar-key' }, b.tools.map(([k, w]) => h('span', { className: `ser-${k}` }, w)), b.limitY !== null && h('span', { className: 'ser-limit' }, `Limit ${money(limit)}/day`)),
+    h('div', { className: 'axis' }, h('span', {}, money(b.top)), h('span', {}, '$0')),
     s('svg', { viewBox: `0 -4 ${b.wide} ${b.high + 6}`, role: 'img', 'aria-label': `Cost per day, ${money(c.cost)} in ${c.days.length} days` }, [0, .5, 1].map(n => s('line', { class: 'grid', x1: 0, x2: b.wide, y1: b.high * n, y2: b.high * n })),
-      b.bars.map(d => s('g', { class: 'bar', onpointerenter: over(d), onpointerdown: over(d) }, s('rect', { x: d.x, y: 0, width: d.slot, height: b.high }), d.path && s('path', { d: d.path })))),
+      b.bars.map(d => s('g', { class: 'bar', onpointerenter: over(d), onpointerdown: over(d) }, s('rect', { class: 'hit-bar', x: d.x, y: 0, width: d.slot, height: b.high }), d.segs.map(g => s('rect', { class: `seg seg-${g.key}`, x: g.x, y: g.y, width: g.w, height: g.h, rx: 2 })))),
+      b.limitY !== null && s('line', { class: 'limit-line', x1: 0, x2: b.wide, y1: b.limitY, y2: b.limitY })),
     h('div', { className: 'ends soft' }, h('span', {}, dayName(c.days[0].day)), h('span', {}, 'Today')), find)
 }
 const PARTS = { projects: ['By project', n => n || 'No project'], tools: ['By AI tool', toolName], models: ['By model', n => n], computers: ['By computer', n => n] }
@@ -546,9 +555,9 @@ const flip = (names, on) => act(async () => { await ask('PUT', '/api/skills', { 
 const openSkill = (x, file = '') => act(async () => { local.skill = { of: x, file, ...await ask('GET', `/api/skills/${x.name}${file ? `?file=${encodeURIComponent(file)}` : ''}`) }; draw(true); scrollTo(0, 0) })
 const marks = x => [x.isOwn ? 'Your own' : x.isRead ? 'Reviewed' : 'Not reviewed', x.origin && !x.isOwn && `by ${x.origin}`, x.license && x.license !== 'MIT' && x.license].filter(Boolean).join(', ')
 const skillRow = x => h('li', {}, h('button', { id: `k-${x.name}`, className: 'grow open', tip: TIPS.openSkill, onclick: openSkill(x) }, h('strong', {}, x.name), h('span', { className: 'soft' }, x.about), h('span', { className: 'soft small' }, marks(x)), x.notes.length > 0 && h('span', { className: 'noted small' }, x.notes.join('. '))),
-  h('button', { ariaPressed: String(x.isOn), className: 'switch', tip: x.isOn ? TIPS.skillOff : TIPS.skillOn, onclick: flip([x.name], !x.isOn) }, x.isOn ? 'On' : 'Off'))
+  h('button', { ariaPressed: String(x.isOn), className: 'switch', tip: x.isOn ? TIPS.skillOff : TIPS.skillOn, onclick: flip([x.name], !x.isOn) }, h('span', { className: 'knob', ariaHidden: 'true' }), h('span', {}, x.isOn ? 'On' : 'Off')))
 /** One that is on, in one line. */
-const skillLine = x => h('li', { className: 'short' }, h('div', { className: 'row' }, h('button', { id: `k-${x.name}`, className: 'line grow', tip: TIPS.openSkill, onclick: openSkill(x) }, h('span', { className: 'title' }, x.name), h('span', { className: 'soft' }, x.about)), h('button', { ariaPressed: 'true', ariaLabel: `${x.name}: on`, className: 'switch', tip: TIPS.skillOff, onclick: flip([x.name], false) }, 'On')))
+const skillLine = x => h('li', { className: 'short' }, h('div', { className: 'row' }, h('button', { id: `k-${x.name}`, className: 'line grow', tip: TIPS.openSkill, onclick: openSkill(x) }, h('span', { className: 'title' }, x.name, h('span', { className: 'tag' }, x.isOwn ? 'Your own' : x.isRead ? 'Reviewed' : 'Custom')), h('span', { className: 'soft' }, x.about)), h('button', { ariaPressed: 'true', ariaLabel: `${x.name}: on`, className: 'switch', tip: TIPS.skillOff, onclick: flip([x.name], false) }, h('span', { className: 'knob', ariaHidden: 'true' }), h('span', {}, 'On'))))
 const keepDraft = () => { if (local.draft) for (const k of ['name', 'about', 'text']) local.draft[k] = $(`#skill-${k}`)?.value ?? local.draft[k] }
 const editor = d => h('form', { className: 'stack', onsubmit: act(async () => { keepDraft(); await ask('POST', '/api/skills', local.draft); local.draft = local.skills = local.skill = local.sought = null; toast('Saved and switched on'); draw(true) }) },
   h('div', { className: 'row' }, h('h1', { className: 'grow' }, d.from ? 'Look it over before you keep it' : 'Write a skill'), h('button', { type: 'button', tip: TIPS.back, onclick: () => { local.draft = null; draw(true) } }, 'Back')),
@@ -622,13 +631,13 @@ const vault = () => {
     !v ? h('section', { className: 'stack' }, h('h2', {}, 'There is no vault yet'), steps(['On a Windows PC with the tray app, connected to this server, right-click its icon by the clock.'], ['Choose ', b('Vault...'), ' and pick a passphrase.'], ['Write down the recovery code it shows.'], ['Add a token, and ask your AI tool to use it.']), h('div', {}, h('a', { href: '#howto/vault-start', tip: TIPS.steps }, 'All steps')))
     : h('div', { className: 'cols' },
       h('section', { className: 'stack' }, h('h2', {}, 'What is in it'), v.items.length === 0 ? h('p', { className: 'soft' }, 'Nothing yet. Add a credential in the tray app, under Vault.')
-        : h('ul', { className: 'list' }, v.items.map(i => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, i.name), h('span', {}, i.about || 'No description'),
-          h('span', { className: 'soft' }, `As ${i.env}, for ${i.only.length ? `commands that begin with ${i.only.join(' or ')}` : 'any command you allow'}. Changed ${ago(i.changed)} on ${i.by}, ${i.used ? `last used ${ago(i.used)}` : 'not used yet'}.`)),
-          h('button', { className: 'quiet', tip: TIPS.dropItem, ariaLabel: `Remove ${i.name}`, onclick: drop('items', i, `Delete ${i.name} for all your computers? This can’t be undone.`) }, 'Remove')))),
+        : h('ul', { className: 'list' }, v.items.map(i => h('li', {}, h('div', { className: 'grow vault-item' }, h('div', { className: 'row' }, h('strong', {}, i.name), h('code', { className: 'chip' }, i.env)), h('span', {}, i.about || 'No description'),
+          h('div', { className: 'row chips' }, i.only.length ? i.only.map(cmd => h('code', { className: 'chip soft' }, cmd)) : h('span', { className: 'soft small' }, 'Any command you allow'), h('span', { className: 'soft small' }, `Changed ${ago(i.changed)} on ${i.by}, ${i.used ? `last used ${ago(i.used)}` : 'not used yet'}.`))),
+          h('button', { className: 'quiet danger', tip: TIPS.dropItem, ariaLabel: `Remove ${i.name}`, onclick: drop('items', i, `Delete ${i.name} for all your computers? This can’t be undone.`) }, 'Remove')))),
         h('p', {}, h('a', { href: '#activity', tip: TIPS.activity }, 'What they were used for'))),
       h('div', { className: 'stack wide' },
-        h('section', { className: 'stack' }, h('h2', {}, 'Computers'), h('ul', { className: 'list' }, v.devices.map(d => h('li', {}, h('div', { className: 'grow' }, h('strong', {}, d.name), h('span', { className: 'soft' }, d.state === 'in' ? `Let in ${ago(d.made)}` : 'Asks to be let in. Type its code on a computer that is in the vault')),
-          h('button', { className: 'quiet', tip: TIPS.dropPc, ariaLabel: `Remove ${d.name}`, onclick: drop('devices', d, `${d.name} gets nothing from the vault any more. ${inIt.length === 1 && d.state === 'in' ? 'It is the only computer in it: without the recovery code or master password nobody can open the vault again. ' : ''}If it was lost or stolen, also replace the credentials themselves where you got them. Remove it?`) }, 'Remove')))) ),
+        h('section', { className: 'stack' }, h('h2', {}, 'Computers'), h('ul', { className: 'list' }, v.devices.map(d => h('li', {}, h('div', { className: 'grow' }, h('div', { className: 'row' }, h('strong', {}, d.name), d.state !== 'in' && h('span', { className: 'pill task-review' }, 'Pending')), h('span', { className: 'soft' }, d.state === 'in' ? `Let in ${ago(d.made)}` : 'Asks to be let in. Type its code on a computer that is in the vault')),
+          h('button', { className: 'quiet danger', tip: TIPS.dropPc, ariaLabel: `Remove ${d.name}`, onclick: drop('devices', d, `${d.name} gets nothing from the vault any more. ${inIt.length === 1 && d.state === 'in' ? 'It is the only computer in it: without the recovery code or master password nobody can open the vault again. ' : ''}If it was lost or stolen, also replace the credentials themselves where you got them. Remove it?`) }, 'Remove')))) ),
         h('section', { className: 'stack' }, h('div', { className: 'pick' }, foldIn('vault back', 'locked-out', 'If you get locked out', TIPS.openPart), foldIn('vault over', 'start-over', 'Start over', TIPS.openPart)),
           opened.has('vault back') && [h('p', {}, `The recovery code opens the vault on any computer. ${v.hasMaster ? 'So does your master password.' : 'You can also set a master password: there is none yet.'} Both are looked after in the tray app, under Vault, Ways back in. This server knows neither.`),
           h('p', {}, h('a', { href: '#howto/vault-back', tip: TIPS.steps }, 'Get back in'))],
@@ -648,7 +657,7 @@ const flips = (c, all, isTool) => h('div', { className: 'ticks' }, all.map(t => 
 /** Everything about one computer: its AI tools, what they get from here, and whether what is said there is kept. */
 function machine(c) {
   const v = setupOf(c), k = keepOf(c), done = (c.setup?.done ?? []).filter(d => d.name !== 'Conversation history'), press = on => act(async () => { if (!on && !confirm(`Take Emberjar out of all AI tools on ${c.name}?`)) return; await ask('POST', '/api/setup', { id: c.id, ...allOf(v, on) }); asked(c) })
-  return h('section', { className: 'pc machine', id: `m-${c.id}` }, h('div', { className: 'row' }, h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? `on, ${c.app}` : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline')),
+  return h('section', { className: 'pc machine', id: `m-${c.id}` }, h('div', { className: 'row' }, h('span', { className: `online-dot${c.online ? ' on' : ''}`, ariaHidden: 'true' }), h('h2', { className: 'grow' }, c.name), h('span', { className: 'soft', tip: c.online ? TIPS.reporter : TIPS.offline }, c.online ? `on, ${c.app}` : c.seen ? `offline, seen ${ago(c.seen)}` : 'offline')),
     v.why && h('p', { className: 'soft' }, v.why),
     v.tools.length > 0 && h('div', {}, h('h3', {}, 'AI tools connected here'), flips(c, v.tools, true)), byHand(v.others),
     v.switches.length > 0 && h('div', {}, h('h3', {}, 'What they do by themselves'), flips(c, v.switches, false)),
@@ -658,7 +667,7 @@ function machine(c) {
     c.isAsked ? h('p', { className: 'soft', role: 'status' }, 'Being switched…') : done.length > 0 && done.every(d => d.ok) && h('p', { className: 'soft' }, 'Done. Start a new chat in these tools. In Codex, type /hooks once to allow docs without asking.'),
     h('div', { className: 'pick' }, !v.why && v.tools.length > 0 && (v.isAll ? h('span', { className: 'grow soft' }, '✓ Everything there is connected') : h('button', { id: `all-${c.id}`, className: 'main', tip: TIPS.setUp, disabled: c.isAsked, onclick: press(true) }, 'Connect everything')),
       v.tools.some(t => t.on) && h('button', { id: `none-${c.id}`, className: 'quiet', tip: TIPS.takeOut, disabled: c.isAsked, onclick: press(false) }, 'Disconnect all'),
-      h('button', { id: `gone-${c.id}`, className: 'quiet', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove')))
+      h('button', { id: `gone-${c.id}`, className: 'quiet danger', tip: TIPS.removePc, onclick: act(async () => { if (confirm(`Remove ${c.name}? It can no longer report until you pair it again.`)) await ask('DELETE', `/api/keys/${c.id}`) }) }, 'Remove')))
 }
 const addComputer = () => { const way = WAYS[local.way]; return h('section', { className: 'stack' }, h('h2', {}, 'Add a computer'),
   h('p', {}, 'Puts a small program on that computer. It shows on the Live page what the AI tools there are doing, and connects them with Emberjar. Choose one:'),
@@ -865,18 +874,32 @@ const PAGES = { live, docs, history, tasks, ask: asking, skills, day: dayPage, c
 const placeNow = () => placeOf(location.hash, state.settings.modelUrls.length > 0)
 /** The links of a menu, made anew only when others are needed, so that the focus stays on the one that was pressed. */
 function links(nav, all) {
-  const is = all.map(l => l.href + l.name).join(' ')
-  if (nav.dataset.is !== is) { nav.dataset.is = is; nav.replaceChildren(...all.map(l => h('a', { href: l.href, tip: TIPS[l.tip] }, l.name))) }
+  const is = all.map(l => `${l.href}:${l.name}:${l.badge?.kind ?? ''}:${l.badge?.count ?? ''}`).join(' ')
+  if (nav.dataset.is !== is) { nav.dataset.is = is; nav.replaceChildren(...all.map(l => h('a', { href: l.href, tip: TIPS[l.tip] }, l.name, l.badge && h('span', { className: `nav-badge b-${l.badge.kind}`, ariaLabel: `${l.badge.count}` }, String(l.badge.count))))) }
   all.forEach((l, i) => { const a = nav.children[i], was = a.getAttribute('aria-current'); if (l.on) a.setAttribute('aria-current', l.on); else a.removeAttribute('aria-current'); if (l.on && !was) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
 }
 function drawMenu({ menu, tabs }) {
-  links($('#menu'), menu.map(m => ({ href: '#' + m.to, name: m.name, tip: m.tip, on: m.isOn && (tabs.length ? 'true' : 'page') })))
+  const badges = navBadges(state)
+  links($('#menu'), menu.map(m => ({ href: '#' + m.to, name: m.name, tip: m.tip, badge: badges[m.to] ?? null, on: m.isOn && (tabs.length ? 'true' : 'page') })))
   const on = menu.find(m => m.isOn).name
   // On a narrow screen the button stands for the menu, and tells where one is.
   $('#more span').textContent = on; $('#more').ariaLabel = `Menu: ${on}`
   $('#tabs').hidden = tabs.length === 0; $('#tabs').ariaLabel = on
   links($('#tabs'), tabs.map(t => ({ href: '#' + t.id, name: t.name, tip: t.id, on: t.isOn && 'page' })))
 }
+// --- theme switcher: system, light or dark ---
+const THEMES = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]
+let themeMode = 'system'
+try { const kept = localStorage.getItem('emberjar-theme'); if (THEMES.some(([k]) => k === kept)) themeMode = kept } catch { /* private mode */ }
+function applyTheme(next) {
+  themeMode = next
+  if (next === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next
+  try { localStorage.setItem('emberjar-theme', next) } catch { /* ignore */ }
+  const btn = $('#theme'), label = THEMES.find(([k]) => k === next)[1]
+  if (btn) { btn.textContent = next === 'dark' ? '☾ Dark' : next === 'light' ? '☀ Light' : '◐ Auto'; btn.ariaLabel = `Colors: ${label}` }
+}
+$('#theme')?.addEventListener('click', () => applyTheme(THEMES[(THEMES.findIndex(([k]) => k === themeMode) + 1) % THEMES.length][0]))
+applyTheme(themeMode)
 const more = $('#more')
 function unfold(isOpen) { more.ariaExpanded = String(isOpen) }
 more.addEventListener('click', () => { hideTip(); unfold(more.ariaExpanded !== 'true') })
@@ -926,7 +949,7 @@ async function open() {
   events.onmessage = e => { state = JSON.parse(e.data); $('#lost').hidden = true; draw() }
   events.onerror = () => { $('#lost').hidden = false; if (events?.readyState === EventSource.CLOSED) setTimeout(() => { if (state) open().catch(() => {}) }, 4000) }
 }
-told($('.name'), TIPS.home); told(more, TIPS.menu); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
+told($('.name'), TIPS.home); told(more, TIPS.menu); told($('#theme'), TIPS.theme); told($('#key'), TIPS.key); told($('#login button'), TIPS.signIn)
 addEventListener('hashchange', () => { if (state) { const isSame = placeNow().page === page
   if (!isSame && edited.size && !confirm(`Not saved yet: ${[...edited.values()].join(', ')}. Leave without saving?`)) { globalThis.history.replaceState(null, '', `#${page}`); return }
   if (!isSame) { edited.clear(); local.provider = local.meaning = undefined; local.key = null; local.talk = null; local.job = null } if (page === 'howto') local.task = ''; draw(true); if (isSame) goal(); else if (!document.activeElement?.matches('summary, #tabs a')) $('#main').focus({ preventScroll: true }) } })

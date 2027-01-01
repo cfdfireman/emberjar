@@ -24,8 +24,8 @@ public sealed class Settings
     public DateTimeOffset? QuietUntil { get; set; }
     public bool IsQuiet(DateTimeOffset now) => QuietUntil > now;
     public bool Figures { get; set; } = true;
-    /// <summary>light, dark, or system: as Windows is.</summary>
-    public string Theme { get; set => field = value is "light" or "dark" ? value : "system"; } = "system";
+    /// <summary>light, dark, emberjar, or system: as Windows is.</summary>
+    public string Theme { get; set => field = value is "light" or "dark" or "emberjar" ? value : "system"; } = "system";
     /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
     public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
     public bool AutoUpdate { get; set; } = true;

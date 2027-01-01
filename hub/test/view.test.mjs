@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, loadOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, liveMood, loadOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stackedBarsOf, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -370,4 +370,34 @@ test('what a tool asks in a row stands together', () => {
 test('lookups are found by any word in them', () => {
   const log = [{ tool: 'search_docs', about: 'form actions', library: 'react', who: 'Desk: Codex', ok: true }, { tool: 'search_docs', about: 'rate limits', library: '', to: 'nginx.org', why: 'to fix the proxy', who: 'Lap: Claude Code', ok: true }], n = (...x) => lookBy(log, ...x).length
   assert.deepEqual([n(), n('REACT  form'), n('proxy nginx'), n('react proxy'), n('', 'Codex'), n('lap', 'Codex'), n('internet')], [2, 1, 1, 0, 1, 0, 1])
+})
+test('live mood and navigation badges summarize urgency and waiting work', () => {
+  assert.equal(liveMood([]), null)
+  assert.equal(liveMood([pc(false, ['a', 'working'])]), null)
+  assert.deepEqual(liveMood([pc(true, ['a', 'idle'])]), { kind: 'good', label: 'Calm' })
+  assert.deepEqual(liveMood([pc(true, ['a', 'working'])]), { kind: 'hot', label: 'Working' })
+  assert.deepEqual(liveMood([pc(true, ['a', 'waiting'])]), { kind: 'need', label: 'Action needed' })
+  assert.deepEqual(navBadges({ computers: [pc(true, ['a', 'idle'])], tasks: { review: 0, stuck: 0 }, history: { waiting: 0 } }), { live: null, tasks: null })
+  assert.deepEqual(navBadges({ computers: [pc(true, ['a', 'working'], ['b', 'working'])], tasks: { review: 1, stuck: 2 }, history: { waiting: 1 } }), { live: { count: 2, kind: 'hot' }, tasks: { count: 4, kind: 'need' } })
+  assert.deepEqual(navBadges({ computers: [pc(true, ['a', 'waiting'], ['b', 'error'])] }), { live: { count: 2, kind: 'need' }, tasks: null })
+})
+test('stacked cost bars group days by AI tool and mark the daily spend limit', () => {
+  const days = [{ day: '2026-12-30', cost: 0, by: {} }, { day: '2026-12-31', cost: 4, by: { claude: 2.5, codex: 1, gemini: 0.3, qwen: 0.2, zero: 0 } }, { day: '2027-01-01', cost: 0 }]
+  const b = stackedBarsOf(days, 5)
+  assert.equal(b.top, 5)
+  assert.equal(b.limitY, 0)
+  assert.deepEqual(b.tools.map(([k]) => k), ['claude', 'codex', 'gemini', 'other'])
+  assert.equal(b.bars[0].segs.length, 0)
+  assert.deepEqual(b.bars[1].segs.map(s => s.key), ['claude', 'codex', 'gemini', 'other'])
+  const empty = stackedBarsOf([{ day: '2027-01-01', cost: 0 }], 0)
+  assert.equal(empty.limitY, null); assert.equal(empty.top, 1); assert.deepEqual(empty.tools, [])
+})
+test('search highlight splits matching terms safely without regex injection', () => {
+  assert.deepEqual(highlight('Hello World', ''), [{ text: 'Hello World', hit: false }])
+  assert.deepEqual(highlight('', 'abc'), [{ text: '', hit: false }])
+  assert.deepEqual(highlight(undefined, undefined), [{ text: '', hit: false }])
+  assert.deepEqual(highlight('Use form actions in React', 'a react form'), [
+    { text: 'Use ', hit: false }, { text: 'form', hit: true }, { text: ' actions in ', hit: false }, { text: 'React', hit: true },
+  ])
+  assert.deepEqual(highlight('price is $10.00+', '$10.00+'), [{ text: 'price is ', hit: false }, { text: '$10.00+', hit: true }])
 })

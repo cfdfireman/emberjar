@@ -600,3 +600,53 @@ export function alertWords(v, now = Date.now()) {
   const last = v.last ? ` The last message went out ${ago(v.last, now)}.` : ' None was sent yet.'
   return v.state === 'failing' ? { look: 'bad', text: `The last message did not go out: ${v.error}` } : { look: 'good', text: `On.${last}` }
 }
+
+/** Summary badge for the Live page header: urgent, working or calm. */
+export function liveMood(computers) {
+  const online = computers.filter(c => c.online), tools = online.flatMap(c => c.tools)
+  const urgent = tools.filter(t => ['waiting', 'maybe', 'error'].includes(t.state)).length + warningsOf(computers).length
+  if (urgent > 0) return { kind: 'need', label: 'Action needed' }
+  if (tools.some(t => t.state === 'working')) return { kind: 'hot', label: 'Working' }
+  return online.length > 0 ? { kind: 'good', label: 'Calm' } : null
+}
+
+/** Live counts shown as compact pills on top-level navigation entries. */
+export function navBadges(state) {
+  const tools = state.computers.filter(c => c.online).flatMap(c => c.tools)
+  const urgent = tools.filter(t => ['waiting', 'maybe', 'error'].includes(t.state)).length + warningsOf(state.computers).length
+  const working = tools.filter(t => t.state === 'working').length
+  const live = urgent > 0 ? { count: urgent, kind: 'need' } : working > 0 ? { count: working, kind: 'hot' } : null
+  const needTasks = (state.tasks?.review ?? 0) + (state.tasks?.stuck ?? 0) + (state.history?.waiting ?? 0)
+  return { live, tasks: needTasks > 0 ? { count: needTasks, kind: 'need' } : null }
+}
+
+const SERIES = [['claude', 'Claude'], ['codex', 'Codex'], ['gemini', 'Gemini'], ['other', 'Other']]
+const seriesOf = tool => SERIES.some(([id]) => id === tool) ? tool : 'other'
+/** A stacked bar per day colored by AI tool, with an optional daily limit line. */
+export function stackedBarsOf(days, limit = 0, wide = 720, high = 160) {
+  const most = Math.max(...days.map(d => d.cost), limit, 0), step = most > 0 ? 10 ** Math.floor(Math.log10(most)) : 1, top = [1, 2, 5, 10].map(n => n * step).find(n => n >= most)
+  const slot = wide / days.length, w = Math.min(24, Math.max(2, slot - 2)), seen = new Set()
+  const bars = days.map((d, i) => {
+    const sums = {}
+    for (const [t, c] of Object.entries(d.by ?? {})) if (c > 0) { const k = seriesOf(t); sums[k] = (sums[k] ?? 0) + c; seen.add(k) }
+    const x = i * slot + (slot - w) / 2, segs = []
+    let y = high
+    for (const [k] of SERIES) {
+      const c = sums[k]
+      if (!c) continue
+      const h = Math.max(2, high * c / top), nextY = Math.max(0, y - h)
+      segs.push({ key: k, x, y: nextY, w, h: Math.max(1, y - nextY) })
+      y = nextY
+    }
+    return { ...d, x: i * slot, slot, segs }
+  })
+  return { wide, high, top, limitY: limit > 0 ? Math.max(0, high - high * limit / top) : null, tools: SERIES.filter(([k]) => seen.has(k)), bars }
+}
+
+/** Splits text into plain and matched parts for highlighting search words safely. */
+export function highlight(text, query) {
+  const words = [...new Set((query ?? '').trim().toLowerCase().split(/\s+/).filter(w => w.length >= 2))].sort((a, b) => b.length - a.length)
+  if (!words.length || !text) return [{ text: text ?? '', hit: false }]
+  const re = new RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
+  return text.split(re).filter(Boolean).map(p => ({ text: p, hit: words.includes(p.toLowerCase()) }))
+}

@@ -334,4 +334,5 @@ export const TIPS = {
   routine: 'Grey: how the AI tools are doing, told by your computers all the time', contact: 'How often this computer calls this server, how much it sends and why', contactCount: 'In the last minute, and since this server started', why: 'What was new in the last report that had something new', report: 'Shows exactly what that computer sent last', raw: 'Changes between plain words and the report letter by letter', closeReport: 'Closes the report',
   limit: 'How much of this window of the plan is used up', memoryHub: 'Blue: this server itself', memoryEngine: 'Red: the part that reads and searches docs. It goes up while docs are read', kinds: 'Shows only these', allLog: 'Shows all that is kept, up to the last 1000', clearLog: 'Deletes the list of lookups. Docs and conversations stay',
   find: 'Shows only the tasks with these words', task: 'Opens or closes the steps', shot: 'Opens the picture in full size', showMe: 'Opens this page of your server', steps: 'Opens the steps for it',
+  theme: 'Switches between system, light and dark colors for this page',
 }
