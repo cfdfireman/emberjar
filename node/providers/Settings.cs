@@ -67,6 +67,9 @@ public sealed class Settings
     public int? IslandDockX { get; set; }
     /// <summary>The size a person gave the list, at 100 %. 0: its own.</summary>
     public int ListWide { get; set => field = value <= 0 ? 0 : Math.Clamp(value, 300, 4000); }
+    /// <summary>The middle of the upper edge of the list, where it was dragged to from the icon or the taskbar.</summary>
+    public int? ListX { get; set; }
+    public int? ListY { get; set; }
     public int ListHigh { get; set => field = value <= 0 ? 0 : Math.Clamp(value, 140, 4000); }
     /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
     public string HubUrl { get; set; } = "";
