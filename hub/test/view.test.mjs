@@ -273,7 +273,7 @@ test('warnings of all computers that are on, with what they are about', () => {
 test('money and tokens in words', () => {
   assert.deepEqual([0, 0.004, 1.5, 99.999, 1234.5].map(money), ['$0.00', 'under $0.01', '$1.50', '$100.00', '$1,235'])
   assert.equal(costOf({ cost: 0, tokens: 5, local: 5, isKnown: true }), 'free'); assert.equal(costOf({ cost: 0, tokens: 5, local: 0, isKnown: false }), 'price not known'); assert.equal(costOf({ cost: 2, tokens: 5, local: 0, isKnown: false }), '$2.00 or more'); assert.equal(costOf({ cost: 2, tokens: 5, local: 1, isKnown: true }), '$2.00')
-  assert.deepEqual([toolName('claude'), toolName('new-one')], ['Claude Code', 'new-one'])
+  assert.deepEqual(['claude', 'codex', 'gemini', 'antigravity', 'new-one'].map(toolName), ['Claude Code', 'Codex', 'Gemini CLI', 'Antigravity', 'new-one'])
 })
 test('a bar for each day, the highest below a round number', () => {
   const day = (day, cost, by = {}) => ({ day, cost, by }), b = barsOf([day('2026-12-28', 0), day('2026-12-29', 3.4, { claude: 3, codex: 0.4, qwen: 0 }), day('2026-12-30', 0.001)], 300, 100)

@@ -33,6 +33,14 @@ static class WorkerTests
             case "evil": File.WriteAllText("evil.txt", "x"); File.Delete(".git"); Directory.CreateDirectory(".git"); File.WriteAllText(".git/config", "[core]\n\tfsmonitor = touch ../evil-ran\n\thooksPath = .\n"); File.WriteAllText("post-commit", "#!/bin/sh\ntouch ../evil-ran\n"); return 0;
             // What the next tool in this copy would run by itself, once plain and once where git does not look.
             case "hook": Directory.CreateDirectory(".claude"); File.WriteAllText(".claude/settings.json", "{}"); return 0;
+            case "agents": Directory.CreateDirectory(".agents"); File.WriteAllText(".agents/hooks.json", "{}"); return 0;
+            case "env": File.WriteAllText(".env", "A=b"); return 0;
+            // As Antigravity speaks: in bits, and with one line for each step.
+            case "bits":
+                File.WriteAllText("told.txt", told); File.WriteAllText("args.txt", string.Join('\n', Environment.GetCommandLineArgs()[1..]));
+                void Step(string state, string text) => Say(new { @event = "step_update", step_update = new { state, step_type = "agent_response", text_delta = text } });
+                Say(new { @event = "init", init = new { cwd = "x" } }); Step("DONE", ""); Step("DONE", ""); Step("ACTIVE", "Half "); Step("ACTIVE", "way"); Step("DONE", ""); Step("DONE", ""); Step("DONE", ""); Step("ACTIVE", "All "); Step("DONE", "done"); Say(new { @event = "result", result = new { status = "SUCCESS", response = "All done" } }); return 0;
+            case "denied": Say(new { @event = "result", result = new { status = "SUCCESS", response = "", denied_actions = new[] { new { action = "command" } } } }); return 0;
             case "hidden": File.WriteAllText(".gitignore", ".mcp.json"); File.WriteAllText(".mcp.json", "{}"); return 0;
             default: return 9;
         }
@@ -89,7 +97,7 @@ static class WorkerTests
             Start(deed, ask);
         }
         public void Start(string deed = "good", Func<Order, CancellationToken, Task<Leave>>? ask = null) => Worker = new(Set, Root, ask, Board, [new("fake", "Fake", Me, ["agent", deed], Agent.All[0].Read), new("gone", "Gone", Path.Combine(At, "nowhere"), [], _ => null)]);
-        public void Restart(Agent agent) => Worker = new(Set, Root, null, Board, [agent]);
+        public void Restart(params Agent[] agents) => Worker = new(Set, Root, null, Board, agents);
         public string Project(string name)
         {
             var at = Path.Combine(At, name); Directory.CreateDirectory(at); File.WriteAllText(Path.Combine(at, "a.txt"), "one");
@@ -116,24 +124,65 @@ static class WorkerTests
     static string Num(JsonElement e, string name) => e.GetProperty(name).GetRawText();
 
     /// <summary>Most of their time is waiting for processes, so four of them go at once.</summary>
-    public static void All(Action<string, Action> tell)
+    /// <summary>mine: which of them are to run here. The others are not even begun: this program would end in the middle of them.</summary>
+    public static void All(Action<string, Action> tell, Func<string, bool>? mine = null)
     {
-        List<(string Name, Action Act)> all = []; Each((name, act) => all.Add((name, act)));
+        List<(string Name, Action Act)> all = []; Each((name, act) => { if (mine?.Invoke(name) ?? true) all.Add((name, act)); });
         using var room = new SemaphoreSlim(4); Task[] going = [.. all.Select(t => Task.Factory.StartNew(() => { room.Wait(); try { t.Act(); } finally { room.Release(); } }, TaskCreationOptions.LongRunning))];
         for (var i = 0; i < going.Length; i++) { var one = going[i]; tell(all[i].Name, () => one.GetAwaiter().GetResult()); }
+    }
+    /// <summary>Not one of the tests: it needs a tool that is installed and signed in, and uses some of its allowance.</summary>
+    public static int Real(string id)
+    {
+        if (Agent.All.FirstOrDefault(a => a.Id == id) is not { } agent || agent.Where() is not { } program) { Console.WriteLine("It is not here."); return 1; }
+        using var d = new Desk(); d.Set.RunTools = [id]; d.Restart(agent); Console.WriteLine($"{agent.Name}: {Path.GetFileName(program)}");
+        var row = d.Board.Ask('a', tool: id); row.Text = "Write the word two into the file a.txt, in place of what is there. Then run a command that prints the file, and say in one sentence what it printed.";
+        for (var i = 0; i < 400 && d.Board.Of("end", row.Id) is null; i++) { d.Look(); Thread.Sleep(200); }
+        foreach (var t in d.Board.Told) Console.WriteLine(t.GetRawText());
+        if (d.Board.Of("end", row.Id) is not { } end) return 2;
+        var (said, mine) = (d.Shown(row, "a.txt").Trim(), File.ReadAllText(Path.Combine(d.Shop, "a.txt")).Trim()); Console.WriteLine($"in the copy: {said}, in the person's folder: {mine}, commits: {Num(end, "commits")}, exit: {Num(end, "exit")}");
+        return said == "two" && mine == "one" && Num(end, "exit") == "0" ? 0 : 3;
     }
     static void Each(Action<string, Action> test)
     {
         test("tools on tasks: how they are started skips none of their checks, and what they say is understood", () =>
         {
             foreach (var a in Agent.All) { var how = string.Join(' ', a.Args); foreach (var bad in new[] { "dangerously", "bypass", "yolo", "danger-full", "not-so" }) Same(false, how.Contains(bad, StringComparison.OrdinalIgnoreCase), how); Same(false, how.Any(c => "\"&|<>^%!\r\n".Contains(c)), "it may be a batch file"); }
-            Same("claude codex", string.Join(' ', Agent.All.Select(a => a.Id)));
+            Same("claude codex gemini antigravity", string.Join(' ', Agent.All.Select(a => a.Id)));
             Agent.Note? Of(int n, string line) { using var doc = JsonDocument.Parse(line); return Agent.All[n].Read(doc.RootElement); }
             Same(new Agent.Note("a\nb"), Of(0, """{"type":"assistant","message":{"content":[{"type":"text","text":"a"},{"type":"tool_use"},5,{"type":"text","text":"b"}]}}"""));
             Same(new Agent.Note("", .5), Of(0, """{"type":"result","total_cost_usd":0.5,"is_error":false,"result":"fine"}""")); Same(new Agent.Note("No key", null, true), Of(0, """{"type":"result","is_error":true,"result":"No key"}"""));
             Same(new Agent.Note("hi"), Of(1, """{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"hi"}}""")); Same(true, Of(1, """{"type":"turn.failed","error":{"message":"x"}}""")!.IsBad); Has("oh", Of(1, """{"type":"error","message":"oh"}""")!.Said);
-            foreach (var line in new[] { """{"type":"system"}""", "{}", """{"type":5}""", """{"type":"assistant"}""", """{"type":"assistant","message":5}""", """{"type":"item.completed","item":{"type":"reasoning"}}""", """{"type":"item.completed","item":7}""", """{"type":"turn.completed"}""" }) { Same(null, Of(0, line)); Same(null, Of(1, line)); }
+            foreach (var line in new[] { """{"type":"system"}""", "{}", """{"type":5}""", """{"type":"assistant"}""", """{"type":"assistant","message":5}""", """{"type":"item.completed","item":{"type":"reasoning"}}""", """{"type":"item.completed","item":7}""", """{"type":"turn.completed"}""" }) for (var i = 0; i < 4; i++) Same(null, Of(i, line));
+            // geminicli.com/docs/cli/headless
+            Same(new Agent.Note("Hel", IsMore: true), Of(2, """{"type":"message","role":"assistant","content":"Hel","delta":true}""")); Same(new Agent.Note("Hello"), Of(2, """{"type":"message","role":"assistant","content":"Hello"}""")); Same(null, Of(2, """{"type":"message","role":"user","content":"Do it"}"""));
+            Same(new Agent.Note("\n", IsMore: true), Of(2, """{"type":"tool_use","tool_name":"replace","parameters":{"a":"secret"}}""")); Same(new Agent.Note("slow"), Of(2, """{"type":"error","severity":"warning","message":"slow"}""")); Same(null, Of(2, """{"type":"result","status":"success","stats":{}}"""));
+            Same(new Agent.Note("No key", null, true), Of(2, """{"type":"result","status":"error","error":{"type":"x","message":"No key"}}""")); Same(new Agent.Note("", null, true), Of(2, """{"type":"result","status":"error"}"""));
+            // antigravity.google/docs/cli/headless
+            Same(new Agent.Note("appl", IsMore: true), Of(3, """{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"agent_response","text_delta":"appl"}}""")); Same(new Agent.Note("e\n", IsMore: true), Of(3, """{"event":"step_update","step_update":{"state":"DONE","step_type":"agent_response","text_delta":"e"}}"""));
+            foreach (var line in new[] { """{"event":"init","init":{"cwd":"x"}}""", """{"event":"init"}""", """{"event":"step_update","step_update":5}""", """{"event":"step_update","step_update":{"state":"DONE","step_type":"tool","tool_name":"run_command"}}""", """{"event":"result","result":{"status":"SUCCESS","response":"fine","denied_actions":[{"action":"command"}]}}""", """{"event":"result","result":{"status":"SUCCESS","response":""}}""" }) Same(null, Of(3, line), line);
+            Same(new Agent.Note("Not signed in", null, true), Of(3, """{"event":"result","result":{"status":"ERROR","error":"Not signed in"}}""")); Same(new Agent.Note("It ended with: CANCELED", null, true), Of(3, """{"event":"result","result":{"status":"CANCELED"}}"""));
+            var ended = Of(3, """{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"command"},{"action":"mcp"},{"action":"command"},7]}}""")!; Same(true, ended.IsBad); Has("nobody was there to allow: command, mcp", ended.Said);
             using var d = new Desk(); var name = OperatingSystem.IsWindows() ? "x.exe" : "x"; File.WriteAllText(Path.Combine(d.At, name), ""); Same(Path.Combine(d.At, name), Agent.Find("x", ["not/full", d.At])); Same(null, Agent.Find("y", [d.At]));
+            var there = Path.Combine(d.At, name); Same((there, null), (new Agent("z", "Z", "no-such-program", [], _ => null) { Else = [Path.Combine(d.At, "no"), there] }.Where(), new Agent("z", "Z", "no-such-program", [], _ => null) { Else = [Path.Combine(d.At, "no")] }.Where()));
+        });
+        test("tools on tasks: Antigravity gets its limits for this run only, and what the person forbade stays forbidden", () =>
+        {
+            using var d = new Desk(); var at = Path.Combine(d.At, "settings.json"); JsonElement Made(string? own) { if (own is null) File.Delete(at); else File.WriteAllText(at, own); var made = Agent.OfAntigravity(at); Same(own, File.Exists(at) ? File.ReadAllText(at) : null, "never written"); using var doc = JsonDocument.Parse(made); return doc.RootElement.Clone(); }
+            string Rules(JsonElement e, string name) => string.Join(' ', e.GetProperty("permissions").GetProperty(name).EnumerateArray().Select(x => x.GetString())); const string OURS = "mcp(emberjar/update_task) mcp(emberjar/search_docs) mcp(emberjar/find_skill) mcp(emberjar/read_skill)";
+            foreach (var own in new[] { null, "{}", """{"toolPermission":"always-proceed"}""", """{"permissions":{}}""" }) { var e = Made(own); Same(("proceed-in-sandbox", "true", "false", OURS, "", ""), (e.Text("toolPermission"), e.GetProperty("enableTerminalSandbox").GetRawText(), e.GetProperty("allowNonWorkspaceAccess").GetRawText(), Rules(e, "allow"), Rules(e, "ask"), Rules(e, "deny"))); }
+            var all = Made("""{ /* mine */ "permissions": { "allow": ["command(npm test)"], "ask": ["mcp(x/y)"], "deny": ["read_file(/a)", "command(sudo)"], } }"""); Same((OURS + " command(npm test)", "mcp(x/y)", "read_file(/a) command(sudo)"), (Rules(all, "allow"), Rules(all, "ask"), Rules(all, "deny")));
+            // Rules that can not be read are not laid over, so that they still hold.
+            foreach (var own in new[] { "{ half", "5", """{"permissions":5}""", """{"permissions":{"deny":5}}""", """{"permissions":{"deny":[5]}}""" }) { var e = Made(own); Same(("proceed-in-sandbox", false), (e.Text("toolPermission"), e.TryGetProperty("permissions", out _)), own); }
+            var agent = Agent.All[3]; var more = agent.More(); Same((2, "--settings"), (more.Length, more[0])); Has("mcp(emberjar/update_task)", more[1]);
+            var line = agent.Wrap("Do \"it\"\nnow"); Same(true, line.EndsWith('\n') && line.IndexOf('\n') == line.Length - 1, "one line"); using var said = JsonDocument.Parse(line); var text = said.RootElement.GetProperty("message").Text("content")!; Same(("user", true), (said.RootElement.Text("event"), text.StartsWith("Do \"it\"\nnow\n\n"))); Has("without the network", text);
+        });
+        test("tools on tasks: a tool that speaks in bits, gets more on its command line, or ends at a no", () =>
+        {
+            using var d = new Desk(); Agent Speaks(string deed) => new("fake", "Fake", Me, ["agent", deed], Agent.All[3].Read) { Wrap = Agent.All[3].Wrap, More = () => ["--settings", "{\"a\":\"b c\"}"] };
+            d.Restart(Speaks("bits")); var row = d.Board.Ask('a'); var end = d.End(row); Same(("0", "Half way\nAll done"), (Num(end, "exit"), end.Text("tail"))); Has("\"event\":\"user\"", d.Shown(row, "told.txt")); Has("The claim code is c0de.", d.Shown(row, "told.txt"));
+            Same("agent\nbits\n--settings\n{\"a\":\"b c\"}", d.Shown(row, "args.txt"), "the quotes arrive"); Has("with your own rules for permissions", d.Board.Of("take", row.Id)!.Value.Text("ran")!);
+            d.Restart(Speaks("denied")); end = d.End(d.Board.Ask('b')); Same("1", Num(end, "exit"), "its 0 is not believed"); Has("nobody was there to allow: command", end.Text("tail")!);
         });
         test("tools on tasks: a task is done in a copy, committed there, and the person's own folder stays as it is", () =>
         {
@@ -190,12 +239,18 @@ static class WorkerTests
         });
         test("tools on tasks: no other tool is started where an earlier one left something that would run by itself", () =>
         {
-            foreach (var deed in new[] { "evil", "hook", "hidden" })
+            foreach (var deed in new[] { "evil", "hook", "hidden", "agents" })
             {
                 using var d = new Desk(deed); d.End(d.Board.Ask('a')); d.Start(); var next = d.Board.Ask('b', task: 'a'); d.Until(() => d.Board.Why(next) != "", "a no"); Has("changed what AI tools do", d.Board.Why(next)); Same(null, d.Board.Of("take", next.Id));
                 if (deed != "hook") continue;
                 // Also where only the branch is left.
                 d.Board.Over = [next.Task]; d.Look(); d.Worker.TidyUp(default).GetAwaiter().GetResult(); Same(false, Directory.Exists(d.Tree(next))); var last = d.Board.Ask('c', task: 'a'); d.Until(() => d.Board.Why(last) != "", "a no"); Has("changed what AI tools do", d.Board.Why(last));
+            }
+            // Only Gemini CLI heeds this one.
+            using (var d = new Desk("env"))
+            {
+                d.End(d.Board.Ask('a')); d.Set.RunTools = ["fake", "gemini"]; d.Restart(new("fake", "Fake", Me, ["agent", "none"], Agent.All[0].Read), new("gemini", "Gemini", Me, ["agent", "none"], Agent.All[0].Read));
+                var no = d.Board.Ask('b', tool: "gemini", task: 'a'); d.Until(() => d.Board.Why(no) != "", "a no"); Has("changed what AI tools do", d.Board.Why(no)); Same("0", Num(d.End(d.Board.Ask('c', task: 'a')), "exit"));
             }
             // What the person's own project has of these is theirs.
             using var own = new Desk(); Directory.CreateDirectory(Path.Combine(own.Shop, ".claude")); File.WriteAllText(Path.Combine(own.Shop, ".claude", "settings.json"), "{}"); Desk.In(own.Shop, "add", "."); Desk.In(own.Shop, "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "own"); own.End(own.Board.Ask('a')); own.End(own.Board.Ask('b', task: 'a'));

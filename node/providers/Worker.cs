@@ -18,8 +18,16 @@ public sealed record Leave(string? How);
 /// <summary>An AI tool that can be started on a task. How it is started is written here and nowhere else: the hub has no say in it.</summary>
 public sealed record Agent(string Id, string Name, string Program, string[] Args, Func<JsonElement, Agent.Note?> Read)
 {
-    /// <summary>One line of its output: what it said, what it has cost so far, or that it failed although it ended well.</summary>
-    public sealed record Note(string Said = "", double? Cost = null, bool IsBad = false);
+    /// <summary>One line of its output: what it said, what it has cost so far, or that it failed although it ended well. IsMore: this goes on with what it said last.</summary>
+    public sealed record Note(string Said = "", double? Cost = null, bool IsBad = false, bool IsMore = false);
+    /// <summary>More for its command line, known only when it is started.</summary>
+    public Func<string[]> More { get; init; } = () => [];
+    /// <summary>How the text reaches it.</summary>
+    public Func<string, string> Wrap { get; init; } = text => text;
+    /// <summary>Other places where its program may be.</summary>
+    public string[] Else { get; init; } = [];
+    /// <summary>The program that is needed for it, where its name does not tell.</summary>
+    public string Needs { get; init; } = "";
 
     // None of these skips a tool's own checks. Edits go into the copy only, and the one thing allowed beyond them is to report on the task.
     public static IReadOnlyList<Agent> All { get; } =
@@ -28,6 +36,18 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
         new("claude", "Claude Code", "claude", ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--allowedTools", "mcp__emberjar__update_task"], Claude),
         // developers.openai.com/codex/noninteractive: it writes only into its folder and has no network.
         new("codex", "Codex", "codex", ["exec", "--json", "--color", "never", "--sandbox", "workspace-write", "-c", "approval_policy=never", "-c", "mcp_servers.emberjar.tools.update_task.approval_mode=approve", "-"], Codex),
+        // geminicli.com/docs/cli/headless: it may edit, and what would need a yes is denied. Without trust in the folder, which nobody can be asked about, it would not begin.
+        new("gemini", "Gemini CLI", "gemini", ["--output-format", "stream-json", "--approval-mode", "auto_edit", "--skip-trust", "--allowed-tools", "mcp_emberjar_update_task"], Gemini),
+        // antigravity.google/docs/cli/headless: it may edit, and its commands run in its sandbox, without the network. Where there is no such sandbox, they are denied.
+        new("antigravity", "Antigravity", "agy", ["--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits", "--sandbox", "--disable-slash-commands"], Antigravity)
+        {
+            More = () => ["--settings", OfAntigravity(Files.Home(".gemini", "antigravity-cli", "settings.json"))],
+            // Unlike the others it ends at the first thing that is denied.
+            Wrap = text => JsonSerializer.Serialize(new { @event = "user", message = new { content = $"{text}\n\n{Alone}" } }) + "\n",
+            // Its installer's folder, and the copy that Android Studio brings along.
+            Else = [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe"), Files.Home(".android", "studio", "agent", "binaries", "antigravity-acp", "windows-x86_64", "cli_windows_x64.exe")],
+            Needs = "agy",
+        },
     ];
 
     static Note? Claude(JsonElement e) => e.Text("type") switch
@@ -45,10 +65,48 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
         "error" => new(e.GetRawText()),
         _ => null,
     };
+    static Note? Gemini(JsonElement e) => e.Text("type") switch
+    {
+        "message" when e.Text("role") == "assistant" => new(e.Text("content") ?? "", IsMore: Is(e, "delta")),
+        // What it says after this is something new.
+        "tool_use" => new("\n", IsMore: true),
+        "error" => new(e.Text("message") ?? ""),
+        "result" when e.Text("status") == "error" => new(e.TryGetProperty("error", out var bad) && bad.ValueKind == JsonValueKind.Object ? bad.Text("message") ?? "" : "", null, true),
+        _ => null,
+    };
+    static Note? Antigravity(JsonElement e)
+    {
+        if (e.Text("event") is not { } kind || !e.TryGetProperty(kind, out var x) || x.ValueKind != JsonValueKind.Object) return null;
+        if (kind == "step_update") return x.Text("step_type") == "agent_response" ? new((x.Text("text_delta") ?? "") + (x.Text("state") == "DONE" ? "\n" : ""), IsMore: true) : null;
+        if (kind != "result") return null;
+        if (x.Text("status") != "SUCCESS") return new(x.Text("error") is { Length: > 0 } error ? error : $"It ended with: {x.Text("status")}", null, true);
+        // It calls this a success.
+        if (string.IsNullOrWhiteSpace(x.Text("response")) && x.TryGetProperty("denied_actions", out var no) && no.ValueKind == JsonValueKind.Array && no.GetArrayLength() > 0)
+            return new($"It ended because it wanted something that nobody was there to allow: {string.Join(", ", no.EnumerateArray().Select(n => n.ValueKind == JsonValueKind.Object ? n.Text("action") : null).OfType<string>().Distinct())}", null, true);
+        return null;
+    }
+    const string Alone = "What is not allowed here ends your work at once, so do not ask for it. Work only in this folder. Commands run in a sandbox without the network: do not ask to run one outside of it, also not when one fails. Of Emberjar's functions you can use these: update_task, search_docs, find_skill, read_skill.";
+    static readonly string[] Ours = ["mcp(emberjar/update_task)", "mcp(emberjar/search_docs)", "mcp(emberjar/find_skill)", "mcp(emberjar/read_skill)"];
+    /// <summary>Settings for one run, which are never saved. The person's own rules stand beside these: what they forbid stays forbidden.</summary>
+    public static string OfAntigravity(string path)
+    {
+        var all = new Dictionary<string, object> { ["toolPermission"] = "proceed-in-sandbox", ["enableTerminalSandbox"] = true, ["allowNonWorkspaceAccess"] = false };
+        var rules = new Dictionary<string, string[]> { ["allow"] = Ours, ["ask"] = [], ["deny"] = [] };
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path), new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            if (doc.RootElement.TryGetProperty("permissions", out var own)) foreach (var name in rules.Keys) if (own.TryGetProperty(name, out var these)) rules[name] = [.. rules[name], .. these.EnumerateArray().Select(t => t.GetString()!)];
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        // They are there and can not be read: then nothing is laid over them.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return JsonSerializer.Serialize(all); }
+        all["permissions"] = rules;
+        return JsonSerializer.Serialize(all);
+    }
     static bool Is(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
     /// <summary>The file of its program, or null where it is not installed.</summary>
-    public string? Where() => Path.IsPathFullyQualified(Program) ? File.Exists(Program) ? Program : null : Find(Program, Places());
+    public string? Where() => Path.IsPathFullyQualified(Program) ? File.Exists(Program) ? Program : null : Find(Program, Places()) ?? Else.FirstOrDefault(File.Exists);
     static IEnumerable<string> Places() => new[] { EnvironmentVariableTarget.Machine, EnvironmentVariableTarget.User, EnvironmentVariableTarget.Process }
         .SelectMany(t => (Environment.GetEnvironmentVariable("PATH", t) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Select(Environment.ExpandEnvironmentVariables)
         // A service on Linux is not told where a person keeps programs.
@@ -323,7 +381,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         var (copy, wrong) = await Prepare(job, folder).ConfigureAwait(false);
         if (copy is null) return wrong;
         var before = (await Git.Ask(copy.Tree, [.. In(copy), "rev-parse", "HEAD"]).ConfigureAwait(false)).Out;
-        var got = await Post(new { run = job.Run, @do = "take", approved = how, ran = $"{agent.Program} {string.Join(' ', agent.Args)}{(unsaved > 0 ? $" ({unsaved} changed files in the folder were not committed, so it does not see them)" : "")}" }, stop).ConfigureAwait(false);
+        var got = await Post(new { run = job.Run, @do = "take", approved = how, ran = $"{agent.Program} {string.Join(' ', agent.Args)}{(agent.More().Length > 0 ? ", with your own rules for permissions" : "")}{(unsaved > 0 ? $" ({unsaved} changed files in the folder were not committed, so it does not see them)" : "")}" }, stop).ConfigureAwait(false);
         // Somebody else was quicker, or the hub is gone. Then it lets go of it by itself.
         if (got is not { IsGood: true } || got.Value.Body.Text("text") is not { } text) return null;
         var kept = new Kept { Run = job.Run, Task = job.Task, Base = before };
@@ -342,7 +400,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         {
             Copy? had;
             lock (_turn) had = _book.Copies.FirstOrDefault(c => c.Task == job.Task);
-            if (had is not null && Directory.Exists(had.Tree)) return had.Repo != folder ? (null, "Another folder has a copy for this task already.") : await Turned(had).ConfigureAwait(false) ? (null, Odd) : (had, "");
+            if (had is not null && Directory.Exists(had.Tree)) return had.Repo != folder ? (null, "Another folder has a copy for this task already.") : await Turned(had, job.Tool).ConfigureAwait(false) ? (null, Odd) : (had, "");
             var tree = Path.Combine(root, job.Task, Files.NameOf(folder));
             Directory.CreateDirectory(Path.GetDirectoryName(tree)!);
             var branch = BranchOf(job.Task);
@@ -353,16 +411,18 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
             if (made.Code != 0) return (null, $"Git could not make a copy of the project: {made.Error}");
             var copy = new Copy(job.Task, folder, tree, (await Git.Ask(tree, ["rev-parse", "--absolute-git-dir"]).ConfigureAwait(false)).Out);
             lock (_turn) { _book.Copies.RemoveAll(c => c.Task == job.Task); _book.Copies.Add(copy); Save(); }
-            return isThere && await Turned(copy).ConfigureAwait(false) ? (null, Odd) : (copy, "");
+            return isThere && await Turned(copy, job.Tool).ConfigureAwait(false) ? (null, Odd) : (copy, "");
         }
         finally { _git.Release(); }
     }
 
-    const string Odd = "An earlier try at this task changed what AI tools do in this project (.claude, .mcp.json, .codex or .git), so no other tool is started on it. Look at its branch first.";
+    const string Odd = "An earlier try at this task changed what AI tools do in this project (.claude, .mcp.json, .codex, .gemini, .agents, .env or .git), so no other tool is started on it. Look at its branch first.";
     /// <summary>Whether an earlier tool left something there that the next one would run or obey by itself, outside of its own checks.</summary>
-    static async Task<bool> Turned(Copy c)
+    static async Task<bool> Turned(Copy c, string tool)
     {
-        string[] these = ["--", ":(icase).claude", ":(icase).mcp.json", ":(icase).codex"];
+        string[] these = ["--", .. new[] { ".claude", ".mcp.json", ".codex", ".gemini", ".agents", ".agent", "_agents", "_agent" }.Select(n => ":(icase)" + n)];
+        // Gemini CLI takes from it also where it sends what it is told.
+        if (tool == "gemini") these = [.. these, ":(icase).env"];
         try { if (File.ReadAllText(Path.Combine(c.Tree, ".git")).Trim() is var way && (!way.StartsWith("gitdir: ", StringComparison.Ordinal) || Path.GetFullPath(way["gitdir: ".Length..]) != Path.GetFullPath(c.GitDir))) return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
         var head = (await Git.Ask(c.Repo, ["rev-parse", "HEAD"]).ConfigureAwait(false)).Out;
@@ -376,7 +436,7 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
     void Begin(Kept kept, Copy copy, Agent agent, string text, string title)
     {
         var how = new ProcessStartInfo(agent.Where()!) { WorkingDirectory = copy.Tree, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false) };
-        foreach (var a in agent.Args) how.ArgumentList.Add(a);
+        foreach (var a in (string[])[.. agent.Args, .. agent.More()]) how.ArgumentList.Add(a);
         // This app may itself have been started from within an AI tool, and the new one is not part of that.
         foreach (var name in how.Environment.Keys.Where(k => k.StartsWith("CLAUDECODE", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) how.Environment.Remove(name);
         Directory.CreateDirectory(Path.Combine(root, "logs"));
@@ -413,14 +473,14 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
                     {
                         using var doc = JsonDocument.Parse(line);
                         if (doc.RootElement.ValueKind != JsonValueKind.Object || agent.Read(doc.RootElement) is not { } n) continue;
-                        lock (_turn) { if (n.Said != "") kept.Tail = Last($"{kept.Tail}\n{n.Said}"); if (n.Cost is { } cost) kept.Cost = cost; isBad |= n.IsBad; }
+                        lock (_turn) { if (n.Said != "") kept.Tail = n.IsMore ? n.Said == "\n" && (kept.Tail == "" || kept.Tail.EndsWith('\n')) ? kept.Tail : End(kept.Tail + n.Said) : Last($"{kept.Tail}\n{n.Said}"); if (n.Cost is { } cost) kept.Cost = cost; isBad |= n.IsBad; }
                     }
                     catch (JsonException) { errors = Last($"{errors}\n{line}"); }
                 }
             }
             async Task HearErrors() { while (await crowd.First.StandardError.ReadLineAsync().ConfigureAwait(false) is { } line) { Note(line); errors = Last($"{errors}\n{line}"); } }
             var both = Task.WhenAll(Hear(), HearErrors());
-            try { await crowd.First.StandardInput.WriteAsync(text).ConfigureAwait(false); crowd.First.StandardInput.Close(); } catch (IOException) { }
+            try { await crowd.First.StandardInput.WriteAsync(agent.Wrap(text)).ConfigureAwait(false); crowd.First.StandardInput.Close(); } catch (IOException) { }
             await crowd.First.WaitForExitAsync().ConfigureAwait(false);
             // Something it left running may hold its output open. It ends with the tool.
             await Task.WhenAny(both, Task.Delay(2000)).ConfigureAwait(false);
@@ -430,12 +490,13 @@ public sealed partial class Worker(Settings settings, string root, Func<Order, C
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException) { errors = Last($"{errors}\n{e.Message}"); crowd.End(); }
         int? exit = null;
         try { crowd.First.WaitForExit(5000); exit = crowd.First.ExitCode; } catch (InvalidOperationException) { }
-        lock (_turn) if (errors != "" && (exit != 0 || isBad)) kept.Tail = Last($"{kept.Tail}\n{errors}");
+        lock (_turn) kept.Tail = Last(errors != "" && (exit != 0 || isBad) ? $"{kept.Tail}\n{errors}" : kept.Tail);
         await Close(kept, copy, $"{title}\n\nBy {agent.Name}, started by Emberjar.\n").ConfigureAwait(false);
         lock (_turn) { (kept.Exit, kept.IsOver) = (isBad && exit == 0 ? 1 : exit, true); _going.Remove(kept.Run); Save(); }
         crowd.Dispose();
     }
-    static string Last(string s) { s = s.Trim(); return s.Length <= Said ? s : s[^Said..]; }
+    static string Last(string s) => End(s.Trim());
+    static string End(string s) => s.Length <= Said ? s : s[^Said..];
 
     /// <summary>Commits what the tool left in its copy, as it may not do that itself, and counts what there is.</summary>
     async Task Close(Kept kept, Copy copy, string message)

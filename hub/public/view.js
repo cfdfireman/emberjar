@@ -450,7 +450,7 @@ const kindOf = l => l.tool === 'automatic lookup' ? 'prompts' : l.tool === 'cred
 export const logOf = (log, kind) => log.filter(l => kind === 'all' || kindOf(l) === kind)
 
 // --- costs, skills, chats ---
-const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', opencode: 'OpenCode', kilo: 'Kilo Code', hermes: 'Hermes', lmstudio: 'LM Studio', anythingllm: 'AnythingLLM', ask: 'The page Ask', chat: 'Programs by way of Emberjar' }
+const NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', qwen: 'Qwen Code', opencode: 'OpenCode', kilo: 'Kilo Code', hermes: 'Hermes', lmstudio: 'LM Studio', anythingllm: 'AnythingLLM', ask: 'The page Ask', chat: 'Programs by way of Emberjar' }
 export const toolName = id => NAMES[id] ?? id
 /** Dollars, exact enough to compare and short enough to read. */
 export const money = n => n > 0 && n < 0.01 ? 'under $0.01' : `$${n.toLocaleString('en-US', n < 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`
