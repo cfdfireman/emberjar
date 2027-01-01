@@ -52,7 +52,7 @@ public static class Limits
         return $"{(known.Count < limits.Count ? string.Join(", ", known.Select(x => x.Name)) + ": lasts" : "Lasts")} until the reset at this pace";
     }
 
-    static string Until(TimeSpan t)
+    public static string Until(TimeSpan t)
     {
         var min = Math.Max(1, (int)Math.Ceiling(t.TotalMinutes));
         return min < 60 ? $"{min} min" : min < 1440 ? $"{min / 60} h {min % 60} min" : $"{min / 1440} d {min / 60 % 24} h";

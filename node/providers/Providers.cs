@@ -8,14 +8,16 @@ public sealed record Found(bool IsThere, IReadOnlyList<Told> Sessions, string? P
     public DateTimeOffset? LimitsAt { get; init; }
 
     /// <summary>How long earlier turns took, the last one last, where the logs tell.</summary>
-    public IReadOnlyList<TimeSpan> Past { get; init; } = [];
+    public IReadOnlyList<Lap> Past { get; init; } = [];
 
     /// <summary>What stands in their place while they are not known.</summary>
     public IReadOnlyList<Sub> LimitsHint { get; init; } = [];
 
     public Card Card(string name, DateTimeOffset now)
     {
-        var card = Cards.Of(name, IsThere, Sessions, now, Problem) with { Web = WebUse.Sum(Sessions.Select(s => s.Web)), Ai = WebUse.Sum(Sessions.Select(s => s.Ai)), Lookups = Lookup.Recent(Sessions.SelectMany(s => s.Lookups), now) };
+        // Where a tool's files name no process, the program it runs in may still lead to its window.
+        var sessions = Sessions.Select(s => s.Seat is null && s.App is not ("" or Apps.Desktop) && !s.HasNoSeat ? s with { Seat = new(s.App, 0, s.Folder) } : s).ToList();
+        var card = Cards.Of(name, IsThere, sessions, now, Problem) with { Limits = Limits, Web = WebUse.Sum(Sessions.Select(s => s.Web)), Ai = WebUse.Sum(Sessions.Select(s => s.Ai)), Lookups = Lookup.Recent(Sessions.SelectMany(s => s.Lookups), now) };
         var rows = LiveStatus.Limits.Rows(Limits, LimitsAt, now);
         if (rows.Count == 0) rows = [.. LimitsHint];
         return rows.Count == 0 ? card : card with { All = [.. rows, .. card.All], Subs = [.. rows, .. card.Subs] };

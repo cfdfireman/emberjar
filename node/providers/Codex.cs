@@ -28,6 +28,10 @@ public sealed class CodexReader : ISessionReader
     /// <summary>The whole path of its folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens? Used { get; private set; }
+    /// <summary>When this turn began, how many letters it was asked with, and how long the earlier ones took.</summary>
+    public DateTimeOffset? Began { get; private set; }
+    public int Wrote { get; private set; }
+    public List<Lap> Took { get; } = [];
     readonly Rounds _rounds = new();
     (long Used, long Size) _room;
     public IEnumerable<Warn> WarnsAt(DateTimeOffset now) => _turn != Turn.Running ? [] : new[] { _neverAsks || Turn == Turn.Running ? _rounds.Hang(now) : null, _rounds.Loop(), Room.Full(_room.Used, _room.Size) }.OfType<Warn>();
@@ -94,11 +98,15 @@ public sealed class CodexReader : ISessionReader
                 if (p.Get("info") is { ValueKind: JsonValueKind.Object } info && info.Get("last_token_usage") is { ValueKind: JsonValueKind.Object } last) _room = (last.Count("total_tokens"), info.Count("model_context_window"));
                 if (p.Get("rate_limits") is { } limits && LiveStatus.Limits.OfCodex(limits, at) is { Count: > 0 } known) (Limits, LimitsAt) = (known, at);
                 break;
-            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) List.Begin(); _rounds.Begin(); _turn = Turn.Running; break;
+            case "task_started" or "turn_started": Clear(); if (_turn != Turn.Running) { List.Begin(); (Began, Wrote) = (at, 0); } _rounds.Begin(); _turn = Turn.Running; break;
             case "task_complete" or "turn_complete":
                 Clear();
-                _turn = p.Get("error") is { ValueKind: not JsonValueKind.Null } ? Turn.Failed : Turn.Done;
+                var isFailed = p.Get("error") is { ValueKind: not JsonValueKind.Null };
+                if (_turn == Turn.Running && !isFailed && at is { } end) Lap.Add(Took, end - Began, Wrote, end);
+                _turn = isFailed ? Turn.Failed : Turn.Done;
                 break;
+            // The first one of a turn; more can be sent into it.
+            case "user_message" when Wrote == 0: Wrote = p.Text("message").Length; break;
             case "turn_aborted": Clear(); _turn = Turn.Done; break;
         }
     }
@@ -161,7 +169,7 @@ public sealed class CodexSource(string home)
         var agents = read.Where(r => !r.IsMain && r.Turn == Turn.Running && now - r.LastAt < Cards.Quiet).ToList();
         var main = read.Where(r => r.IsMain).ToList();
         var newestLimits = read.Where(r => r.Limits.Count > 0).MaxBy(r => r.LimitsAt);
-        return new(true, main.Select(r => Session(r, agents, now)).ToList()) { Limits = newestLimits?.Limits ?? [], LimitsAt = newestLimits?.LimitsAt };
+        return new(true, main.Select(r => Session(r, agents, now)).ToList()) { Past = Lap.Last(main.SelectMany(r => r.Took)), Limits = newestLimits?.Limits ?? [], LimitsAt = newestLimits?.LimitsAt };
     }
 
     static Told Session(CodexReader r, List<CodexReader> agents, DateTimeOffset now)
@@ -173,6 +181,8 @@ public sealed class CodexSource(string home)
         var last = agents.Where(a => a.Parent == r.Id).Select(a => a.LastAt).Append(r.LastAt).Max();
         return new(r.Source, r.Model, r.Turn is Turn.Done or Turn.Failed && own.Count > 0 ? Turn.Running : r.TurnAt(now), last)
         {
+            Seat = new(r.App, 0, r.Folder, r.App == Apps.Desktop ? Seat.CodexApp(r.Id) : "", r.App is Apps.Terminal or "" ? "codex" : ""),
+            Began = r.Began, Asked = r.Wrote,
             Id = r.Id, Subs = StepList.Few(steps, 0, own, pace: pace).ToList(), Done = steps.Count(s => s.Mark == Mark.Done), Total = steps.Count, Folder = r.Folder, App = r.App,
             Pending = open, Due = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Text(pace.Due(open)) : "",
             Left = pace is not null && steps.Any(s => s.Mark != Mark.Done) ? pace.Left(open) : "",

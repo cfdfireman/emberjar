@@ -7,6 +7,19 @@ public enum Turn { Done, Running, Unsure, Asking, Failed }
 /// <summary>What is shown. Ordered by urgency: the tray icon takes the highest.</summary>
 public enum State { None, Quiet, Idle, Working, Error, Maybe, Waiting }
 
+/// <summary>
+/// Where a session can be seen: the program it runs in, its process where that is known, and an address that opens the very chat. It never leaves this computer.
+/// </summary>
+public sealed partial record Seat(string App, int Pid = 0, string Folder = "", string Link = "", string Exe = "")
+{
+    // Made of what stands in a tool's files, so only what is a plain number of a chat gets into an address.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z")] private static partial System.Text.RegularExpressions.Regex Uuid();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\Alocal_[A-Za-z0-9-]{1,64}\z")] private static partial System.Text.RegularExpressions.Regex Local();
+    public static string ClaudeApp(string id) => Local().IsMatch(id) ? $"claude://claude.ai/epitaxy/{id}" : "";
+    public static string ClaudeInCode(string id) => Uuid().IsMatch(id) ? $"vscode://anthropic.claude-code/open?session={id}" : "";
+    public static string CodexApp(string id) => Uuid().IsMatch(id) ? $"codex://threads/{id}" : "";
+}
+
 /// <summary>What one session says of itself: never what was said in it, and of its work only the names of the steps.</summary>
 public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset? LastAt)
 {
@@ -20,6 +33,10 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     /// <summary>The same as a time that is left. Without steps it is guessed from how long earlier turns took, and is rough.</summary>
     public string Left { get; init; } = "";
     public bool IsRough { get; init; }
+    /// <summary>Beside a rough guess: in what time half of such turns were over.</summary>
+    public string Range { get; init; } = "";
+    /// <summary>How many letters the person wrote for this turn, where its log tells. Never what.</summary>
+    public int Asked { get; init; }
     /// <summary>When this turn began, where its log tells.</summary>
     public DateTimeOffset? Began { get; init; }
     /// <summary>Commands that go on in the background, also while it rests.</summary>
@@ -44,6 +61,10 @@ public sealed record Told(string Source, string Model, Turn Turn, DateTimeOffset
     public IReadOnlyList<Sub> Way { get; init; } = [];
     /// <summary>The program it runs in, one of Apps, or empty where that is not known.</summary>
     public string App { get; init; } = "";
+    /// <summary>Where it can be seen, or null where nothing tells.</summary>
+    public Seat? Seat { get; init; }
+    /// <summary>It is known to be open nowhere.</summary>
+    public bool HasNoSeat { get; init; }
     /// <summary>That it goes around in circles, hangs, or has nearly filled its memory.</summary>
     public IReadOnlyList<Warn> Warns { get; init; } = [];
 }
@@ -56,6 +77,8 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public bool IsThere { get; init; } = true;
     /// <summary>How long the one session at work may still need, or empty.</summary>
     public string Left { get; init; } = "";
+    /// <summary>Where the session can be seen that this is about: the most urgent one, or else the newest.</summary>
+    public Seat? Seat { get; init; }
     /// <summary>Which tool it is, for its figure.</summary>
     public string Tool { get; init; } = "";
     /// <summary>What it fetched from the internet by itself.</summary>
@@ -66,6 +89,13 @@ public sealed record Card(string Name, State State, string Word, string Main, st
     public IReadOnlyList<Lookup> Lookups { get; init; } = [];
     /// <summary>The warnings of its sessions at work, each with the session it is from.</summary>
     public IReadOnlyList<(string Session, Warn Is)> Warns { get; init; } = [];
+    /// <summary>How long its turn goes on by now, and how many of its steps are done. Empty where that is not known.</summary>
+    public string Going { get; init; } = "";
+    public string Steps { get; init; } = "";
+    /// <summary>How much of the plan is used.</summary>
+    public IReadOnlyList<Limit> Limits { get; init; } = [];
+    /// <summary>It looks at rest only because the person put away all there was to see.</summary>
+    public bool IsPutAway { get; init; }
     /// <summary>Not a tool, but the row that shows which way data flows.</summary>
     public Flow? Flow { get; init; }
     /// <summary>With it: what all the computers' AI tools cost, or empty.</summary>
@@ -84,6 +114,9 @@ public static class Cards
     /// <summary>How long a road map and suggestions are still shown when nothing goes on any more.</summary>
     static readonly TimeSpan Kept = TimeSpan.FromHours(12);
     static readonly TimeSpan Unsettled = TimeSpan.FromMinutes(30);
+
+    /// <summary>A session by its tool and its number, as its lines are named.</summary>
+    public static string KeyOf(string tool, Told told) => $"{tool}|{(told.Id != "" ? told.Id : told.Folder)}|";
 
     public static State StateOf(Told told, DateTimeOffset now)
     {
@@ -125,7 +158,7 @@ public static class Cards
         var left = active.Count == 1 && state == State.Working ? shown.Left : "";
         if (left != "" && !subs.Any(s => s.Mark == Mark.Head)) word += $" · {left}";
         if (shown.Tokens is { } used && active.Count <= 1 && !subs.Any(s => s.Mark == Mark.Head)) source = source == "" ? used.Text : $"{source} · {used.Text}";
-        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, All = subs, Subs = Fold(subs, new HashSet<string>()), Warns = [.. active.SelectMany(x => x.told.Warns.Select(w => (x.told.Id != "" ? x.told.Id : x.told.Folder, w)))] };
+        return new(name, state, word, ModelText(shown.Model), source, shown.LastAt) { Left = left, Going = shown.Turn == Turn.Running && shown.Began is { } began ? Span(now - began) : "", Steps = shown.Total > 0 ? $"{shown.Done} of {shown.Total}" : "", Seat = shown.Seat, All = subs, Subs = Fold(subs, new HashSet<string>()), Warns = [.. active.SelectMany(x => x.told.Warns.Select(w => (x.told.Id != "" ? x.told.Id : x.told.Folder, w)))] };
     }
 
     static string WordOf(State state) => state switch
@@ -141,7 +174,7 @@ public static class Cards
     // A session beneath its head: its name, and in which project and program it is.
     static List<Sub> Block(string tool, Told told, State state, bool isOneOfMany)
     {
-        var whose = $"{tool}|{(told.Id != "" ? told.Id : told.Folder)}|";
+        var whose = KeyOf(tool, told);
         // At rest nothing is in hand.
         var bar = told.Bar != "" ? told.Bar : new string('d', told.Done) + new string('n', Math.Max(0, told.Total - told.Done - told.Pending)) + new string('o', told.Pending);
         if (state < State.Working) bar = bar.Replace('n', 'o');
@@ -151,7 +184,7 @@ public static class Cards
         if (told.Folder == "" ? !isOneOfMany : subs.Count == 0 && state == State.Idle) return subs;
         var about = string.Join(" · ", new[] { told.Project == told.Folder ? "" : told.Project, told.Source, told.Tokens?.Text ?? "" }.Where(x => x != ""));
         return [new(Mark.Head, told.Folder != "" ? told.Folder : "Session")
-            { Bar = bar, About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") + (bar == "" ? "" : $" · {Percent(bar)} %") }, .. subs];
+            { Seat = told.Seat, Of = whose, CanHide = state != State.Working, Bar = bar, About = about, Due = state < State.Working ? "" : Coming(told), State = state, Time = WordOf(state) + (state >= State.Working && told.Total > 0 ? $" · {told.Done} of {told.Total}" : "") + (bar == "" ? "" : $" · {Percent(bar)} %") }, .. subs];
     }
 
     static int Percent(string bar) => (int)Math.Round(100.0 * bar.Count(c => c == 'd') / bar.Length, MidpointRounding.AwayFromZero);
@@ -193,7 +226,7 @@ public static class Cards
         if (line != "") yield return line;
     }
 
-    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : told.Left == "" ? "" : told.Left + (told.IsRough ? ", rough guess" : "") }.Where(x => x != ""));
+    static string Coming(Told told) => string.Join(" · ", new[] { told.Pending > 0 ? $"{told.Pending} pending" : "", told.Due != "" ? $"done {told.Due}" : told.Left == "" ? "" : told.Left + (told.Range != "" ? $", often {told.Range}" : told.IsRough ? ", rough guess" : "") }.Where(x => x != ""));
 
     /// <summary>Without the lines behind one that is closed.</summary>
     public static List<Sub> Fold(IReadOnlyList<Sub> all, IReadOnlySet<string> opened) =>

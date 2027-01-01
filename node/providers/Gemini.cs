@@ -137,6 +137,6 @@ public sealed partial class GeminiSource(string folder)
         // Those a person talks in; an agent's own only where there is nothing else.
         var shown = read.Any(x => x.Reader.IsMain) ? read.Where(x => x.Reader.IsMain) : read;
         return new(isThere, shown.Select(x => new Told(newest[x.Path], x.Reader.Model, x.Reader.Turn, x.Reader.LastAt)
-            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Web = (x.Reader as GeminiCliReader)?.Web, Ai = (x.Reader as GeminiCliReader)?.Ai, Lookups = (x.Reader as GeminiCliReader)?.Lookups ?? [], Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
+            { App = newest[x.Path] == "Antigravity" ? Apps.Desktop : Apps.Terminal, Seat = newest[x.Path] == "Antigravity" ? new(Apps.Desktop, Exe: "antigravity") : null, Web = (x.Reader as GeminiCliReader)?.Web, Ai = (x.Reader as GeminiCliReader)?.Ai, Lookups = (x.Reader as GeminiCliReader)?.Lookups ?? [], Tokens = x.Reader is GeminiCliReader cli ? cli.Used : (x.Reader as AntigravityReader)?.Used }).ToList());
     }
 }

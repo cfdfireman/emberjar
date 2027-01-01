@@ -28,6 +28,11 @@ public sealed record Sub(Mark Mark, string Text, int Depth = 0)
     public double? Share { get; init; }
     /// <summary>What a click on it puts on the clipboard.</summary>
     public string Copy { get; init; } = "";
+    /// <summary>For the head of a session: which one it is, and whether it can be put away until something new happens in it.</summary>
+    public string Of { get; init; } = "";
+    public bool CanHide { get; init; }
+    /// <summary>For the head of a session: where a click on it leads.</summary>
+    public Seat? Seat { get; init; }
     /// <summary>For an agent at work: all that is known of how it gets on.</summary>
     public Crew? Crew { get; init; }
     public string Sign => Mark switch { Mark.Done => "✓", Mark.Now => "●", Mark.Open => "○", Mark.Warn => "!", _ => "" };
@@ -73,41 +78,115 @@ public sealed record Pace(TimeSpan? Each, TimeSpan? Spent, DateTimeOffset Now)
     }
 }
 
+/// <summary>A turn that is over: how long it took, how many letters the person had written for it, and when it ended. Of what was written only the length is kept.</summary>
+public readonly record struct Lap(TimeSpan Took, int Asked = 0, DateTimeOffset At = default)
+{
+    public static readonly TimeSpan Shortest = TimeSpan.FromSeconds(5);
+    public const int Most = 200;
+    /// <summary>Adds it to the last ones, unless it was too short to tell anything.</summary>
+    public static void Add(List<Lap> all, TimeSpan? took, int asked, DateTimeOffset at)
+    {
+        if (took is not { } t || t < Shortest) return;
+        all.Add(new(t, asked, at));
+        if (all.Count > Most) all.RemoveAt(0);
+    }
+    public static IReadOnlyList<Lap> Last(IEnumerable<Lap> all) => [.. all.OrderBy(l => l.At).TakeLast(Most)];
+}
+
 /// <summary>
-/// How long a tool's turns take, for a guess where no steps tell: of the turns that went on for as long as this one already does,
-/// half were over within that time. Often it is off by a factor of three, so it is always called a rough guess.
+/// How long a tool's turns take, for a guess where no steps tell: of the turns that went on for as long as this one already does, half were over
+/// within that time. Turns that began with about as many words count for more. The same project, the same session or as many calls made the guess no
+/// better on the 527 real turns this was measured with, so they are not asked. It is often off by a factor of three: hence the range beside it, in which
+/// half of them ended.
 /// </summary>
 public sealed class Turns
 {
-    const int Most = 200, Enough = 8;
-    static readonly TimeSpan Shortest = TimeSpan.FromSeconds(5);
+    const int Enough = 8, ForRange = 5;
     // As turns went on a developer's computer; they count until there are enough of its own.
-    static readonly TimeSpan[] Usual = [.. new[] { 20, 45, 90, 150, 240, 420, 720, 1200 }.Select(s => TimeSpan.FromSeconds(s))];
+    static readonly Lap[] Usual = [.. new[] { 20, 45, 90, 150, 240, 420, 720, 1200 }.Select(s => new Lap(TimeSpan.FromSeconds(s)))];
     readonly Dictionary<string, DateTimeOffset> _since = [];
-    readonly List<TimeSpan> _took = [];
+    readonly List<Lap> _took = [];
+    /// <summary>What the last guess went by.</summary>
+    public IReadOnlyList<Lap> Past { get; private set; } = [];
 
-    public static TimeSpan Left(IReadOnlyList<TimeSpan> past, TimeSpan spent)
+    public static (TimeSpan Left, (TimeSpan From, TimeSpan To)? Range) Left(IReadOnlyList<Lap> past, TimeSpan spent, int asked = 0)
     {
-        var longer = (past.Count >= Enough ? past : past.Concat(Usual)).Where(t => t > spent).Order().ToList();
+        var longer = (past.Count >= Enough ? past : past.Concat(Usual)).Where(l => l.Took > spent).OrderBy(l => l.Took).Select(l => (l.Took, Weight: Like(l.Asked, asked))).ToList();
         // Hardly any was as long: then half as long again.
-        return longer.Count >= 2 ? longer[longer.Count / 2] - spent : TimeSpan.FromTicks(Math.Max(spent.Ticks / 2, TimeSpan.FromSeconds(20).Ticks));
+        if (longer.Count < 2) return (TimeSpan.FromTicks(Math.Max(spent.Ticks / 2, TimeSpan.FromSeconds(20).Ticks)), null);
+        return (At(0.5), past.Count >= Enough && longer.Count >= ForRange ? (At(0.25), At(0.75)) : null);
+
+        TimeSpan At(double share)
+        {
+            var (sum, upTo) = (0.0, longer.Sum(l => l.Weight) * share);
+            foreach (var (took, weight) in longer) if ((sum += weight) > upTo + 1e-9) return took - spent;
+            return longer[^1].Took - spent;
+        }
+    }
+
+    // How much two prompts are alike by their length: twice as long counts a quarter. Where a length is not known, all count the same.
+    static double Like(int a, int b)
+    {
+        if (a <= 0 || b <= 0) return 1;
+        var ratio = (Math.Min(a, b) + 20.0) / (Math.Max(a, b) + 20.0);
+        return ratio * ratio;
+    }
+
+    /// <summary>A range in words: 1–12 min, or 40 s–3 min. Empty where both ends are the same.</summary>
+    public static string InWords(TimeSpan from, TimeSpan to)
+    {
+        var ((a, unit), (b, other)) = (Of(from), Of(to));
+        return unit == other ? a == b ? "" : $"{a}–{b} {unit}" : $"{a} {unit}–{b} {other}";
+        static (double, string) Of(TimeSpan t) => t.TotalSeconds < 90 ? (Math.Max(10, Math.Round(t.TotalSeconds / 10) * 10), "s")
+            : t.TotalMinutes < 90 ? (Math.Round(t.TotalMinutes, MidpointRounding.AwayFromZero), "min") : (Math.Round(t.TotalHours, MidpointRounding.AwayFromZero), "h");
+    }
+
+    /// <summary>
+    /// How good the guesses would have been for the turns that are over, each guessed from the ones before it alone: at its start, and after one and five
+    /// minutes. Close is the share between half and double the real time, Within the share that ended in the range. Null where there are too few.
+    /// </summary>
+    public static (int Turns, double Close, double Within)? Check(IReadOnlyList<Lap> all)
+    {
+        var (turns, guesses, close, ranges, within) = (0, 0, 0, 0, 0);
+        for (var i = Enough; i < all.Count; i++)
+        {
+            turns++;
+            var before = all.Take(i).ToList();
+            foreach (var spent in new[] { 0, 60, 300 }.Select(s => TimeSpan.FromSeconds(s)).TakeWhile(s => all[i].Took > s + Lap.Shortest))
+            {
+                var (left, range) = Left(before, spent, all[i].Asked);
+                var real = all[i].Took - spent;
+                guesses++;
+                if (left >= real / 2 && left <= real * 2) close++;
+                if (range is not { } r) continue;
+                ranges++;
+                if (real >= r.From && real <= r.To) within++;
+            }
+        }
+        return turns < 20 || ranges == 0 ? null : (turns, (double)close / guesses, (double)within / ranges);
     }
 
     /// <summary>The sessions of one look, each at work with a guess. `past` is what the tool's own logs tell of earlier turns.</summary>
-    public IReadOnlyList<Told> Guess(IReadOnlyList<Told> sessions, IReadOnlyList<TimeSpan> past, DateTimeOffset now) => [.. sessions.Select(t =>
+    public IReadOnlyList<Told> Guess(IReadOnlyList<Told> sessions, IReadOnlyList<Lap> past, DateTimeOffset now)
     {
-        var key = t.Id != "" ? t.Id : $"{t.App}|{t.Folder}|{t.Source}";
-        // A question to the person does not end it.
-        if (t.Turn is Turn.Asking or Turn.Unsure) return t;
-        if (t.Turn != Turn.Running)
+        Past = past.Count > 0 ? past : [.. _took];
+        return [.. sessions.Select(t =>
         {
-            if (_since.Remove(key, out var from) && t.Turn == Turn.Done && now - from is var took && took >= Shortest) _took.Add(took);
-            if (_took.Count > Most) _took.RemoveAt(0);
-            return t;
-        }
-        if (!_since.TryGetValue(key, out var since)) _since[key] = since = now;
-        return t.Left != "" ? t : t with { Left = Trades.LeftText(Left(past.Count > 0 ? past : _took, now - (t.Began ?? since))), IsRough = true };
-    })];
+            var key = t.Id != "" ? t.Id : $"{t.App}|{t.Folder}|{t.Source}";
+            // A question to the person does not end it.
+            if (t.Turn is Turn.Asking or Turn.Unsure) return t;
+            if (t.Turn != Turn.Running)
+            {
+                if (_since.Remove(key, out var from) && t.Turn == Turn.Done) Lap.Add(_took, now - from, t.Asked, now);
+                return t;
+            }
+            if (!_since.TryGetValue(key, out var since)) _since[key] = since = now;
+            t = t with { Began = t.Began ?? since };
+            if (t.Left != "") return t;
+            var (left, range) = Left(past.Count > 0 ? past : _took, now - t.Began!.Value, t.Asked);
+            return t with { Left = Trades.LeftText(left), IsRough = true, Range = range is { } r ? InWords(r.From, r.To) : "" };
+        })];
+    }
 }
 
 /// <summary>

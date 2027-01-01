@@ -39,16 +39,17 @@ public static class Host
     }
 
     /// <summary>The programs above a process, itself first, up to the desktop.</summary>
-    public static string[] Above(int pid)
+    public static string[] Above(int pid) => [.. Line(pid).Select(p => p.Name)];
+    public static IReadOnlyList<(int Pid, string Name)> Line(int pid)
     {
-        var (all, names, time) = (Snapshot(), new List<string>(), StartOf(pid));
-        for (var at = pid; names.Count < 12 && all.TryGetValue(at, out var p); at = p.Parent)
+        var (all, names, time) = (Snapshot(), new List<(int, string)>(), StartOf(pid));
+        for (var at = pid; names.Count < 16 && all.TryGetValue(at, out var p); at = p.Parent)
         {
             if (at != pid) { if (StartOf(at) is not { } older || older > time) break; time = older; }
             if (p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) break;
-            names.Add(p.Name);
+            names.Add((at, p.Name));
         }
-        return [.. names];
+        return names;
     }
 
     static DateTime? StartOf(int pid)

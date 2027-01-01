@@ -40,7 +40,9 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
     public DateTimeOffset? Began { get; private set; }
     public DateTimeOffset? AskedAt { get; private set; }
     /// <summary>How long its turns took.</summary>
-    public List<TimeSpan> Took { get; } = [];
+    public List<Lap> Took { get; } = [];
+    /// <summary>How many letters this turn was asked with.</summary>
+    public int Wrote { get; private set; }
     /// <summary>The whole path of that folder, for its road map. It is not shown.</summary>
     public string At { get; private set; } = "";
     public Tokens Used { get; private set; } = new(0, 0);
@@ -188,7 +190,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
             _open.Clear();
             _isHandedIn = false;
             if (isAgent && Hits.Length == 0) Hits = Trades.Count(said);
-            if (_turn != Turn.Running) (Began, Percent, PercentAt, Says) = (at, null, null, "");
+            if (_turn != Turn.Running) (Began, Wrote, Percent, PercentAt, Says) = (at, said.Length, null, null, "");
             // A turn also starts by itself, when an agent reports, and a message sent into a turn belongs to it.
             if (_turn != Turn.Running && !said.StartsWith("<task-notification", StringComparison.Ordinal)) { List.Begin(); Doing = ""; AskedAt = at; }
             if (!said.StartsWith("<task-notification", StringComparison.Ordinal)) _rounds.Begin();
@@ -206,7 +208,7 @@ public sealed partial class ClaudeReader(bool isAgent) : ISessionReader
 
     void End(Turn how, DateTimeOffset? at)
     {
-        if (_turn == Turn.Running && how == Turn.Done && at - Began is { } took && took >= TimeSpan.FromSeconds(5)) { Took.Add(took); if (Took.Count > 200) Took.RemoveAt(0); }
+        if (_turn == Turn.Running && how == Turn.Done && at is { } end) Lap.Add(Took, end - Began, Wrote, end);
         _open.Clear(); _rounds.End(); _turn = how; Doing = "";
     }
 
@@ -235,6 +237,8 @@ public sealed class ClaudeSource(string home)
     const long Whole = 1024L * 1024 * 1024;
     readonly LogSet _logs = new();
     readonly Dictionary<string, (DateTime At, string Id)> _sessionOf = [];
+    // The chat of the desktop app a session belongs to. The app ends a session's process when it rests, and its chat stays.
+    readonly Dictionary<string, string> _chatOf = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, (string Call, string About, string Type)> _started = new(StringComparer.OrdinalIgnoreCase);
 
     readonly Dictionary<string, (string Type, TimeSpan Took)> _took = new(StringComparer.OrdinalIgnoreCase);
@@ -252,7 +256,7 @@ public sealed class ClaudeSource(string home)
     {
         var root = new DirectoryInfo(Path.Combine(home, "projects"));
         if (!root.Exists) return new(Directory.Exists(home), []);
-        var (hosts, alive) = Open();
+        var (hosts, alive, pids) = Open();
         var main = new List<FileInfo>();
         // By the log of the session they belong to.
         var agents = new Dictionary<string, List<FileInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -277,14 +281,14 @@ public sealed class ClaudeSource(string home)
         foreach (var (path, log) in read.Where(x => isAgent.Contains(x.Key) && x.Value.Turn == Turn.Done))
             if (log.LastAt - log.Began is { } took && took > TimeSpan.Zero && StartOf(path).Type is { Length: > 0 } type) _took[path] = (type, took);
         var sessions = paths.Where(p => read.TryGetValue(p, out var r) && r.LastAt is not null)
-            .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
+            .Select(p => Session(p, read[p], agents.GetValueOrDefault(p, []).Select(f => f.FullName).Where(read.ContainsKey).Select(a => (a, read[a])).ToList(), hosts.GetValueOrDefault(IdOf(p), ""), pids.GetValueOrDefault(IdOf(p)), alive.TryGetValue(IdOf(p), out var since) ? since : null, now)).ToList();
         var (limits, limitsAt) = Limits.OfClaude(home);
-        return new(true, sessions) { Past = [.. paths.Reverse<string>().Where(read.ContainsKey).SelectMany(p => read[p].Took).TakeLast(200)], Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
+        return new(true, sessions) { Past = Lap.Last(paths.Where(read.ContainsKey).SelectMany(p => read[p].Took)), Limits = limits, LimitsAt = limitsAt, LimitsHint = limits.Count == 0 ? Limits.Hint(home) : [] };
     }
 
     static string IdOf(string log) => Path.GetFileNameWithoutExtension(log);
 
-    Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, DateTimeOffset? since, DateTimeOffset now)
+    Told Session(string id, ClaudeReader main, List<(string Path, ClaudeReader Log)> agents, string host, int pid, DateTimeOffset? since, DateTimeOffset now)
     {
         var atWork = agents.Where(a => a.Log.Turn == Turn.Running && now - a.Log.LastAt < Cards.Quiet).ToList();
         // What agents changed in tasks that are not their own, unless it was changed again since.
@@ -380,6 +384,7 @@ public sealed class ClaudeSource(string home)
                 + new string('n', steps.Count(s => s.Item1 == Mark.Now) + atWork.Count) + new string('o', steps.Count(s => s.Item1 == Mark.Open)),
             Due = PaceOf(main) is { } pace && steps.Any(s => s.Item1 != Mark.Done) ? pace.Text(pace.Due(steps.Count(s => s.Item1 == Mark.Open))) : "",
             Began = main.Began,
+            Asked = main.Wrote,
             Left = PaceOf(main) is { } rest && steps.Any(s => s.Item1 != Mark.Done) ? rest.Left(steps.Count(s => s.Item1 == Mark.Open)) : "",
             Folder = main.Title.Length > 0 ? main.Title : main.Folder,
             Project = main.Folder,
@@ -388,15 +393,24 @@ public sealed class ClaudeSource(string home)
             Tips = agents.Where(a => a.Log.Turn != Turn.Running || a.Log.Tips.Count > 0).OrderBy(a => a.Log.FirstAt).SelectMany(a => a.Log.Tips.Select(t => (From: $"{Trades.NameOf(TradeOf(a))} · {NameOf(a.Path)}", Text: t))).DistinctBy(t => t.Text).TakeLast(12).ToList(),
             Way = Way.Of(main.At),
             App = app,
+            Seat = SeatOf(IdOf(id), app, pid, main.Folder), HasNoSeat = pid == 0,
             Warns = warns,
         };
     }
 
+    Seat? SeatOf(string id, string app, int pid, string folder)
+    {
+        var link = app == Apps.Desktop ? LiveStatus.Seat.ClaudeApp(_chatOf.GetValueOrDefault(id, "")) : app == Apps.Code ? LiveStatus.Seat.ClaudeInCode(id) : "";
+        // One that was closed in a terminal is nowhere to be seen any more.
+        return pid > 0 || link != "" ? new(app, pid, folder, link) : null;
+    }
+
     // The sessions that are open now, by the small file each process of Claude Code keeps.
-    (Dictionary<string, string> Hosts, Dictionary<string, DateTimeOffset> Alive) Open()
+    (Dictionary<string, string> Hosts, Dictionary<string, DateTimeOffset> Alive, Dictionary<string, int> Pids) Open()
     {
         var alive = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         var hosts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var pids = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Files.In(new(Path.Combine(home, "sessions")), "*.json"))
         {
             if (!int.TryParse(Path.GetFileNameWithoutExtension(file.Name), out var pid)) continue;
@@ -406,14 +420,16 @@ public sealed class ClaudeSource(string home)
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
                     _sessionOf[file.FullName] = known = (file.LastWriteTimeUtc, doc.RootElement.Text("sessionId"));
+                    if (known.Id != "" && doc.RootElement.Text("hostSessionId") is { Length: > 0 } chat) _chatOf[known.Id] = chat;
                 }
                 // Open twice, the older one may be the one that began it.
                 if (known.Id != "" && Since(pid) is { } since && !(alive.TryGetValue(known.Id, out var other) && other < since)) alive[known.Id] = since;
+                if (known.Id != "" && Since(pid) is not null) pids[known.Id] = pid;
                 if (known.Id != "" && Host.Of(pid) is { Length: > 0 } app) hosts[known.Id] = app;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         }
-        return (hosts, alive);
+        return (hosts, alive, pids);
     }
 
     // Which call started an agent, its task in a few words, and its type: in a small file beside its log.

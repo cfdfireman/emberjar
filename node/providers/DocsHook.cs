@@ -18,10 +18,10 @@ public static partial class DocsHook
     const int Largest = 1024 * 1024, Most = 60, Highest = 6;
 
     /// <summary>A tool's file of hooks, what it calls the moment a prompt is sent, and its own measure of ten seconds.</summary>
-    public sealed record Place(string Name, string Path, string Event, int Patience, Func<bool> IsThere, Form Form = Form.Shell);
+    public sealed record Place(string Name, string Path, string Event, int Patience, Func<bool> IsThere, Form Form = Form.Shell, string Argument = DocsHook.Argument);
 
-    /// <summary>How a tool starts it. It matters only for a path with a space: PowerShell needs a sign before the quotes, and Claude Code may use either shell on Windows, but can also do without one.</summary>
-    public enum Form { Shell, PowerShell, Direct }
+    /// <summary>How a tool starts it. It matters only for a path with a space: PowerShell needs a sign before the quotes, and Claude Code may use either shell on Windows, but can also do without one. Alone: always without one, and should it fail, the tool goes on as if there were none.</summary>
+    public enum Form { Shell, PowerShell, Direct, Alone }
 
     public static IReadOnlyList<Place> Places() =>
     [
@@ -37,25 +37,26 @@ public static partial class DocsHook
     }
 
     // The entry as text, where it is one of this app's.
-    static string? CommandOf(JsonNode? hook) => hook is JsonObject o && (Has(o["command"]) || o["args"] is JsonArray args && args.Any(Has)) ? o.ToJsonString() : null;
-    static bool Has(JsonNode? part) => part is JsonValue v && v.TryGetValue(out string? s) && s.Contains(Argument);
-    static IEnumerable<string> Own(JsonObject hooks, string on) => hooks[on] is JsonArray all ? all.OfType<JsonObject>().SelectMany(g => g["hooks"] as JsonArray ?? []).Select(CommandOf).OfType<string>() : [];
+    static string? CommandOf(JsonNode? hook, string argument) => hook is JsonObject o && (Has(o["command"], argument) || o["args"] is JsonArray args && args.Any(a => Has(a, argument))) ? o.ToJsonString() : null;
+    static bool Has(JsonNode? part, string argument) => part is JsonValue v && v.TryGetValue(out string? s) && s.Contains(argument);
+    static IEnumerable<string> Own(JsonObject hooks, Place p) => hooks[p.Event] is JsonArray all ? all.OfType<JsonObject>().SelectMany(g => g["hooks"] as JsonArray ?? []).Select(h => CommandOf(h, p.Argument)).OfType<string>() : [];
 
     // All shells take a path with / in it, and one with a space only in quotes.
     static JsonObject Entry(string program, Place p)
     {
         var path = program.Replace('\\', '/');
         JsonObject entry = new() { ["type"] = "command" };
-        if (path.Contains(' ') && p.Form == Form.Direct) (entry["command"], entry["args"]) = (path, new JsonArray(Argument));
-        else entry["command"] = $"{(!path.Contains(' ') ? path : p.Form == Form.PowerShell ? $"& \"{path}\"" : $"\"{path}\"")} {Argument}";
+        if (path.Contains(' ') && p.Form == Form.Direct || p.Form == Form.Alone) (entry["command"], entry["args"]) = (path, new JsonArray(p.Argument));
+        else entry["command"] = $"{(!path.Contains(' ') ? path : p.Form == Form.PowerShell ? $"& \"{path}\"" : $"\"{path}\"")} {p.Argument}";
         entry["timeout"] = p.Patience;
+        if (p.Form == Form.Alone) entry["onFailure"] = "continue";
         return entry;
     }
 
     /// <summary>The tools it is on for.</summary>
     public static string[] On(IReadOnlyList<Place> places) => [.. places.Where(p =>
     {
-        try { return Own(HookFile.Read(p.Path).Hooks, p.Event).Any(); }
+        try { return Own(HookFile.Read(p.Path).Hooks, p).Any(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }).Select(p => p.Name)];
 
@@ -67,14 +68,14 @@ public static partial class DocsHook
             try
             {
                 var file = HookFile.Read(p.Path);
-                var own = Own(file.Hooks, p.Event).ToList();
+                var own = Own(file.Hooks, p).ToList();
                 if (isOn ? own is [var one] && one == Entry(program, p).ToJsonString() : own.Count == 0) continue;
                 if (file.Hooks[p.Event] is not (null or JsonArray)) throw new IOException($"{p.Path} has an unknown form, so nothing was changed.");
                 var all = file.Hooks[p.Event] as JsonArray ?? new();
                 foreach (var group in all.OfType<JsonObject>().ToList())
                 {
-                    if (group["hooks"] is not JsonArray hooks || !hooks.Any(h => CommandOf(h) is not null)) continue;
-                    foreach (var h in hooks.Where(h => CommandOf(h) is not null).ToList()) hooks.Remove(h);
+                    if (group["hooks"] is not JsonArray hooks || !hooks.Any(h => CommandOf(h, p.Argument) is not null)) continue;
+                    foreach (var h in hooks.Where(h => CommandOf(h, p.Argument) is not null).ToList()) hooks.Remove(h);
                     if (hooks.Count == 0) all.Remove(group);
                 }
                 if (isOn) all.Add(new JsonObject { ["hooks"] = new JsonArray(Entry(program, p)) });
