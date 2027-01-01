@@ -102,7 +102,7 @@ public static class Node
                 await Task.WhenAll(hub.Run(stop), Settings.IsOwn ? Listen(settings, stop) : Task.CompletedTask, new Watcher(providers, settings).Run(hub.Tell, stop)).ConfigureAwait(false);
                 return 0;
             default:
-                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | costs on | costs off | runs on <folder> <claude|codex> | runs forget <folder> | runs off | --pair <address> <code> | --version]");
+                say("emberjar-node [once | tools on | tools off | first on | first off | docs on | docs off | history on | history all | history off | costs on | costs off | runs on <folder> <claude|codex|gemini|antigravity> | runs forget <folder> | runs off | --pair <address> <code> | --version]");
                 return 2;
         }
 

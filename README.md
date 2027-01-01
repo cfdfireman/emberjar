@@ -6,7 +6,7 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 - **gives all of them the same up-to-date docs** by MCP: of a library, a GitHub repository, an npm or PyPI package, a web site, an `llms.txt`, one of the DevDocs sets, or your own files.
 - **remembers what was said**, if you switch that on: conversations from all tools and computers, for all of them to search, whichever tool a conversation was held with.
 - **hands work over** from one AI tool to the next, on any computer: what is done, what is left, what did not work.
-- **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result. A computer can also start Claude Code or Codex on a task when you press **Run**, if you allowed that there: see [Starting tools on tasks](#starting-tools-on-tasks).
+- **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result. A computer can also start Claude Code, Codex, Gemini CLI or Antigravity on a task when you press **Run**, if you allowed that there: see [Starting tools on tasks](#starting-tools-on-tasks).
 - **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
 - **tells what it costs**, by day, project, tool and computer.
 - **reaches you on your phone** when a tool waits for you, is done or stuck, a planned task needs you, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
@@ -169,12 +169,12 @@ A command you allow has the credential, and harmful software under your own name
 
 ## Starting tools on tasks
 
-Off until you switch it on at the computer itself, and only with **https**. It needs tray app 0.19.0 or `emberjar-node` 0.4.0, or later. Then **Run** on the Tasks page has Claude Code or Codex do a task there.
+Off until you switch it on at the computer itself, and only with **https**. It needs tray app 0.19.0 or `emberjar-node` 0.4.0, or later. Then **Run** on the Tasks page has Claude Code or Codex do a task there, and from tray app 0.24.0 or `emberjar-node` 0.5.2 on also Gemini CLI or Antigravity.
 
-- **The computer decides.** Which projects, which tools and how many at once is set in the tray app's settings, or with `emberjar-node runs on <folder> <claude|codex>`. The server sends the text of the task, never a command, an option or a path.
+- **The computer decides.** Which projects, which tools and how many at once is set in the tray app's settings, or with `emberjar-node runs on <folder> <claude|codex|gemini|antigravity>`. The server sends the text of the task, never a command, an option or a path.
 - **You are asked each time** by the tray app, with all that the tool will be told. `emberjar-node` has no window, so naming the folder and the tool there is your yes in advance.
 - **It works in a copy**, a git worktree on the branch `emberjar/<task id>`. Your own folder is not touched, and nothing is merged. What you have not committed is not in it.
-- **The tools keep their own checks.** Claude Code may edit files in its copy, and what else would need a yes is denied. Codex runs in its sandbox, without the network. The copy is no wall by itself, though: the tool runs as you, and reads what you can read.
+- **The tools keep their own checks.** Claude Code may edit files in its copy, and what else would need a yes is denied. Gemini CLI may edit files too, and run no commands. Codex and Antigravity run commands in their sandbox, without the network; where Antigravity has no sandbox, its commands are denied. For Antigravity its command line program `agy` is needed, which Android Studio brings along. The copy is no wall by itself, though: the tool runs as you, and reads what you can read.
 - **Stop** ends the tool and all that it started. So does switching it off, or closing the program.
 
 ## What leaves a computer

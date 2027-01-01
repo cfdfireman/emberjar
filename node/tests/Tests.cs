@@ -3,7 +3,7 @@ using System.Net;
 using System.Text.Json;
 using LiveStatus;
 
-if (args is ["agent", var deed]) return WorkerTests.Child(deed);
+if (args is ["agent", var deed, ..]) return WorkerTests.Child(deed);
 // Never the settings of the person at this computer, nor the files of their AI tools: a trial leaves both alone.
 var scratch = Directory.CreateTempSubdirectory("emberjar-node-tests-").FullName;
 Environment.SetEnvironmentVariable("LIVE_STATUS_SETTINGS", Path.Combine(scratch, "settings.json"));
@@ -125,13 +125,14 @@ Test("tools on tasks: switched on by a word, for named projects and tools, and o
 {
     var s = new Settings(); var at = Path.Combine(scratch, "shop"); Directory.CreateDirectory(at); int Go(params string[] a) => Run(s, null, 30_000, ["runs", .. a]); Same((3, false), (Go("on", at, "claude"), s.Runs));
     (s.HubUrl, s.HubToken) = ("http://jar", "t"); Same((3, true), (Go("on", at, "claude"), said[0].Contains("https"))); s.HubUrl = "https://jar";
-    Same((1, true), (Go("on", at, "gemini"), said[0].Contains("These can: claude, codex")));
+    Same((1, true), (Go("on", at, "cursor"), said[0].Contains("These can: claude, codex, gemini, antigravity")));
     // In place of the real tools, which need not be installed where this is tested.
-    var bin = Directory.CreateDirectory(Path.Combine(scratch, "bin")).FullName; File.WriteAllText(Path.Combine(bin, OperatingSystem.IsWindows() ? "claude.exe" : "claude"), ""); var path = Environment.GetEnvironmentVariable("PATH"); Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
+    var bin = Directory.CreateDirectory(Path.Combine(scratch, "bin")).FullName; File.WriteAllText(Path.Combine(bin, OperatingSystem.IsWindows() ? "claude.exe" : "claude"), ""); foreach (var n in OperatingSystem.IsWindows() ? new[] { "gemini.cmd", "agy.exe" } : ["gemini", "agy"]) File.WriteAllText(Path.Combine(bin, n), ""); var path = Environment.GetEnvironmentVariable("PATH"); Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
     try
     {
         Same((1, true, false), (Go("on", at, "claude"), said[0].StartsWith("Git can't"), s.Runs)); foreach (var a in new[] { new[] { "init", "-q" }, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"] }) Same(0, Git.Ask(at, a).Result.Code);
         var before = saves; Same((0, true, at, "claude", before + 1), (Go("on", at + Path.DirectorySeparatorChar, "claude"), s.Runs, s.RunFolders.Single(), s.RunTools.Single(), saves)); Same(true, said[0].Contains("without asking at this computer") && said[0].Contains(at)); Same((0, 1), (Go("on", at, "claude"), s.RunFolders.Length));
+        Same((0, "claude gemini antigravity"), (Go("on", at, "gemini", "antigravity"), string.Join(' ', s.RunTools)));
     }
     finally { Environment.SetEnvironmentVariable("PATH", path); }
     Same(2, Go("on", at)); Same(2, Go("what")); Same(1, Go("forget", scratch)); Same((0, 0), (Go("forget", at), s.RunFolders.Length)); Same((0, false), (Go("off"), s.Runs));
