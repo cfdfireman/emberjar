@@ -26,7 +26,7 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
     public Func<string, string> Wrap { get; init; } = text => text;
     /// <summary>Other places where its program may be.</summary>
     public string[] Else { get; init; } = [];
-    /// <summary>What is to be installed for it, where its name does not tell.</summary>
+    /// <summary>The program that is needed for it, where its name does not tell.</summary>
     public string Needs { get; init; } = "";
 
     // None of these skips a tool's own checks. Edits go into the copy only, and the one thing allowed beyond them is to report on the task.
@@ -46,7 +46,7 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
             Wrap = text => JsonSerializer.Serialize(new { @event = "user", message = new { content = $"{text}\n\n{Alone}" } }) + "\n",
             // Its installer's folder, and the copy that Android Studio brings along.
             Else = [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin", "agy.exe"), Files.Home(".android", "studio", "agent", "binaries", "antigravity-acp", "windows-x86_64", "cli_windows_x64.exe")],
-            Needs = "Antigravity's command line program, agy. Android Studio brings it along.",
+            Needs = "agy",
         },
     ];
 
