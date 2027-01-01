@@ -1,3 +1,3 @@
 https://github.com/cfdfireman/Claude-Live-Status, tray/src
-branch island-and-alerts, commit e6cf359
+branch main, commit 1d08cea
 Do not edit here: change it there and run node/sync.mjs.
