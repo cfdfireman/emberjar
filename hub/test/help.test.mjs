@@ -125,6 +125,18 @@ test('a task is found by words from anywhere in it', () => {
   assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['which', 'meaning', 'costs', 'local', 'local-tools'])
   assert.ok(findTasks(HOWTO, 'PRIVATE repositories').flatMap(g => g.items).some(i => i.id === 'private-repo')); assert.deepEqual(findTasks(HOWTO, 'no-such-word'), [])
 })
+test('in the costs chart each AI tool has one color, in its bars and in the legend', () => {
+  const css = read('hub/public/style.css'), series = [...read('hub/public/view.js').match(/const SERIES = (.+)/)[1].matchAll(/\['(\w+)'/g)].map(m => m[1])
+  const colors = series.map(k => css.match(new RegExp(`\\.ser-${k},\\.seg-${k}\\{--c:var\\((--[\\w-]+)\\)\\}`))?.[1])
+  assert.equal(new Set(colors).size, 4); assert.ok(colors.every(Boolean)); assert.match(css, /\.seg\{fill:var\(--c\)\}/)
+  // As strong as the rule for every legend, and after it: else each of them would be blue.
+  assert.ok(css.indexOf('.chart>.bar-key span::before{background:var(--c)}') > css.indexOf('.chart>.key span::before{')); assert.match(css, /\.chart>\.bar-key \.ser-limit::before\{background:none/)
+})
+test('the headline of the Live page stands in the middle', () => {
+  const css = read('hub/public/style.css'), columns = css.match(/\.top\{display:grid;grid-template-columns:(\S+) (\S+) (\S+?);/)
+  assert.equal(columns[1], columns[3], 'as much room to its left as to its right'); assert.match(css, /\.top>\.head-lead\{grid-column:2;display:grid;justify-items:center/, 'stronger than .row, which makes a line of it'); assert.doesNotMatch(css, /\.top h1\{[^}]*text-align:left/)
+  assert.match(css, /@media\(max-width:1100px\)\{\.top\{grid-template-columns:minmax\(0,1fr\)\}\.top>\.head-lead\{grid-column:auto\}/)
+})
 test('a box to copy from has a style of its own, so that its button stays inside', () => {
   const app = read('hub/public/app.js'), css = read('hub/public/style.css')
   const own = /const copied = .*?className: 'stack (\w+)'/.exec(app)[1]; assert.match(css, new RegExp(`\\.${own} \\.soft\\{`))

@@ -29,7 +29,9 @@ public sealed class Settings
     /// <summary>Glass effect for the list and island: off, acrylic, mica or clear.</summary>
     public string Glass { get; set => field = value is "off" or "acrylic" or "mica" or "clear" ? value : "acrylic"; } = "acrylic";
     /// <summary>How solid the glass tint is, from 35 % (airy) to 95 % (nearly solid).</summary>
-    public int GlassOpacity { get; set => field = Math.Clamp(value, 35, 95); } = 78;
+    public int GlassOpacity { get; set => field = Math.Clamp(value, LeastOpacity, 95); } = 78;
+    /// <summary>With less, words could not be read over every background, whatever their color.</summary>
+    public const int LeastOpacity = 75;
     /// <summary>Strength of the specular top-edge glass sheen, from 0 to 100 %.</summary>
     public int GlassSheen { get; set => field = Math.Clamp(value, 0, 100); } = 45;
     /// <summary>Brightness of the frosted glass edge rim, from 0 to 100 %.</summary>

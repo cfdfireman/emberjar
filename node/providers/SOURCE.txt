@@ -1,3 +1,3 @@
 https://github.com/cfdfireman/Claude-Live-Status, tray/src
-branch ui-polish, commit e0ea886
+branch review-fixes, commit e0ea886 with changes not committed yet
 Do not edit here: change it there and run node/sync.mjs.

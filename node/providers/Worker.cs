@@ -28,6 +28,8 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
     public string[] Else { get; init; } = [];
     /// <summary>The program that is needed for it, where its name does not tell.</summary>
     public string Needs { get; init; } = "";
+    /// <summary>Few people can still use it, so it is offered only where it is there.</summary>
+    public bool IsRare { get; init; }
 
     // None of these skips a tool's own checks. Edits go into the copy only, and the one thing allowed beyond them is to report on the task.
     public static IReadOnlyList<Agent> All { get; } =
@@ -37,7 +39,11 @@ public sealed record Agent(string Id, string Name, string Program, string[] Args
         // developers.openai.com/codex/noninteractive: it writes only into its folder and has no network.
         new("codex", "Codex", "codex", ["exec", "--json", "--color", "never", "--sandbox", "workspace-write", "-c", "approval_policy=never", "-c", "mcp_servers.emberjar.tools.update_task.approval_mode=approve", "-"], Codex),
         // geminicli.com/docs/cli/headless: it may edit, and what would need a yes is denied. Without trust in the folder, which nobody can be asked about, it would not begin.
-        new("gemini", "Gemini CLI", "gemini", ["--output-format", "stream-json", "--approval-mode", "auto_edit", "--skip-trust", "--allowed-tools", "mcp_emberjar_update_task"], Gemini),
+        new("gemini", "Gemini CLI", "gemini", ["--output-format", "stream-json", "--approval-mode", "auto_edit", "--skip-trust", "--allowed-tools", "mcp_emberjar_update_task"], Gemini)
+        {
+            // It went into Antigravity. Since June 18, 2026 it works only with a company's licence or a paid key (developers.googleblog.com).
+            IsRare = true,
+        },
         // antigravity.google/docs/cli/headless: it may edit, and its commands run in its sandbox, without the network. Where there is no such sandbox, they are denied.
         new("antigravity", "Antigravity", "agy", ["--input-format", "stream-json", "--output-format", "stream-json", "--mode", "accept-edits", "--sandbox", "--disable-slash-commands"], Antigravity)
         {
