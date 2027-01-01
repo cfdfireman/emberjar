@@ -70,6 +70,20 @@ test('the day is that of the computers, as long as they tell it, and old counts 
   now += 400_000; assert.equal(c.today(), '2026-12-30'); c.put('Desk', { v: 1, day: '2030-01-01', rows: [] }); assert.equal(c.today(), '2026-12-30')
   now += 800 * 86_400_000; c.trim(); assert.equal(c.view(30, '2026-12-31').tokens, 0)
 })
+test('the dearest model is worked out piece by piece, and the pieces make its sum', t => {
+  const c = made(t); assert.equal(c.view(7).work, null)
+  c.put('Desk', { v: 1, rows: [use({ n: [1e6, 2e6, 0, 0, 1e6] }), use({ session: S2, day: '2026-12-29', n: [1e6, 0, 0, 0, 0] }), use({ tool: 'lmstudio', model: 'qwen', local: true, n: [9e9, 0, 0, 0, 9] })] })
+  const v = c.view(7), m = v.models[0]; assert.equal(v.work.model, m.name); assert.deepEqual(v.work.all.map(x => x.what), ['i', 'r', 'o']); assert.ok(Math.abs(v.work.cost - m.cost) < 1e-9, `${v.work.cost} ${m.cost}`); assert.equal(v.work.all[0].tokens, 2e6)
+  for (const x of v.work.all) assert.ok(Math.abs(x.price * x.tokens / 1e6 - x.cost) < 1e-9)
+  let told = 0; c.listen(() => told++); assert.ok(c.clear() >= 3); assert.equal(told, 1); assert.equal(c.view(7).tokens, 0)
+})
+test('switched off, nothing is counted, taken or shown, and what was there stays until it is deleted', async t => {
+  const h = await hub(t), pc = h.keys.make('computer', 'Desk').token, day = dayOf(Date.now()), send = () => h.ask('POST', '/api/usage', { v: 1, day, rows: [use({ day, model: 'claude-opus-5-6' })] }, { token: pc })
+  await send(); const set = costs => h.ask('PUT', '/api/settings', { costs }); assert.equal((await set('no')).status, 400); assert.equal((await set(false)).json.costs, null)
+  assert.equal((await send()).status, 403); assert.equal(await h.prices.refresh(), false); assert.ok((await h.ask('GET', '/api/costs?days=7')).json.tokens > 0)
+  await set(true); assert.ok((await h.ask('GET', '/api/state')).json.costs.today > 0); await set(false); assert.equal((await h.ask('DELETE', '/api/costs')).json.removed, 1); await set(true); assert.equal((await h.ask('GET', '/api/state')).json.costs.week, 0); assert.equal((await send()).status, 200)
+  assert.equal((await h.ask('DELETE', '/api/costs', undefined, { token: pc })).status, 403)
+})
 test('counts from a computer reach the page, and nobody else can send or see them', async t => {
   const h = await hub(t), pc = h.keys.make('computer', 'Desk').token, tools = h.keys.make('tools', 'x').token, day = dayOf(Date.now()), body = { v: 1, day, rows: [use({ day, model: 'claude-opus-5-6' })] }
   const back = await h.ask('POST', '/api/usage', body, { token: pc }); assert.equal(back.status, 200); assert.ok(back.json.today > 0); assert.equal((await h.ask('POST', '/api/usage', {}, { token: pc })).status, 400)

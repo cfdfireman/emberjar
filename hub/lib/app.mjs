@@ -28,7 +28,7 @@ const HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,250}[a-z0-9])?|\[[0-9a-f:.]+\])(?::\d{
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
-export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false, ...ALERTS, httpsProvider: '', httpsName: '', httpsToken: '', httpsAgreed: false, onlyHttps: false }
+export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', costs: true, freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false, ...ALERTS, httpsProvider: '', httpsName: '', httpsToken: '', httpsAgreed: false, onlyHttps: false }
 const SECRETS = ['githubToken', 'embedKey', 'modelKey', 'alertToken', 'httpsToken']
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
@@ -109,7 +109,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
   }
 
   const state = () => ({
-    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), tasks: tasks.view(), runs: runs.view(), skills: skills.view(), costs: costs.brief(),
+    version, computers: status.view(computers()).map(c => ({ ...c, isAsked: setups.isWaiting(c.id), contact: contacts.view(c.id) })), traffic: traffic.view(), docs: docs.list(), isFull: docs.isFull(), system: system?.view() ?? null, vault: vault.view(), engine: engine.state, log: activity.all.slice(0, 100), logged: activity.all.length, began, memory: memory.view(), history: history.view(), tasks: tasks.view(), runs: runs.view(), skills: skills.view(), costs: settings.value.costs ? costs.brief() : null,
     keys: keys.list().filter(k => k.role !== 'computer').map(k => ({ ...k, few: hasFew(k) })), update: { ...update.state, isPossible: update.isPossible }, alerts: alerts.view(), https: https(), backup: backup.view(), canRestart: Boolean(restart), isSecure: secure,
     settings: Object.fromEntries(Object.entries(settings.value).map(([k, v]) => SECRETS.includes(k) ? [k, v !== ''] : [k, v])),
   })
@@ -206,6 +206,8 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     if (is('POST', '/api/usage')) {
       const key = who(q, 'computer'), sent = await json(q, 4 << 20)
       traffic.add(key.id, 'up', q.bytes, 'token counts'); contacts.add(key.id, 'usage', q.bytes)
+      // The computers keep their counts, and try again now and then.
+      if (!settings.value.costs) throw new Refused(403, 'Costs are switched off on this server.')
       const sum = costs.put(key.name, sent)
       if (!sum) throw new Refused(400, 'That is no count of tokens.')
       return send(r, 200, sum)
@@ -273,6 +275,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     const admin = who(q, 'admin')
     if (is('GET', '/api/state')) return send(r, 200, state())
     if (is('GET', '/api/events')) return events(q, r, admin)
+    if (is('DELETE', '/api/costs')) return send(r, 200, { removed: costs.clear() })
     if (is('GET', '/api/costs')) return send(r, 200, costs.view(Math.min(365, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 30)), isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : undefined))
     if (is('GET', '/api/timeline')) return send(r, 200, { ...timeline.day(Number(url.searchParams.get('from')), Number(url.searchParams.get('to'))), days: timeline.days(Number(url.searchParams.get('ahead')) || 0) })
     if (is('DELETE', '/api/timeline')) return send(r, 200, { removed: timeline.clear() })
@@ -429,7 +432,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
       if (p.calls) { calls = p.calls; if (stream) tell({ tool_calls: calls.map((c, index) => ({ index, ...c })) }) }
       if (p.done) used = p.done
     }
-    costs.count({ tool: 'chat', session: hashOf(key.id), model, project: '', n: [used.sent, 0, 0, 0, used.got] })
+    if (settings.value.costs) costs.count({ tool: 'chat', session: hashOf(key.id), model, project: '', n: [used.sent, 0, 0, 0, used.got] })
     const end = calls ? 'tool_calls' : 'stop', usage = { prompt_tokens: used.sent, completion_tokens: used.got, total_tokens: used.sent + used.got }
     if (!stream) { const body = { ...base, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: text, ...(calls && { tool_calls: calls }) }, finish_reason: end }], usage }; traffic.add(from, 'down', Buffer.byteLength(JSON.stringify(body)), 'chat with your own model'); return send(r, 200, body) }
     if (!r.headersSent) r.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
@@ -448,7 +451,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     try {
       for await (const p of chat.talk({ model: asked.model, messages, signal: ends(r) }, { ...admin, name: 'You, on the page Ask', few: true, session })) { if (p.text) text += p.text; if (p.done) used = p.done; tell(p) }
     } catch (e) { if (r.destroyed) return; log(`Ask: ${e.message}`); tell({ error: e.message }) }
-    if (used) costs.count({ tool: 'ask', session: hashOf(session), model: asked.model, project: '', n: [used.sent, 0, 0, 0, used.got] })
+    if (used && settings.value.costs) costs.count({ tool: 'ask', session: hashOf(session), model: asked.model, project: '', n: [used.sent, 0, 0, 0, used.got] })
     if (text.trim()) {
       const at = Date.now(), all = [...messages, { role: 'assistant', content: text }]
       history.put('Emberjar', { v: 1, talks: [{ tool: 'ask', name: 'Ask', session, title: messages[0].content, project: '', messages: all.map((m, n) => ({ n, role: m.role, at: at - (all.length - n), text: m.content })) }] })

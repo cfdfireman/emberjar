@@ -194,7 +194,7 @@ export class Alerts {
   }
 
   weigh(set) {
-    if (!set.alertUrl || !this.costs || !(set.spendDay > 0 || set.spendProject > 0) || !set.alertOn.includes('spend')) return
+    if (!set.alertUrl || !this.costs || set.costs === false || !(set.spendDay > 0 || set.spendProject > 0) || !set.alertOn.includes('spend')) return
     const all = this.costs.view(1), { day } = all.days.at(-1), told = { ...this.spent[day] }
     const over = (key, cost, limit, more) => {
       const times = !(limit > 0) || cost < limit ? 0 : cost < 2 * limit ? 1 : 2, had = told[key]

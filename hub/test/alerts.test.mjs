@@ -188,6 +188,9 @@ test('hostile names make neither lines of their own nor a message that is too lo
   assert.equal(w.got.length, 1); assert.ok(Buffer.byteLength(w.got[0].message) < 4096); assert.match(w.got[0].message, /^\S*Claude\S* ?X-Evil: 1 on Desk ?is fine /); assert.match(w.got[0].message, /And \d+ more/); assert.doesNotMatch(w.got[0].message, /[\u202e\0\r]/)
   const one = wordsFor([{ kind: 'waiting', at: 0, tool: '', computer: undefined, title: null }], { hasWords: true, now: 0 }); assert.equal(one.title, 'An AI tool on a computer needs you'); assert.ok(one.message)
 })
+test('with costs switched off no limit is watched', async t => {
+  const w = world(t, { spendDay: 1, costs: false }, { costs: costs({ day: '2026-12-30', cost: 50 }) }); w.now += MIN; w.alerts.lookAtCosts(); assert.equal(w.got.length, 0)
+})
 test('it never throws: broken settings, costs and files are only written down', async t => {
   const at = folder(t), path = join(at, 'a.json'); mkdirSync(join(at, 'dir'))
   for (const bad of ['{', '[]', '7', '{"sessions":[null,{"seen":1}],"pending":[{"kind":"spend","at":1},{"kind":"done","at":1},{"kind":"odd"}],"spent":5,"sent":["x"],"last":"y","more":"z"}']) { writeFileSync(path, bad); const w = world(t, {}, { path }); await w.look(); assert.equal(w.said.length + w.asked.length, 0); assert.equal(w.alerts.view().last, null) }

@@ -60,7 +60,7 @@ export function createHub({ folder, data, home = '', cert = '', key = '', engine
   const activity = new Activity({ path: join(data, 'activity.json'), log }), contacts = new Contacts(), memory = new Memory({ engine: () => engine.pid })
   const vault = new Vault({ path: join(data, 'vault.json') })
   const skills = new Skills({ folder: skillsFolder, data, fetch: f })
-  const prices = new Prices({ path: join(data, 'prices.json'), fetch: f, log, isOn: () => settings.value.freshPrices }), costs = new Costs({ path: join(data, 'usage.db'), prices })
+  const prices = new Prices({ path: join(data, 'prices.json'), fetch: f, log, isOn: () => settings.value.costs && settings.value.freshPrices }), costs = new Costs({ path: join(data, 'usage.db'), prices })
   const mcp = new Mcp({ skills, vault, tasks, note: e => activity.add(e), docs, engine, status, history, computers: () => keys.list().filter(k => k.role === 'computer'), version, mayAdd: () => settings.value.autoAdd, during: (...a) => traffic.during(...a) })
   const chat = new Chat({
     urls: () => settings.value.modelUrls, key: () => settings.value.modelKey, fetch: f, tools: () => mcp.forModels(), use: async (name, args, who) => (await mcp.call(name, args, who)).said,

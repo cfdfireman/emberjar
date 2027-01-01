@@ -25,12 +25,15 @@ export class Costs {
     this.more = db.prepare(`${all} ON CONFLICT ${key} DO UPDATE SET ${COUNTS.map(c => `${c} = ${c} + excluded.${c}`).join(', ')}`)
     this.sum = db.prepare(`SELECT day, tool, model, kind, project, computer, local, COUNT(DISTINCT session) AS sessions, ${COUNTS.map(c => `SUM(${c}) AS ${c}`).join(', ')} FROM used WHERE day > ? AND day <= ? GROUP BY day, tool, model, kind, project, computer, local`)
     this.old = db.prepare('DELETE FROM used WHERE day < ?')
+    this.all = db.prepare('DELETE FROM used')
   }
   close() { this.db.close() }
   listen(l) { this.listeners.add(l); return () => this.listeners.delete(l) }
   changed() { for (const l of this.listeners) l() }
   /** The day it is where the person is: the hub's own clock may go by another zone than their computers do. */
   today() { return this.told && this.now() - this.told.at < 300_000 ? this.told.day : dayOf(this.now()) }
+  /** Takes all counts away, of all days. */
+  clear() { const { changes } = this.all.run(); this.changed(); return Number(changes) }
   trim() { this.old.run(back(dayOf(this.now()), KEPT)) }
 
   row(u, computer) {
@@ -62,12 +65,22 @@ export class Costs {
     return { today: last.cost, week: all.cost, tokens: last.tokens, local: last.local }
   }
 
+  /** How the sum of the dearest model comes about, piece by piece. A price is the average where it changed, or differs by how much was sent. */
+  workOf(rows, model) {
+    const all = COUNTS.map(what => {
+      const of = rows.filter(u => u.model === model && u[what] > 0), tokens = of.reduce((s, u) => s + u[what], 0)
+      const cost = of.reduce((s, u) => s + (this.prices.cost({ ...u, i: 0, r: 0, w: 0, l: 0, o: 0, [what]: u[what] }) ?? 0), 0)
+      return { what, tokens, cost, price: tokens && cost / tokens * 1e6 }
+    }).filter(x => x.tokens > 0)
+    return { model, all, cost: all.reduce((s, x) => s + x.cost, 0) }
+  }
+
   /** `days` days up to and with `day`. */
   view(days = 30, day = this.today()) {
     const from = back(day, days), blank = () => ({ cost: 0, tokens: 0, local: 0 })
     const all = { ...blank(), days: Array.from({ length: days }, (_, n) => ({ day: back(day, days - 1 - n), ...blank(), by: {} })) }
-    const byDay = new Map(all.days.map(d => [d.day, d])), parts = { tools: new Map(), models: new Map(), projects: new Map(), computers: new Map() }, unknown = new Map()
-    for (const u of this.sum.all(from, day)) {
+    const byDay = new Map(all.days.map(d => [d.day, d])), parts = { tools: new Map(), models: new Map(), projects: new Map(), computers: new Map() }, unknown = new Map(), rows = this.sum.all(from, day)
+    for (const u of rows) {
       const cost = this.prices.cost(u), tokens = COUNTS.reduce((s, c) => s + u[c], 0), isLocal = Boolean(u.local) || u.kind.startsWith('here')
       if (cost === null) unknown.set(u.model, (unknown.get(u.model) ?? 0) + tokens)
       const d = byDay.get(u.day)
@@ -81,7 +94,7 @@ export class Costs {
         parts[part].set(name, had)
       }
     }
-    const sorted = m => [...m.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens)
-    return { ...all, ...Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, sorted(m)])), unknown: [...unknown].map(([model, tokens]) => ({ model, tokens })).sort((a, b) => b.tokens - a.tokens), pricesAt: this.prices.at }
+    const sorted = m => [...m.values()].sort((a, b) => b.cost - a.cost || b.tokens - a.tokens), dearest = sorted(parts.models).find(m => m.cost > 0)
+    return { ...all, work: dearest ? this.workOf(rows, dearest.name) : null, ...Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, sorted(m)])), unknown: [...unknown].map(([model, tokens]) => ({ model, tokens })).sort((a, b) => b.tokens - a.tokens), pricesAt: this.prices.at }
   }
 }
