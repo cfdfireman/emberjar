@@ -119,6 +119,8 @@ static class WorkerTests
             Set.Runs = false; try { Worker.Look(Now, default).GetAwaiter().GetResult(); } catch (IOException) { }
             _stop.Cancel();
             for (var i = 0; i < 20; i++) try { foreach (var f in new DirectoryInfo(At).EnumerateFiles("*", SearchOption.AllDirectories)) f.Attributes = FileAttributes.Normal; Directory.Delete(At, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+            // On a busy computer something may still look at it. It goes at the end.
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { for (var i = 0; i < 20 && Directory.Exists(At); i++) try { foreach (var f in new DirectoryInfo(At).EnumerateFiles("*", SearchOption.AllDirectories)) f.Attributes = FileAttributes.Normal; Directory.Delete(At, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); } };
         }
     }
     static string Num(JsonElement e, string name) => e.GetProperty(name).GetRawText();
