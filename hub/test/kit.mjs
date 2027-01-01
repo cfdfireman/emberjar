@@ -7,7 +7,9 @@ import { createHub } from '../lib/hub.mjs'
 
 export const root = fileURLToPath(new URL('..', import.meta.url))
 export function folder(t) { const at = mkdtempSync(join(tmpdir(), 'emberjar-test-')); t.after(() => rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })); return at }
-export const freePort = () => new Promise(r => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)) }) })
+const isFree = port => new Promise(r => { const s = createServer().once('error', () => r(false)).listen(port, '127.0.0.1', () => s.close(() => r(true))) })
+/** Below those a system gives out by itself: another test, which runs at the same time, could be given one of them before it is used here. */
+export async function freePort() { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (await isFree(port)) return port } }
 export async function till(is, ms = 8000) { const end = Date.now() + ms; for (;;) { const v = await is(); if (v) return v; if (Date.now() > end) throw new Error('waited in vain'); await new Promise(r => setTimeout(r, 25)) } }
 /** In place of the net: what each address answers. */
 export const net = (answers, asked = []) => async (at, o) => {
