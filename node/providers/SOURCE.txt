@@ -1,3 +1,3 @@
 https://github.com/cfdfireman/Claude-Live-Status, tray/src
-branch tasks-gemini, commit 0a0f1c9
+branch tasks-gemini, commit 6eda9f7
 Do not edit here: change it there and run node/sync.mjs.

@@ -119,16 +119,15 @@ static class WorkerTests
             Set.Runs = false; try { Worker.Look(Now, default).GetAwaiter().GetResult(); } catch (IOException) { }
             _stop.Cancel();
             for (var i = 0; i < 20; i++) try { foreach (var f in new DirectoryInfo(At).EnumerateFiles("*", SearchOption.AllDirectories)) f.Attributes = FileAttributes.Normal; Directory.Delete(At, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
-            // On a busy computer something may still look at it. It goes at the end.
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => { for (var i = 0; i < 20 && Directory.Exists(At); i++) try { foreach (var f in new DirectoryInfo(At).EnumerateFiles("*", SearchOption.AllDirectories)) f.Attributes = FileAttributes.Normal; Directory.Delete(At, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100); } };
         }
     }
     static string Num(JsonElement e, string name) => e.GetProperty(name).GetRawText();
 
     /// <summary>Most of their time is waiting for processes, so four of them go at once.</summary>
-    public static void All(Action<string, Action> tell)
+    /// <summary>mine: which of them are to run here. The others are not even begun: this program would end in the middle of them.</summary>
+    public static void All(Action<string, Action> tell, Func<string, bool>? mine = null)
     {
-        List<(string Name, Action Act)> all = []; Each((name, act) => all.Add((name, act)));
+        List<(string Name, Action Act)> all = []; Each((name, act) => { if (mine?.Invoke(name) ?? true) all.Add((name, act)); });
         using var room = new SemaphoreSlim(4); Task[] going = [.. all.Select(t => Task.Factory.StartNew(() => { room.Wait(); try { t.Act(); } finally { room.Release(); } }, TaskCreationOptions.LongRunning))];
         for (var i = 0; i < going.Length; i++) { var one = going[i]; tell(all[i].Name, () => one.GetAwaiter().GetResult()); }
     }
