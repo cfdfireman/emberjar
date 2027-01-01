@@ -26,6 +26,14 @@ public sealed class Settings
     public bool Figures { get; set; } = true;
     /// <summary>light, dark, emberjar, or system: as Windows is.</summary>
     public string Theme { get; set => field = value is "light" or "dark" or "emberjar" ? value : "system"; } = "system";
+    /// <summary>Glass effect for the list and island: off, acrylic, mica or clear.</summary>
+    public string Glass { get; set => field = value is "off" or "acrylic" or "mica" or "clear" ? value : "acrylic"; } = "acrylic";
+    /// <summary>How solid the glass tint is, from 35 % (airy) to 95 % (nearly solid).</summary>
+    public int GlassOpacity { get; set => field = Math.Clamp(value, 35, 95); } = 78;
+    /// <summary>Strength of the specular top-edge glass sheen, from 0 to 100 %.</summary>
+    public int GlassSheen { get; set => field = Math.Clamp(value, 0, 100); } = 45;
+    /// <summary>Brightness of the frosted glass edge rim, from 0 to 100 %.</summary>
+    public int GlassBorder { get; set => field = Math.Clamp(value, 0, 100); } = 50;
     /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
     public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
     public bool AutoUpdate { get; set; } = true;
