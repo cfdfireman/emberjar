@@ -311,6 +311,8 @@ export function arrange(saved, computers) {
   })
   return out
 }
+/** The layout without the widgets that are switched off elsewhere. Where they stand is kept, for the day they are back. */
+export const without = (layout, ...ids) => Object.fromEntries(Object.entries(layout).map(([at, all]) => [at, all.filter(id => !ids.includes(id))]))
 /** Whether the person gave the widgets an order of their own. To hide some, or to add some, is none. */
 export function isOwnOrder(saved, computers) {
   const usual = arrange(undefined, computers), now = arrange(saved, computers), added = new Set([...usual.off, 'waiting'])
@@ -497,10 +499,10 @@ export function planOf(p) {
 }
 const RUN = { asked: 'waits for the computer to agree', going: 'at work', done: 'ended', failed: 'failed', refused: 'not allowed there', stopped: 'stopped', lapsed: 'not answered in time', lost: 'nothing is heard of it' }
 /** One run of a task: how it went, and what is known of it. `can`: it can be stopped. */
-export function runOf(r, now = Date.now()) {
+export function runOf(r, now = Date.now(), hasCosts = true) {
   return {
     title: `${r.name} on ${r.pc}`, state: r.stop && r.state === 'going' ? 'is being stopped' : RUN[r.state], look: ['failed', 'refused', 'lapsed', 'lost'].includes(r.state) ? 'bad' : r.state === 'done' ? 'good' : 'soft', isLive: ['asked', 'going'].includes(r.state) && !r.stop,
-    about: [r.word, r.commits > 0 && `${r.commits} ${r.commits === 1 ? 'commit' : 'commits'}`, r.cost > 0 && `$${r.cost.toFixed(2)}`, r.approved && `agreed to: ${r.approved}`, r.ran, r.base && `from ${r.base.slice(0, 8)}`, ago(r.ended || r.started || r.asked, now)].filter(Boolean).join(', '),
+    about: [r.word, r.commits > 0 && `${r.commits} ${r.commits === 1 ? 'commit' : 'commits'}`, hasCosts && r.cost > 0 && `$${r.cost.toFixed(2)}`, r.approved && `agreed to: ${r.approved}`, r.ran, r.base && `from ${r.base.slice(0, 8)}`, ago(r.ended || r.started || r.asked, now)].filter(Boolean).join(', '),
   }
 }
 /** Who could be started on a task. Where nobody can, `why` says what to do in place of that. */
@@ -562,7 +564,7 @@ export const MENU = [
   { name: 'Tasks', tip: 'tasks', pages: { tasks: 'Tasks' } },
   { name: 'Library', tip: 'inLibrary', pages: { docs: 'Docs', skills: 'Skills' } },
   { name: 'History', tip: 'history', pages: { history: 'History' } },
-  { name: 'Activity', tip: 'inActivity', pages: { day: 'Your day', activity: 'Lookups', costs: 'Costs' } },
+  { name: 'Activity', tip: 'inActivity', pages: { day: 'Your day', activity: 'Lookups', costs: 'Costs' }, tipWithout: 'inActivityOnly' },
   { name: 'Ask', tip: 'ask', pages: { ask: 'Ask' }, needsModels: true },
   { name: 'Vault', tip: 'vault', pages: { vault: 'Vault' } },
   { name: 'Connect', tip: 'connect', pages: { connect: 'Connect' } },
@@ -586,17 +588,18 @@ export function keyGroups(keys, computers) {
   return { own: keys.filter(k => k.role === 'admin'), groups: [...groups, { id: 'hand', name: 'Made by hand', keys: keys.filter(k => k.role === 'tools' && !of(k)) }].filter(g => g.keys.length > 0) }
 }
 /** What an address such as `#howto/add-docs` leads to: the page, the menu with the entry it stands under, and that entry's tabs. */
-export function placeOf(hash, hasModels) {
+export function placeOf(hash, hasModels, hasCosts = true) {
   const asked = hash.replace(/^#/, '').split('/')[0], page = MENU.some(e => Object.hasOwn(e.pages, asked)) ? asked : 'live'
-  const shown = MENU.filter(e => hasModels || !e.needsModels)
-  // Without models of one's own, Ask is reached from the settings and stands under them.
+  const without = ({ costs, ...pages }) => pages
+  const shown = MENU.filter(e => hasModels || !e.needsModels).map(e => hasCosts || !e.pages.costs ? e : { ...e, tip: e.tipWithout, pages: without(e.pages) })
+  // Without models of one's own, Ask is reached from the settings and stands under them. So do the costs while they are switched off.
   const on = shown.find(e => Object.hasOwn(e.pages, page)) ?? shown.find(e => e.name === 'Settings')
   const tabs = Object.entries(on.pages).map(([id, name]) => ({ id, name, isOn: id === page }))
   return { page, menu: shown.map(e => ({ name: e.name, tip: e.tip, to: Object.keys(e.pages)[0], isOn: e === on })), tabs: tabs.length > 1 ? tabs : [] }
 }
 
 export function alertWords(v, now = Date.now()) {
-  if (v.state === 'off') return { look: 'soft', text: 'Off. Enter an address below to switch it on.' }
+  if (v.state === 'off') return { look: 'soft', text: 'Off. Fill in what is below to switch it on.' }
   const last = v.last ? ` The last message went out ${ago(v.last, now)}.` : ' None was sent yet.'
   return v.state === 'failing' ? { look: 'bad', text: `The last message did not go out: ${v.error}` } : { look: 'good', text: `On.${last}` }
 }

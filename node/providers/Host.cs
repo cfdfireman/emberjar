@@ -86,7 +86,8 @@ public static class Host
         return all;
     }
 
-    static Dictionary<int, (int Parent, string Name)> Snapshot()
+    /// <summary>Every program that runs: its number, that of the one that started it, and its name.</summary>
+    public static Dictionary<int, (int Parent, string Name)> Snapshot()
     {
         if (OperatingSystem.IsLinux()) return FromProc("/proc");
         var all = new Dictionary<int, (int, string)>();

@@ -36,6 +36,14 @@ public sealed class Settings
     public int GlassSheen { get; set => field = Math.Clamp(value, 0, 100); } = 45;
     /// <summary>Brightness of the frosted glass edge rim, from 0 to 100 %.</summary>
     public int GlassBorder { get; set => field = Math.Clamp(value, 0, 100); } = 50;
+    /// <summary>How round the corners of the list and the island are, in pixels at 100 %. 0: square.</summary>
+    public int Corners { get; set => field = Math.Clamp(value, 0, Roundest); } = Usual;
+    /// <summary>How large the words in the list and on the island are, in percent.</summary>
+    public int TextSize { get; set => field = Math.Clamp(value, Smallest, Largest); } = 100;
+    /// <summary>At the usual radius the small pill is round at its ends. Smaller words than the smallest can't be read.</summary>
+    public const int Usual = 18, Roundest = 24, Smallest = 75, Largest = 150;
+    /// <summary>The font of the list and the island. Empty: that of Windows.</summary>
+    public string Face { get; set => field = value ?? ""; } = "";
     /// <summary>How often a second the icon, the island and the figures move, from 1 to 5.</summary>
     public int Refresh { get; set => field = Math.Clamp(value, 1, 5); } = 2;
     public bool AutoUpdate { get; set; } = true;
@@ -71,6 +79,10 @@ public sealed class Settings
     public int? ListX { get; set; }
     public int? ListY { get; set; }
     public int ListHigh { get; set => field = value <= 0 ? 0 : Math.Clamp(value, 140, 4000); }
+    /// <summary>Programs for meetings and recordings may offer the island as a window to share.</summary>
+    public bool IslandShared { get; set; }
+    /// <summary>The CPUs that AI tools may use, such as "4-12": for each tool by its id, or for "all". Without an entry: any.</summary>
+    public Dictionary<string, string> Cores { get; set; } = [];
     /// <summary>The Emberjar hub this computer is paired with, and its key there. Empty: nothing is sent.</summary>
     public string HubUrl { get; set; } = "";
     public string HubToken { get; set; } = "";
@@ -131,6 +143,7 @@ public sealed class Settings
             s.Advised ??= [];
             s.RunFolders ??= [];
             s.RunTools ??= [];
+            s.Cores = (s.Cores ?? []).Where(c => c.Value is not null).ToDictionary();
             s.SkipVersion ??= "";
             s.HubUrl ??= "";
             s.HubToken ??= "";

@@ -9,7 +9,7 @@ All your AI coding tools in one jar. A small server of your own, made for an LXC
 - **shares a larger job** between several AI tools: one splits it into tasks, others take them on any computer, each task goes to one session only, and you or another tool approve the result. A computer can also start Claude Code, Codex, Gemini CLI or Antigravity on a task when you press **Run**, if you allowed that there: see [Starting tools on tasks](#starting-tools-on-tasks).
 - **gives them skills**: 328 guides from the [ECC project](https://github.com/affaan-m/ECC) and your own, fetched only when the work comes up.
 - **tells what it costs**, by day, project, tool and computer.
-- **reaches you on your phone** when a tool waits for you, is done or stuck, a planned task needs you, or a day gets expensive, through the free app [ntfy](https://ntfy.sh). Off until you set it up.
+- **reaches you on your phone** when a tool waits for you, is done or stuck, a planned task needs you, or a day gets expensive, through [ntfy](https://ntfy.sh), Telegram, Discord or your own [Gotify](https://gotify.net) server, whichever you choose. All are free. Off until you set it up.
 - **shows your day**: which tool worked on what, when, and when it waited for you.
 - **works with your own models**: ask them on its page, or let other programs use them with your docs and history.
 - **keeps itself up to date**, and the programs on your computers too.
@@ -187,7 +187,7 @@ Only with **docs for each prompt** switched on, each prompt is sent to the serve
 
 Only with the **conversation history** switched on for a computer, what you and the AI tools there write to each other is sent and kept, with the title, the project folder's name and the time. Not sent are commands, their results, files the AI opened, its thinking and what agents say among themselves. What looks like a password or key is replaced by `[secret]` on the computer already. The common kinds are recognized, not every one. Whoever has a sign-in key or a key for AI tools can search it, and an AI tool passes what it finds on to its own model. It stays until you delete it on the History page, or for as many days as you set there.
 
-With **messages to your phone** set up, the names of the tool and the computer, times, amounts and the server's address go to the ntfy server you chose, and titles only if you tick that. With **https** set up, DuckDNS or Cloudflare and Let's Encrypt get to know the server's name and its address in your network; the name also stands in the public lists of certificates.
+With **messages to your phone** set up, the names of the tool and the computer, times, amounts and the server's address go to the service you chose (ntfy, Telegram, Discord or Gotify), and titles only if you tick that. With **https** set up, DuckDNS or Cloudflare and Let's Encrypt get to know the server's name and its address in your network; the name also stands in the public lists of certificates.
 
 The server itself asks the net for the docs you add, for DevDocs' list, for the projects you search on GitHub, and GitHub for newer versions and for the prices of models. What you ask your own models goes to the address you set, and nowhere else.
 

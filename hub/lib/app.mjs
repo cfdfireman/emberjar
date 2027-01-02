@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
 import { ALERTS, checkAlerts } from './alerts.mjs'
+import { PHONE_SECRETS } from './phone.mjs'
 import { checkHttps } from './cert.mjs'
 import { listFiles } from './files.mjs'
 import { modelUrl } from './chat.mjs'
@@ -29,7 +30,7 @@ const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
 export const DEFAULTS = { publicUrl: '', autoUpdate: true, autoAdd: true, webLog: false, historyDays: 0, live: { left: [], middle: [], right: [], off: [] }, githubToken: '', modelUrls: [], modelKey: '', costs: true, freshPrices: true, embedUrl: '', embedModel: '', embedKey: '', allowedHosts: [], onlyAllowed: false, ...ALERTS, httpsProvider: '', httpsName: '', httpsToken: '', httpsAgreed: false, onlyHttps: false }
-const SECRETS = ['githubToken', 'embedKey', 'modelKey', 'alertToken', 'httpsToken']
+const SECRETS = ['githubToken', 'embedKey', 'modelKey', 'httpsToken', ...PHONE_SECRETS]
 /** What was typed in the settings, or an error that says what is wrong with it. */
 export function settingsFrom(before, given) {
   const next = { ...before }
@@ -51,7 +52,7 @@ export function settingsFrom(before, given) {
   }
   // Only where they were touched: something else must be savable even if these no longer hold.
   const isAbout = about => Object.keys(given ?? {}).some(k => about.test(k))
-  try { if (isAbout(/^(alert|spend)/)) checkAlerts(next); if (isAbout(/^https/)) checkHttps(next) } catch (e) { throw new Refused(400, e.message) }
+  try { if (isAbout(/^(alert|spend|telegram|discord|gotify)/)) checkAlerts(next); if (isAbout(/^https/)) checkHttps(next) } catch (e) { throw new Refused(400, e.message) }
   // Another provider's terms and token are not these.
   if (next.httpsProvider !== before.httpsProvider && given.httpsAgreed === undefined) next.httpsAgreed = false
   if (next.embedModel && !next.embedUrl) throw new Refused(400, 'Search by meaning needs the address of the server too.')
@@ -279,6 +280,7 @@ export function createApp({ folder, keys, status, history, tasks, runs, docs, en
     if (is('GET', '/api/costs')) return send(r, 200, costs.view(Math.min(365, Math.max(1, Math.trunc(Number(url.searchParams.get('days'))) || 30)), isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : undefined))
     if (is('GET', '/api/timeline')) return send(r, 200, { ...timeline.day(Number(url.searchParams.get('from')), Number(url.searchParams.get('to'))), days: timeline.days(Number(url.searchParams.get('ahead')) || 0) })
     if (is('DELETE', '/api/timeline')) return send(r, 200, { removed: timeline.clear() })
+    if (is('POST', '/api/alerts/chats')) return send(r, 200, { chats: await alerts.chats() })
     if (is('POST', '/api/alerts/test')) { await alerts.test(); return send(r, 200, state()) }
     // In two steps: the password must not stand in an address, and only a link can be saved by the browser as it comes in, however large it is.
     if (is('POST', '/api/backup')) {

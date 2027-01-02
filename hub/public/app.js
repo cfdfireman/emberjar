@@ -1,6 +1,6 @@
 // The page. All that comes from computers, docs or tools is put in as text, never as markup.
 import { ABOUT, findTasks, HOWTO, MOVED, pieces, TIPS } from './help.js'
-import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, liveMood, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, stackedBarsOf, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, COLUMNS, contactOf, costOf, dayName, dayRange, daysOf, dayWords, docWords, entryWords, DID, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, keepOf, KEEPS, KINDS, inOne, isAddress, isOwnOrder, lasted, limitsOf, lineOf, liveMood, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, placeOf, planOf, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, setupOf, switchOf, GROUPS, keyGroups, meaningFrom, meaningOf, shelfBy, shelfOf, short, shown, SHOWS, skillGroups, smallLoads, snippet, speed, stackedBarsOf, STATES, STATUS, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, without, warningsOf, WAYS, widgetName, WIDGETS, workedFor } from './view.js'
 import { hasOf, LANGUAGES } from './languages.js'
 
 const $ = s => document.querySelector(s)
@@ -248,10 +248,13 @@ const SHOWN = {
 const aboutServer = () => { remember(); const m = state.memory, c = memoryChart(), of = local.memory && memoryOf(local.memory.all)
     return card('This server', `version ${state.version}`, h('p', {}, `Running for ${lasted(state.began)}. The docs engine is ${state.engine === 'ready' ? 'ready' : 'starting'}. ${state.update.word || 'Not looked for updates yet'}.`), c,
       m && table([['Memory', 'Now', ...(of ? ['Most'] : [])], ['Server', `${m.hub} MB`, ...(of ? [`${of.most.hub} MB`] : [])], ...(m.engine === null ? [] : [['Docs engine', `${m.engine} MB`, ...(of ? [`${of.most.engine} MB`] : [])]])])) }
-const layout = () => arrange(local.layout ?? state.settings.live, state.computers)
+/** Costs that are switched off have no widget either. */
+const layout = () => { const all = arrange(local.layout ?? state.settings.live, state.computers); return state.settings.costs ? all : without(all, 'costs') }
 let saves = 0
 /** Puts the widgets there at once, and keeps it on the server, so that it is the same wherever this page is opened. */
 function place(next, words) {
+  // Hidden before the costs were switched off, it stays hidden once they are on again.
+  if (!state.settings.costs && state.settings.live.off.includes('costs')) next = { ...next, off: [...next.off, 'costs'] }
   local.layout = next; const mine = ++saves; draw(true)
   if (words) toast(words)
   ask('PUT', '/api/settings', { live: next }).then(s => { if (mine === saves) { state = s; local.layout = null } }, x => { if (mine === saves) { local.layout = null; toast(x.message); draw(true) } })
@@ -470,7 +473,7 @@ const decide = (t, what) => act(async () => {
   if (what === 'back' && !text) { $('#why')?.focus(); throw new Error('Say what is missing or wrong first.') }
   if (what === 'open' && t.state === 'taken' && !confirm(`Take “${t.title}” away from ${t.by}? What it still reports is refused then.`) || what === 'drop' && !confirm(`Drop “${t.title}”? Tasks that wait for it are then stuck until you decide on them.`)) return
   local.job = await ask('PUT', `/api/tasks/${t.id}`, { do: what, text }); draw(true) })
-const runRow = r => { const v = runOf(r); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, v.title), h('span', { className: 'soft' }, v.about), r.tail && h('details', {}, h('summary', { tip: TIPS.runTail }, 'The last it wrote'), h('pre', {}, r.tail))), h('span', { className: v.look }, v.state),
+const runRow = r => { const v = runOf(r, Date.now(), state.settings.costs); return h('li', {}, h('div', { className: 'grow' }, h('strong', {}, v.title), h('span', { className: 'soft' }, v.about), r.tail && h('details', {}, h('summary', { tip: TIPS.runTail }, 'The last it wrote'), h('pre', {}, r.tail))), h('span', { className: v.look }, v.state),
   v.isLive && h('button', { id: `stop-${r.id}`, tip: TIPS.stopRun, onclick: act(async () => { if (!confirm(`Stop ${v.title}? What it did so far stays on its branch.`)) return; await ask('DELETE', `/api/runs/${r.id}`); local.job = await ask('GET', `/api/tasks/${r.task}`); draw(true) }) }, 'Stop')) }
 const runsOf = t => { const v = runnersOf(t, state.runs.can, state.runs.live)
   return [t.runs.length > 0 && [h('strong', {}, 'Runs'), h('ul', { className: 'list tight' }, t.runs.map(runRow))], v.why && h('p', { className: 'soft' }, v.why),
@@ -535,18 +538,20 @@ const aboutCosts = w => h('section', { className: 'stack', id: 'costs-explained'
   w && h('div', { className: 'stack' }, h('h3', {}, `An example: ${w.model} in the days shown`), h('table', { className: 'means costs', id: 'work' }, h('thead', {}, h('tr', {}, h('td', {}), ['Tokens', 'Price of a million', 'Cost'].map(t => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, w.all.map(x => h('tr', {}, h('th', { scope: 'row' }, WORK[x.what]), h('td', {}, short(x.tokens)), h('td', {}, perMillion(x.price)), h('td', {}, money(x.cost)))), h('tr', {}, h('th', { scope: 'row' }, 'Together'), h('td', {}), h('td', {}), h('td', {}, money(w.cost)))))),
   h('div', {}, foldIn('what is counted', 'what-counts', 'What is counted, and what is missing', TIPS.openPart)), opened.has('what is counted') && h('ul', { className: 'plain' }, h('li', {}, 'Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode, Kilo Code, Hermes, LM Studio and AnythingLLM write down their tokens. Copilot, Cursor, Cline, Roo Code, Jan and the Ollama app do not, so they are missing here.'), h('li', {}, 'All your computers are added up. Each answer counts once, also where a tool wrote it down twice.'), h('li', {}, 'Searches on the web and other extras that makers charge for are not in it, nor are taxes and discounts.'), h('li', {}, 'Where a price changed, or is higher for very long requests, the price of a million is the average.'), h('li', {}, 'Sent here are model and project names and numbers, nothing of what was said.')))
-const costSwitch = () => h('section', { className: 'stack' }, h('h2', {}, 'Count costs'), h('label', { className: 'check', tip: TIPS.countCosts }, h('input', { type: 'checkbox', id: 'count-costs', checked: state.settings.costs, onchange: e => { const on = e.target.checked; local.costs = null; save(() => ({ costs: on }))(e) } }), 'Count tokens and costs on this server'),
-  state.settings.costs ? h('p', { className: 'soft' }, 'To leave out one computer only, untick it in the tray app’s settings, under Emberjar.') : [h('p', { className: 'soft' }, 'It is off: nothing is counted or taken from your computers, and no limit is watched. What was counted before is kept until you delete it. Once it is on again, your computers send what their AI tools still have written down, within half an hour, also from the time in between.'),
-    removal('costs', 'Takes away all counts, of all days and computers.', TIPS.clearCosts, 'Delete all counts', async () => { if (!confirm('Delete all counts of tokens and costs? This can’t be undone.')) return; await ask('DELETE', '/api/costs'); local.costs = null; toast('Deleted'); draw(true) })])
+const costsOff = () => h('p', { className: 'soft' }, 'You don’t want to see costs? ', h('a', { href: '#settings/general', tip: TIPS.countCosts }, 'Switch them off'), ' in the settings.')
+/** In the settings: with it off, nothing else on this page names a cost. */
+const costSwitch = () => [h('label', { className: 'check', tip: TIPS.countCosts }, h('input', { type: 'checkbox', id: 'count-costs', checked: state.settings.costs, onchange: e => { const on = e.target.checked; local.costs = null; save(() => ({ costs: on }))(e) } }), 'Count tokens and costs on this server'),
+  state.settings.costs ? h('p', { className: 'soft' }, 'Off hides the page Costs, its widget and the sums in the tray app. To leave out one computer only, untick it in the tray app’s settings, under Emberjar.') : [h('p', { className: 'soft' }, 'It is off: nothing is counted or taken from your computers, and no limit is watched. What was counted before is kept until you delete it. Once it is on again, your computers send what their AI tools still have written down, within half an hour, also from the time in between.'),
+    removal('costs', 'Takes away all counts, of all days and computers.', TIPS.clearCosts, 'Delete all counts', async () => { if (!confirm('Delete all counts of tokens and costs? This can’t be undone.')) return; await ask('DELETE', '/api/costs'); local.costs = null; toast('Deleted'); draw(true) })]]
 const costs = () => {
-  if (!state.settings.costs) return [top('Costs', 'costs'), costSwitch(), aboutCosts()]
+  if (!state.settings.costs) return [h('div', { className: 'stack' }, top('Costs', 'costs'), h('p', {}, 'Costs are switched off. ', h('a', { href: '#settings/general', tip: TIPS.countCosts }, 'Switch them on'), ' in the settings.')), aboutCosts()]
   counted(); const c = local.costs?.view
   return [h('div', { className: 'stack' }, top('Costs', 'costs'), h('p', { className: 'soft' }, h('strong', {}, 'This is not a bill. '), 'It is what the same work would have cost at the makers’ API prices. ', h('button', { id: 'to-explained', className: 'fold', tip: TIPS.explainCosts, onclick: () => $('#costs-explained').scrollIntoView() }, 'What that means')),
     h('div', { className: 'pick' }, RANGES.map(([n, w]) => h('button', { ariaPressed: String(local.days === n), tip: TIPS.range, onclick: () => { local.days = n; draw(true) } }, w)))),
-  !c ? none('Adding up…') : c.tokens === 0 ? [h('div', { className: 'empty' }, h('h2', {}, 'Nothing counted yet'), h('p', {}, 'The tray app from version 0.17 on, and the background program of this version, count what the AI tools on their computer use, and send the sums within a minute.')), aboutCosts(), costSwitch()] : [
+  !c ? none('Adding up…') : c.tokens === 0 ? [h('div', { className: 'empty' }, h('h2', {}, 'Nothing counted yet'), h('p', {}, 'The tray app from version 0.17 on, and the background program of this version, count what the AI tools on their computer use, and send the sums within a minute.')), aboutCosts(), costsOff()] : [
     h('section', { className: 'stack' }, h('div', { className: 'row sums' }, h('div', {}, h('strong', {}, money(c.days.at(-1).cost)), h('span', { className: 'soft' }, 'today')), h('div', {}, h('strong', {}, money(c.cost)), h('span', { className: 'soft' }, `in ${c.days.length} days`)), h('div', {}, h('strong', {}, short(c.tokens)), h('span', { className: 'soft' }, 'tokens')), c.local > 0 && h('div', {}, h('strong', {}, short(c.local)), h('span', { className: 'soft' }, 'of them free, on your own computers'))), costChart(c)),
     c.unknown.length > 0 && h('p', { className: 'soft' }, `No price is known for ${c.unknown.slice(0, 6).map(u => u.model).join(', ')}. Their tokens count, their cost does not.`),
-    h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(PARTS).map(([k, [w]]) => h('button', { id: `by-${k}`, tip: TIPS.costsBy, ariaPressed: String(local.part === k), onclick: () => { local.part = k; draw(true) } }, w))), partTable(c[local.part], PARTS[local.part][1])), aboutCosts(c.work), limits(), costSwitch()]].flat()
+    h('section', { className: 'stack' }, h('div', { className: 'pick' }, Object.entries(PARTS).map(([k, [w]]) => h('button', { id: `by-${k}`, tip: TIPS.costsBy, ariaPressed: String(local.part === k), onclick: () => { local.part = k; draw(true) } }, w))), partTable(c[local.part], PARTS[local.part][1])), aboutCosts(c.work), limits(), costsOff()]].flat()
 }
 
 // --- skills ---
@@ -759,7 +764,7 @@ const typed = id => $('#' + id)?.value.trim() ? { [id]: $('#' + id).value.trim()
 const edited = new Map()
 const SAVES = { address: 'the address', reads: 'what may be read', models: 'your models', messages: 'messages to your phone', https: 'https', limits: 'spending limits' }
 /** A form that is saved by its button, and says so while something in it is not. */
-const saved = (id, values, ...kids) => h('form', { id: `f-${id}`, className: `stack saves${edited.has(id) ? ' edited' : ''}`, onsubmit: act(async () => { state = await ask('PUT', '/api/settings', values()); edited.delete(id); local.provider = local.meaning = undefined; toast('Saved'); draw(true) }) }, kids)
+const saved = (id, values, ...kids) => h('form', { id: `f-${id}`, className: `stack saves${edited.has(id) ? ' edited' : ''}`, onsubmit: act(async () => { state = await ask('PUT', '/api/settings', values()); edited.delete(id); local.provider = local.meaning = local.phone = undefined; local.chats = null; toast('Saved'); draw(true) }) }, kids)
 const saver = (...more) => h('div', { className: 'pick' }, h('button', { tip: TIPS.save }, 'Save'), more, h('span', { className: 'soft unsaved', role: 'status' }, 'Not saved yet'))
 const noteEdit = e => { const f = e.target.closest?.('form.saves'), id = f?.id.slice(2); if (f) { edited.set(id, SAVES[id]); f.classList.add('edited') } }
 for (const kind of ['input', 'change']) $('#main').addEventListener(kind, noteEdit)
@@ -769,15 +774,40 @@ const folded = (key, title, status, help, ...kids) => { const isOpen = opened.ha
   return h('section', { className: 'part' }, h('h3', {}, h('button', { id: `o-${key}`, type: 'button', className: 'line', tip: TIPS.openPart, ariaExpanded: String(isOpen), onclick: () => { if (!opened.delete(`part ${key}`)) opened.add(`part ${key}`); draw(true) } }, h('span', { className: 'title' }, title), h('span', { className: status.look }, status.text.split('. ')[0].replace(/\.$/, '')))),
     isOpen && h('div', { className: 'whole stack' }, h('div', { className: 'row' }, h('div', { className: 'grow' }, how(status)), h('a', { href: `#howto/${help}`, tip: TIPS.help }, 'How to')), kids)) }
 const ALERT_ON = { waiting: 'A tool waits for you', done: 'A tool is done', stuck: 'A tool seems stuck or stopped with an error', spend: 'Spending goes over a limit set under Costs', tasks: 'A task is stuck or waits for review' }
-const phone = (c, secret) => folded('messages', 'Messages to your phone', alertWords(state.alerts), 'alerts', saved('messages', () => ({ alertUrl: $('#alertUrl').value.trim(), ...typed('alertToken'), alertOn: Object.keys(ALERT_ON).filter(k => $(`#on-${k}`).checked), alertWords: $('#alertWords').checked, alertAfter: Number($('#alertAfter').value) || 0 }),
-  h('p', { className: 'soft' }, 'Through the free app ntfy, or an ntfy server of your own.'),
-  field('Address of your ntfy topic', 'alertUrl', { tip: TIPS.alertUrl, value: c.alertUrl, placeholder: 'https://ntfy.sh/a-name-nobody-can-guess' }),
-  h('div', {}, h('button', { type: 'button', className: 'quiet', tip: TIPS.guess, onclick: e => { $('#alertUrl').value = `https://ntfy.sh/emberjar-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36).padStart(2, '0')).join('')}`; noteEdit(e) } }, 'Make one up for me')),
-  field('Access token, if the topic needs one', 'alertToken', secret('alertToken', c.alertToken)),
-  h('div', { role: 'group', ariaLabel: 'Tell me when' }, h('strong', {}, 'Tell me when'), Object.entries(ALERT_ON).map(([k, w]) => h('label', { className: 'check', tip: TIPS[`on_${k}`] }, h('input', { type: 'checkbox', id: `on-${k}`, checked: c.alertOn.includes(k) }), w))),
-  field('Tell that a tool is done only after so many minutes of work', 'alertAfter', { tip: TIPS.alertAfter, type: 'number', min: 0, max: 1440, value: String(c.alertAfter) }),
-  check('Also send the titles of tasks and projects', 'alertWords', c.alertWords),
-  saver(c.alertUrl && h('button', { type: 'button', tip: TIPS.alertTest, onclick: act(async () => { state = await ask('POST', '/api/alerts/test', {}); toast('Sent. It should be on your phone now'); draw(true) }) }, 'Send a trial message'))))
+/** The services that can bring a message to a phone: what to call them, a word about each, and its fields. */
+const SERVICES = {
+  ntfy: ['ntfy, no account needed', 'The free app ntfy, for iPhone and Android. Also with an ntfy server of your own.', (c, secret) => [
+    field('Address of your ntfy topic', 'alertUrl', { tip: TIPS.alertUrl, value: c.alertUrl, placeholder: 'https://ntfy.sh/a-name-nobody-can-guess' }),
+    h('div', {}, h('button', { type: 'button', className: 'quiet', tip: TIPS.guess, onclick: e => { $('#alertUrl').value = `https://ntfy.sh/emberjar-${[...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(36).padStart(2, '0')).join('')}`; noteEdit(e) } }, 'Make one up for me')),
+    field('Access token, if the topic needs one', 'alertToken', secret('alertToken', c.alertToken))]],
+  telegram: ['Telegram', 'Free, for iPhone and Android. You make a bot of your own in Telegram, which takes about two minutes.', (c, secret) => [
+    field('Token of your bot, from @BotFather', 'telegramToken', secret('telegramToken', c.telegramToken)),
+    field('Chat it writes to', 'telegramChat', { tip: TIPS.telegramChat, value: c.telegramChat, placeholder: 'Press the button below' }),
+    h('div', { className: 'pick' }, h('button', { id: 'find-chat', type: 'button', className: 'quiet', tip: TIPS.findChat, onclick: act(findChat) }, 'Find my chat'), (local.chats ?? []).map(x => h('button', { type: 'button', tip: TIPS.pickChat, onclick: e => { $('#telegramChat').value = x.id; noteEdit(e) } }, x.name))),
+    local.chats?.length === 0 && h('p', { className: 'soft' }, 'Nobody has written to your bot yet. Open it in Telegram, press Start, and press Find my chat again.')]],
+  discord: ['Discord', 'Free, for iPhone and Android. It writes into a channel of a Discord server of your own.', (c, secret) => [field('Address of the webhook', 'discordHook', secret('discordHook', c.discordHook))]],
+  gotify: ['Gotify, on a server of yours', 'Free, and nothing leaves your network. Its app is for Android only.', (c, secret) => [
+    field('Address of your Gotify server', 'gotifyUrl', { tip: TIPS.gotifyUrl, value: c.gotifyUrl, placeholder: 'http://192.168.1.20:8080' }), field('Token of an app you made there', 'gotifyToken', secret('gotifyToken', c.gotifyToken))]],
+}
+async function findChat() {
+  const token = typed('telegramToken')
+  if (token.telegramToken) state = await ask('PUT', '/api/settings', { alertBy: 'telegram', ...token })
+  local.chats = (await ask('POST', '/api/alerts/chats', {})).chats; draw(true)
+  const box = $('#telegramChat'); if (local.chats.length === 1 && box) { box.value = local.chats[0].id; box.dispatchEvent(new Event('input', { bubbles: true })); toast(`Found ${local.chats[0].name}. Press Save`) }
+}
+function phone(c, secret) {
+  const by = Object.hasOwn(SERVICES, local.phone ?? c.alertBy) ? local.phone ?? c.alertBy : '', [, about, fields] = SERVICES[by] ?? [], told = Object.entries(ALERT_ON).filter(([k]) => c.costs || k !== 'spend')
+  const given = () => Object.fromEntries(['alertUrl', 'telegramChat', 'gotifyUrl'].filter(id => $('#' + id)).map(id => [id, $('#' + id).value.trim()]))
+  // What can't be chosen now stays as it was.
+  const chosen = () => [...told.filter(([k]) => $(`#on-${k}`).checked).map(([k]) => k), ...c.alertOn.filter(k => !told.some(([id]) => id === k))]
+  return folded('messages', 'Messages to your phone', alertWords(state.alerts), 'alerts', saved('messages', () => ({ alertBy: by, ...given(), ...Object.assign({}, ...['alertToken', 'telegramToken', 'discordHook', 'gotifyToken'].map(typed)), alertOn: chosen(), alertWords: $('#alertWords').checked, alertAfter: Number($('#alertAfter').value) || 0 }),
+    h('div', { className: 'field', tip: TIPS.alertBy }, h('label', { htmlFor: 'alertBy' }, 'Send them through'), h('select', { id: 'alertBy', onchange: e => { local.phone = e.target.value; e.target.blur(); draw(true) } }, [...Object.entries(SERVICES).map(([k, [w]]) => [k, w]), ['', 'Nothing, messages are off']].map(([k, w]) => h('option', { value: k, selected: k === by }, w)))),
+    about && h('p', { className: 'soft' }, about), fields?.(c, secret),
+    h('div', { role: 'group', ariaLabel: 'Tell me when' }, h('strong', {}, 'Tell me when'), told.map(([k, w]) => h('label', { className: 'check', tip: TIPS[`on_${k}`] }, h('input', { type: 'checkbox', id: `on-${k}`, checked: c.alertOn.includes(k) }), w))),
+    field('Tell that a tool is done only after so many minutes of work', 'alertAfter', { tip: TIPS.alertAfter, type: 'number', min: 0, max: 1440, value: String(c.alertAfter) }),
+    check('Also send the titles of tasks and projects', 'alertWords', c.alertWords),
+    saver(state.alerts.state !== 'off' && by === c.alertBy && h('button', { type: 'button', tip: TIPS.alertTest, onclick: act(async () => { state = await ask('POST', '/api/alerts/test', {}); toast('Sent. It should be on your phone now'); draw(true) }) }, 'Send a trial message'))))
+}
 function secureWay(c, secret) {
   const v = state.https, chosen = local.provider ?? c.httpsProvider, pick = e => { local.provider = e.target.value; draw(true) }
   return folded('https', 'Encrypted connection (https)', state.isSecure ? { look: 'good', text: 'On, with the certificate files you gave this server.' } : httpsWords(v), 'https', saved('https', () => ({ httpsProvider: chosen, ...(chosen && { httpsName: $('#httpsName').value.trim(), ...typed('httpsToken'), httpsAgreed: $('#httpsAgreed').checked }), onlyHttps: Boolean(chosen && $('#onlyHttps')?.checked) }),
@@ -832,7 +862,7 @@ function settings() {
   return [h('div', { className: 'stack' }, top('Settings', 'update'), h('div', { className: 'row' }, h('nav', { className: 'pick grow', ariaLabel: 'Parts of the settings' }, Object.entries(GROUPS).map(([id, name]) => h('a', { href: `#settings/${id}`, tip: TIPS.group, onclick: () => setTimeout(goal) }, name))), h('button', { id: 'sign-out', tip: TIPS.signOut, onclick: act(async () => { await ask('POST', '/api/logout', {}); signIn() }) }, 'Sign out'))),
     group('general', h('p', {}, `Version ${state.version}. ${state.update.word || 'Not looked yet'}${state.update.at ? `, ${ago(state.update.at)}` : ''}.`), !state.update.isPossible && h('p', { className: 'soft' }, 'This server was not set up by the installer, so it does not update itself.'),
       h('div', { className: 'row' }, h('label', { className: 'check grow', tip: TIPS.autoUpdate }, h('input', { type: 'checkbox', id: 'autoUpdate', checked: c.autoUpdate, onchange: e => save(() => ({ autoUpdate: e.target.checked }))(e) }), 'Update automatically'), h('button', { tip: TIPS.check, disabled: state.update.busy, onclick: act(async () => { await ask('POST', '/api/update', {}); toast('Looking for a newer version') }) }, state.update.busy ? 'Working...' : 'Check now')),
-      saved('address', () => ({ publicUrl: $('#publicUrl').value.trim() }), field('Address of this server, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), saver())),
+      saved('address', () => ({ publicUrl: $('#publicUrl').value.trim() }), field('Address of this server, for install lines and AI tools', 'publicUrl', { tip: TIPS.publicUrl, value: c.publicUrl, placeholder: location.origin }), saver()), h('div', { className: 'stack', id: 't-count' }, costSwitch())),
     group('docs', saved('reads', () => ({ allowedHosts: $('#allowedHosts').value.split(/[\s,]+/).filter(Boolean), onlyAllowed: $('#onlyAllowed').checked, autoAdd: $('#autoAdd').checked, ...typed('githubToken') }),
       check('Add missing docs by itself, when an agent looks for a library or a prompt names one its project uses', 'autoAdd', c.autoAdd), pair(field('Hosts to allow', 'allowedHosts', { tip: TIPS.allowedHosts, value: c.allowedHosts.join(', '), placeholder: 'wiki.lan, *.example.com' }), field('GitHub token, for private repositories', 'githubToken', secret('githubToken', c.githubToken))),
       h('p', { className: 'soft' }, 'Addresses in your own network are off limits unless you name them under Hosts.'), check('Read only from these hosts', 'onlyAllowed', c.onlyAllowed), saver())),
@@ -871,7 +901,7 @@ const about = () => [h('div', { className: 'stack' }, h('h1', {}, 'About Emberja
 
 // --- all of it ---
 const PAGES = { live, docs, history, tasks, ask: asking, skills, day: dayPage, costs, vault, connect, activity, settings, howto, about }
-const placeNow = () => placeOf(location.hash, state.settings.modelUrls.length > 0)
+const placeNow = () => placeOf(location.hash, state.settings.modelUrls.length > 0, state.settings.costs)
 /** The links of a menu, made anew only when others are needed, so that the focus stays on the one that was pressed. */
 function links(nav, all) {
   const is = all.map(l => `${l.href}:${l.name}:${l.badge?.kind ?? ''}:${l.badge?.count ?? ''}`).join(' ')

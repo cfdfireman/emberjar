@@ -1,34 +1,24 @@
-// Messages to the person's phone, by ntfy (docs.ntfy.sh/publish): a tool needs them, is done or stuck, a task waits for them, or the tokens of a day
-// cost more than they wanted. ntfy may be a public service, where whoever knows the topic reads along: so the messages say little unless told otherwise.
+// Messages to the person's phone: a tool needs them, is done or stuck, a task waits for them, or the tokens of a day cost more than they wanted.
+// They go through a service of the person's choice (phone.mjs), where others may read along: so they say little unless told otherwise.
 import { readJson, writeJson } from './files.mjs'
+import { checkPhone, deliver, chatsOf, isReady, keyOf, lacks, PHONE, roomOf } from './phone.mjs'
 import { match, sessionsOf } from './timeline.mjs'
+export { placeOf } from './phone.mjs'
 
 export const KINDS = ['waiting', 'done', 'stuck', 'spend', 'tasks']
 // Tasks are left out until the person ticks them.
-export const ALERTS = { alertUrl: '', alertToken: '', alertOn: ['waiting', 'done', 'stuck', 'spend'], alertWords: false, alertAfter: 5, spendDay: 0, spendProject: 0 }
+export const ALERTS = { ...PHONE, alertOn: ['waiting', 'done', 'stuck', 'spend'], alertWords: false, alertAfter: 5, spendDay: 0, spendProject: 0 }
 /** How long something must last before it is told: whoever answers at once needs no message. */
 export const HOLD = { waiting: 20_000, rest: 20_000, stuck: 60_000 }
 export const PAUSE = 10_000, MOST_AN_HOUR = 30
 const SECOND = 1000, MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 // After a longer silence nobody knows what happened meanwhile. What was told before is remembered for a week.
 const GAP = MINUTE, REMEMBERED = 7 * DAY, SESSIONS = 200, QUEUE = 100, SAVE = 5 * SECOND, PATIENCE = 15 * SECOND
-// ntfy makes a file of a message over 4096 bytes.
-const ROOM = 3500
-
-/** The server and the topic of an address, as ntfy wants them apart. */
-export function placeOf(url) {
-  let u = null; try { u = new URL(url) } catch { /* said below */ }
-  const topic = u && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.search && !u.hash && /^\/([-\w]{1,64})\/?$/.exec(u.pathname)?.[1]
-  if (!topic) throw new Error('The address must be that of an ntfy topic, such as https://ntfy.sh/ and a name of letters, digits, - and _ that nobody can guess.')
-  return { root: `${u.origin}/`, topic }
-}
 
 /** Throws where the settings can not be used, in words for the person. */
 export function checkAlerts(settings) {
   const s = { ...ALERTS, ...settings }, isIn = (n, most) => typeof n === 'number' && n >= 0 && n <= most
-  if (typeof s.alertUrl !== 'string' || s.alertUrl.length > 500) throw new Error('The address for messages must be text.')
-  if (s.alertUrl) placeOf(s.alertUrl)
-  if (typeof s.alertToken !== 'string' || !/^[\x21-\x7e]{0,200}$/.test(s.alertToken)) throw new Error('The access token has signs in it that no token has.')
+  checkPhone(s)
   if (!Array.isArray(s.alertOn) || !s.alertOn.every(k => KINDS.includes(k))) throw new Error(`Messages can be sent for: ${KINDS.join(', ')}.`)
   if (typeof s.alertWords !== 'boolean') throw new Error('Whether titles are sent is a yes or a no.')
   if (!isIn(s.alertAfter, 1440)) throw new Error('How long a tool must have worked is a number of minutes from 0 to 1440.')
@@ -56,7 +46,7 @@ const headOf = (e, hasWords) => OF_TASK[e.kind] ?? (e.kind === 'spend'
 const aboutOf = e => e.kind === 'spend' ? '' : e.title && e.project && e.title !== e.project ? `${cut(e.title, 100)} (${cut(e.project, 60)})` : cut(e.title || e.project, 100)
 
 /** One message for all of it. `more` is how many found no place in the queue. */
-export function wordsFor(events, { hasWords = false, more = 0, now = Date.now() } = {}) {
+export function wordsFor(events, { hasWords = false, more = 0, now = Date.now(), room = roomOf(PHONE) } = {}) {
   const all = events.toSorted((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), first = all[0]
   const looks = { priority: all.some(e => URGENT.includes(e.kind)) ? 4 : 3, tags: [TAGS[first?.kind] ?? 'bell'] }
   const late = e => now - e.at >= 2 * MINUTE ? ` (${span(now - e.at)} ago)` : ''
@@ -69,28 +59,9 @@ export function wordsFor(events, { hasWords = false, more = 0, now = Date.now() 
   let message = '', left = more
   for (const [line, { times, what }] of lines) {
     const next = `${message && `${message}\n`}${line}${times > 1 ? ` (${times} ${what})` : ''}`
-    if (bytes(next) > ROOM) left += times; else message = next
+    if (bytes(next) > room) left += times; else message = next
   }
   return { title: title || 'Emberjar', message: [message, left > 0 && `${message ? 'And ' : ''}${left} more, see the Live page of Emberjar.`].filter(Boolean).join('\n'), ...looks }
-}
-
-/** What went wrong with ntfy, in one plain sentence without the token or the topic. `isAsked`: it wants fewer messages. */
-class Refused extends Error { constructor(said, isAsked = false) { super(said); this.isAsked = isAsked } }
-function refusal(status, code, hasToken) {
-  if (status === 401) return new Refused(hasToken ? 'The ntfy server refused the access token.' : 'This ntfy server wants an access token.')
-  if (status === 403) return new Refused(hasToken ? 'The access token does not allow messages to this topic.' : 'This topic takes no messages without an access token.')
-  if (status === 429) return new Refused('The ntfy server was asked too often and takes no more messages for now.', true)
-  if (status >= 300 && status < 400) return new Refused('This address leads on to another one. Enter that one instead.')
-  if (status === 404 || status === 405) return new Refused('There is no ntfy server at this address.')
-  if (code === 40009 || code === 40010) return new Refused('This ntfy server does not allow a topic of this name.')
-  return new Refused(status >= 500 ? `The ntfy server has a problem of its own (${status}).` : `The ntfy server did not take the message (${status}).`)
-}
-function unreached(e) {
-  const code = String(e?.cause?.code ?? e?.code ?? '')
-  if (e?.name === 'TimeoutError') return new Refused('The ntfy server did not answer in time.')
-  if (/^(ENOTFOUND|EAI_AGAIN)$/.test(code)) return new Refused('No server of this name was found. The address may be wrong, or this server is not on the internet.')
-  if (/CERT|TLS|SSL|SIGNATURE/.test(code)) return new Refused('The certificate of the ntfy server can not be trusted.')
-  return new Refused('The ntfy server can not be reached.')
 }
 
 const isEvent = e => ORDER.includes(e.kind) && Number.isFinite(e.at) && (e.kind !== 'done' || Number.isFinite(e.worked)) && (e.kind !== 'spend' || Number.isFinite(e.cost) && Number.isFinite(e.limit))
@@ -109,7 +80,7 @@ export class Alerts {
   }
   settings() { return { ...ALERTS, ...this.ask() } }
   view() {
-    const isOn = Boolean(this.settings().alertUrl)
+    const isOn = isReady(this.settings())
     return { state: !isOn ? 'off' : this.error ? 'failing' : 'ready', error: isOn ? this.error : '', last: this.last }
   }
 
@@ -133,15 +104,15 @@ export class Alerts {
     try {
       const set = this.settings()
       this.turn(set); what(set); this.flush(set)
-      if (this.dirty && set.alertUrl && this.now() - this.savedAt >= SAVE) this.save()
+      if (this.dirty && isReady(set) && this.now() - this.savedAt >= SAVE) this.save()
     } catch (e) { this.log(`The messages could not be worked out: ${e.message}`) }
   }
   /** Where the person changed the address, what was wrong with the old one does not count. */
   turn(set) {
-    const at = JSON.stringify([set.alertUrl, set.alertToken])
+    const at = keyOf(set)
     if (at !== this.at) Object.assign(this, { at, error: '', fails: 0, next: 0 })
     // Switched off, nothing waits to be sent some day.
-    if (!set.alertUrl && this.pending.length + this.more > 0) { this.pending = []; this.more = 0; this.save() }
+    if (!isReady(set) && this.pending.length + this.more > 0) { this.pending = []; this.more = 0; this.save() }
   }
 
   heed(c, set) {
@@ -194,7 +165,7 @@ export class Alerts {
   }
 
   weigh(set) {
-    if (!set.alertUrl || !this.costs || set.costs === false || !(set.spendDay > 0 || set.spendProject > 0) || !set.alertOn.includes('spend')) return
+    if (!isReady(set) || !this.costs || set.costs === false || !(set.spendDay > 0 || set.spendProject > 0) || !set.alertOn.includes('spend')) return
     const all = this.costs.view(1), { day } = all.days.at(-1), told = { ...this.spent[day] }
     const over = (key, cost, limit, more) => {
       const times = !(limit > 0) || cost < limit ? 0 : cost < 2 * limit ? 1 : 2, had = told[key]
@@ -211,7 +182,7 @@ export class Alerts {
 
   tell(event, set) {
     const kind = { quiet: 'done', maybe: 'stuck', error: 'stuck', blocked: 'tasks', review: 'tasks' }[event.kind] ?? event.kind
-    if (!set.alertUrl || !set.alertOn.includes(kind)) return
+    if (!isReady(set) || !set.alertOn.includes(kind)) return
     this.pending.push({ ...event, at: this.now() }); this.bound()
     // At once, so that a crash does not tell it twice.
     this.dirty = true; this.savedAt = -Infinity
@@ -221,10 +192,10 @@ export class Alerts {
   /** Sends what waits, if it may by now. The next look tries again. */
   flush(set) {
     const now = this.now()
-    if (!set.alertUrl || this.sending || this.quit.signal.aborted || now < this.next || this.pending.length + this.more === 0) return
+    if (!isReady(set) || this.sending || this.quit.signal.aborted || now < this.next || this.pending.length + this.more === 0) return
     this.sent = this.sent.filter(at => at > now - HOUR && at <= now)
     if (this.sent.length >= MOST_AN_HOUR || now - (this.sent.at(-1) ?? -Infinity) < PAUSE) return
-    const message = wordsFor(this.pending, { hasWords: set.alertWords, more: this.more, now }), { at } = this
+    const message = wordsFor(this.pending, { hasWords: set.alertWords, more: this.more, now, room: roomOf(set) }), { at } = this
     Object.assign(this, { out: this.pending, outMore: this.more, pending: [], more: 0 })
     this.sending = this.send(message, set).then(() => this.went(at), e => {
       this.pending = [...this.out, ...this.pending]; this.more += this.outMore; this.bound()
@@ -237,23 +208,18 @@ export class Alerts {
   }
   went(at) { this.last = this.now(); this.sent.push(this.last); if (at === this.at) Object.assign(this, { error: '', fails: 0, next: 0 }) }
 
+  net() { return { fetch: (...a) => this.fetch(...a), signal: AbortSignal.any([AbortSignal.timeout(PATIENCE), this.quit.signal]) } }
   async send(message, set) {
     checkAlerts(set)
-    const { root, topic } = placeOf(set.alertUrl), click = /^https?:\/\//.test(set.publicUrl ?? '') ? { click: set.publicUrl } : {}
-    let r, said = null
-    try {
-      // A server that sends elsewhere would get the token taken there too.
-      r = await this.fetch(root, { method: 'POST', redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(PATIENCE), this.quit.signal]), headers: { 'content-type': 'application/json', ...(set.alertToken && { authorization: `Bearer ${set.alertToken}` }) }, body: JSON.stringify({ topic, ...message, ...click }) })
-      const text = await r.text(); try { said = JSON.parse(text) } catch { /* no ntfy, or something before it */ }
-    } catch (e) { throw unreached(e) }
-    if (!r.ok) throw refusal(r.status, said?.code, Boolean(set.alertToken))
-    if (said?.event !== 'message') throw new Refused('There is a server at this address, but it does not answer as ntfy does.')
+    await deliver(set, { ...message, ...(/^https?:\/\//.test(set.publicUrl ?? '') && { click: set.publicUrl }) }, this.net())
   }
+  /** The chats the person's Telegram bot can write to. */
+  chats() { const set = this.settings(); checkAlerts(set); return chatsOf(set, this.net()) }
 
   /** Sends a message to try it. Throws one sentence for the person if that fails. */
   async test() {
     const set = this.settings()
-    if (!set.alertUrl) throw new Error('Enter the address of an ntfy topic first.')
+    if (!isReady(set)) throw new Error(lacks(set))
     this.turn(set)
     const { at } = this
     try { await this.send({ title: 'Emberjar can reach you', message: 'This is a trial message. The next one comes when an AI tool needs you.', priority: 3, tags: ['tada'] }, set) }
@@ -274,6 +240,6 @@ export class Alerts {
     const clock = setTimeout(() => this.quit.abort(), this.patience)
     await this.sending
     clearTimeout(clock); this.quit.abort()
-    if (this.settings().alertUrl) this.save()
+    if (isReady(this.settings())) this.save()
   }
 }

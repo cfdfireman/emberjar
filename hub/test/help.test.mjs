@@ -107,7 +107,7 @@ test('every picture is there, light and dark, in the size that is told', () => {
 test('every tooltip that is asked for is there, and none is left over', () => {
   const app = read('hub/public/app.js'), direct = [...app.matchAll(/TIPS\.(\w+)/g)].map(m => m[1])
   assert.deepEqual([...direct, ...MENU.flatMap(e => [e.tip, ...Object.keys(e.pages)])].filter(k => !TIPS[k]), [])
-  const byName = [...MENU.map(e => e.tip), ...MENU.flatMap(e => Object.keys(e.pages)), 'live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
+  const byName = [...MENU.map(e => e.tip), ...MENU.flatMap(e => Object.keys(e.pages)), 'live', 'docs', 'tasks', 'approveTask', 'backTask', 'openTask', 'dropTask', 'ask', 'skills', 'modelKey', 'vault', 'connect', 'activity', 'settings', 'howto', 'about', 'working', 'waiting', 'maybe', 'error', 'idle', 'embedKey', 'githubToken', 'onlyAllowed', 'autoAdd', 'did_working', 'did_waiting', 'did_stuck', 'alertToken', 'telegramToken', 'discordHook', 'gotifyToken', 'inActivityOnly', 'on_waiting', 'on_done', 'on_stuck', 'on_spend', 'on_tasks', 'alertWords', 'httpsToken', 'onlyHttps', 'moveUp', 'moveDown', 'moveLeft', 'moveRight']
   assert.deepEqual(Object.keys(TIPS).filter(k => !direct.includes(k) && !byName.includes(k)), [])
   for (const [k, words] of Object.entries(TIPS)) assert.ok(words.length <= 140, k)
 })
@@ -122,7 +122,7 @@ test('what is told of the vault is so', () => {
   if (existsSync(join(at, 'src/Vault.cs'))) { const s = ['src/Vault.cs', 'src/AskWindow.cs', 'src/Runner.cs', 'cli/emberjar.cs'].map(f => readFileSync(join(at, f), 'utf8')).join(''); for (const part of ['ShortestMaster = 16', 'FromMinutes(5)', 'Refused = 125', 'args[0] == "list"', '"--why"']) assert.ok(s.includes(part), part) }
 })
 test('a task is found by words from anywhere in it', () => {
-  assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['which', 'meaning', 'costs', 'local', 'local-tools'])
+  assert.equal(findTasks(HOWTO, ' ').flatMap(g => g.items).length, tasks.length); assert.deepEqual(findTasks(HOWTO, 'ollama').flatMap(g => g.items).map(i => i.id), ['which', 'meaning', 'costs', 'local', 'local-tools', 'tray-cpus'])
   assert.ok(findTasks(HOWTO, 'PRIVATE repositories').flatMap(g => g.items).some(i => i.id === 'private-repo')); assert.deepEqual(findTasks(HOWTO, 'no-such-word'), [])
 })
 test('in the costs chart each AI tool has one color, in its bars and in the legend', () => {

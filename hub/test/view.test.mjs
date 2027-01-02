@@ -5,7 +5,7 @@ import { KINDS as CONTACTS } from '../lib/contacts.mjs'
 import { LANGUAGES } from '../public/languages.js'
 import { WEB as SAME } from '../lib/activity.mjs'
 import { RUNS } from '../lib/runs.mjs'
-import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, liveMood, loadOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stackedBarsOf, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, workedFor } from '../public/view.js'
+import { ago, alertWords, amount, arrange, barsOf, blocks, browse, coals, contactOf, costOf, dayName, dayRange, dayWords, docWords, entryWords, embers, eventOf, flowPlan, flows, flowWords, headline, highlight, httpsWords, jarPlan, KINDS, inOne, isAddress, isOwnOrder, languagesBy, lasted, limitsOf, lineOf, liveMood, MENU, loadOf, logOf, lookBy, togetherOf, wentOut, whoOf, lookupOf, memoryOf, money, moved, navBadges, offers, OTHERS, placeOf, planOf, presetsBy, runnersOf, runOf, sameEvery, reach, readingOf, reportOf, route, allOf, keyGroups, meaningFrom, meaningOf, setupOf, switchOf, shelfBy, shelfOf, short, shown, skillGroups, smallLoads, snippet, span, speed, stackedBarsOf, stepped, stretchWords, taskOf, timelineOf, timeOf, toolName, TOOLS, until, visible, waitingOf, warningsOf, WAYS, WEB, widgetName, WIDGETS, without, workedFor } from '../public/view.js'
 
 const pc = (online, ...tools) => ({ online, tools: tools.map(([id, state, there = true]) => ({ id, name: id, state, there })) })
 test('times in words', () => {
@@ -23,6 +23,11 @@ test('an address leads to its page, its entry in the menu and its tab', () => {
   assert.deepEqual(at('#howto/live'), ['howto', 'Help', '[How-to] About']); assert.deepEqual(at('#day'), ['day', 'Activity', '[Your day] Lookups Costs'])
   // Without models, Ask is reached from the settings.
   assert.deepEqual(at('#ask', false), ['ask', 'Settings', ''])
+  // With costs switched off nothing in the menu names them. Their old address still leads to a page that says so.
+  const off = hash => { const p = placeOf(hash, false, false); return [p.page, p.menu.find(m => m.isOn).name, p.tabs.map(t => t.name).join(' ')] }
+  assert.deepEqual([off('#day'), off('#activity'), off('#costs')], [['day', 'Activity', 'Your day Lookups'], ['activity', 'Activity', 'Your day Lookups'], ['costs', 'Settings', '']]); assert.equal(placeOf('', true, false).menu.find(m => m.name === 'Activity').tip, 'inActivityOnly'); assert.ok(MENU.find(e => e.name === 'Activity').pages.costs)
+  assert.deepEqual(without({ left: ['a', 'costs'], hidden: ['costs'] }, 'costs'), { left: ['a'], hidden: [] })
+  const dear = { name: 'Codex', pc: 'Desk', state: 'done', cost: 1.5, asked: 1000 }; assert.match(runOf(dear, 61_000).about, /\$1\.50/); assert.doesNotMatch(runOf(dear, 61_000, false).about, /\$/)
   for (const odd of ['', '#', '#nothing', '#/docs', '#constructor', '#__proto__']) assert.deepEqual(at(odd), ['live', 'Live', ''], odd)
   // Each entry of the menu opens the first of its own pages.
   for (const m of placeOf('', true).menu) assert.equal(placeOf('#' + m.to, true).menu.find(x => x.isOn).name, m.name)
